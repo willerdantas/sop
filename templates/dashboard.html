@@ -30,6 +30,13 @@
     </a>
     {% endif %}
 
+    {% if 'nac' in paginas_permitidas %}
+    <a class="card-menu" href="{{ url_for('nac') }}" data-nav>
+      <span class="icone-card">{{ icons.icone('archive') }}</span>
+      <span>NAC · Prontuários Arquivados</span>
+    </a>
+    {% endif %}
+
     {% if 'pendencias' in paginas_permitidas %}
     <a class="card-menu" href="{{ url_for('pendencias') }}" data-nav>
       <span class="icone-card">{{ icons.icone('alert') }}</span>
@@ -44,6 +51,20 @@
     </a>
     {% endif %}
 
+    {% if 'painel_monitoramento_sop' in paginas_permitidas %}
+    <a class="card-menu" href="{{ url_for('painel_monitoramento_sop') }}" data-nav>
+      <span class="icone-card">{{ icons.icone('check') }}</span>
+      <span>Monitoramento SOP</span>
+    </a>
+    {% endif %}
+
+    {% if 'painel_monitoramento_contas_medicas' in paginas_permitidas %}
+    <a class="card-menu" href="{{ url_for('painel_monitoramento_contas_medicas') }}" data-nav>
+      <span class="icone-card">{{ icons.icone('check') }}</span>
+      <span>Monitoramento Contas Médicas</span>
+    </a>
+    {% endif %}
+
     {% if 'clinicas' in paginas_permitidas %}
     <a class="card-menu" href="{{ url_for('clinicas') }}" data-nav>
       <span class="icone-card">{{ icons.icone('search') }}</span>
@@ -51,10 +72,24 @@
     </a>
     {% endif %}
 
+    {% if 'prescricoes' in paginas_permitidas %}
+    <a class="card-menu" href="{{ url_for('prescricoes') }}" data-nav>
+      <span class="icone-card">{{ icons.icone('file-check') }}</span>
+      <span>Prescrições</span>
+    </a>
+    {% endif %}
+
     {% if 'profissionais' in paginas_permitidas %}
     <a class="card-menu" href="{{ url_for('profissionais') }}" data-nav>
       <span class="icone-card">{{ icons.icone('id-card') }}</span>
       <span>Profissionais</span>
+    </a>
+    {% endif %}
+
+    {% if 'procedimentos' in paginas_permitidas %}
+    <a class="card-menu" href="{{ url_for('procedimentos') }}" data-nav>
+      <span class="icone-card">{{ icons.icone('file-check') }}</span>
+      <span>Procedimentos (SIGTAP)</span>
     </a>
     {% endif %}
 
