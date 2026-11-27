@@ -81,6 +81,10 @@
       <span>{{ prontuario.data_alta | data_br }}{% if internacao_24h %} <span class="badge badge-24h" title="Internação de menos de um dia">24h</span>{% endif %}</span>
     </div>
     <div class="info-item">
+      <label>Destino</label>
+      <span>{{ prontuario.destino or "-" }}</span>
+    </div>
+    <div class="info-item">
       <label>Localização Física</label>
       <span>{{ prontuario.localizacao_fisica or "-" }}</span>
     </div>
@@ -177,6 +181,9 @@
 <div class="card-branco">
   <details class="secao-recolhivel">
     <summary><h3 style="display:inline;">Histórico de Exames</h3></summary>
+    <div class="campo" style="margin-top:16px; max-width:320px;">
+      <input type="text" id="filtro-historico-exames" placeholder="Filtrar por exame, clínica, solicitante...">
+    </div>
     <div class="tabela-wrap" style="margin-top:16px;">
       <table class="tabela-padrao">
         <thead>
@@ -191,7 +198,7 @@
             <th>Data de Cancelamento</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="tbody-historico-exames">
           {% for ex in exames %}
           <tr>
             <td>{{ ex.dsc_exame or "-" }}</td>
@@ -205,6 +212,58 @@
           </tr>
           {% else %}
           <tr><td colspan="8" class="vazio-estado">Nenhum exame encontrado para esta internação.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="texto-suave" id="vazio-filtro-historico-exames" style="display:none; margin-top:8px;">
+      Nenhum exame corresponde ao filtro.
+    </p>
+  </details>
+</div>
+
+<div class="card-branco">
+  <details class="secao-recolhivel">
+    <summary><h3 style="display:inline;">Prescrições</h3></summary>
+    <div class="tabela-wrap" style="margin-top:16px;">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Clínica</th>
+            <th>Enfermaria</th>
+            <th>Leito</th>
+            <th>Tipo</th>
+            <th>Profissional Solicitante</th>
+            <th>Profissional (Aprazamento)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in prescricoes %}
+          <tr class="linha-clicavel linha-prescricao" title="Clique para ver os itens desta prescrição">
+            <td>{{ p.dat_prescricao | data_br }}</td>
+            <td>{{ p.dsc_clinica or "-" }}</td>
+            <td>{{ p.dsc_enfermaria or "-" }}</td>
+            <td>{{ p.dsc_leito or "-" }}</td>
+            <td>{{ p.tipo or "-" }}</td>
+            <td>{{ p.profissional_nome | profissional_br(p.profissional_conselho, p.profissional_num_conselho) }}</td>
+            <td>{{ p.aprazamento_nome | profissional_br(p.aprazamento_conselho, p.aprazamento_num_conselho) }}</td>
+          </tr>
+          <tr class="linha-itens-prescricao" style="display:none;">
+            <td colspan="7" style="background:#F7F9FA;">
+              {% if p.itens %}
+              <ul class="lista-com-marcador">
+                {% for item in p.itens %}
+                <li>{{ item.texto }}</li>
+                {% endfor %}
+              </ul>
+              {% else %}
+              <span class="texto-suave">Sem itens cadastrados para esta prescrição.</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="vazio-estado">Nenhuma prescrição encontrada para esta internação.</td></tr>
           {% endfor %}
         </tbody>
       </table>

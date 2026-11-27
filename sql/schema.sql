@@ -80,19 +80,34 @@ CREATE TABLE IF NOT EXISTS prontuario_competencia_exame_quantidade (
     PRIMARY KEY (prontuario_id, competencia, isn_exame)
 );
 
--- ---------------------------------------------------------
--- CATALOGO DE ITENS DE PRESCRICAO (t_prescricao_pep_item.dsc_prescricao nao
--- tem indexacao nem identificador proprio no sistema hospitalar; este
--- catalogo local agrupa textos iguais sob um id estavel e guarda o codigo
--- (opcional) e se o item deve ser considerado no faturamento)
--- ---------------------------------------------------------
-CREATE TABLE IF NOT EXISTS itens_prescricao_catalogo (
-    id              SERIAL PRIMARY KEY,
-    dsc_prescricao  VARCHAR(2000) NOT NULL UNIQUE,
-    codigo          VARCHAR(30),
-    faturamento     BOOLEAN NOT NULL DEFAULT FALSE,
-    atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW()
+-- Quantidade de cada palavra-chave no Resumo de Prescrição por competencia
+-- (contagem calculada a partir dos itens de prescricao classificados, com
+-- opcao de ajuste manual na analise de Contas Medicas).
+CREATE TABLE IF NOT EXISTS prontuario_competencia_prescricao_quantidade (
+    prontuario_id   INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    competencia     VARCHAR(7) NOT NULL,
+    palavra_chave_id INTEGER NOT NULL REFERENCES palavras_chave_prescricao(id),
+    quantidade      INTEGER NOT NULL DEFAULT 0,
+    atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (prontuario_id, competencia, palavra_chave_id)
 );
+
+-- ---------------------------------------------------------
+-- PALAVRAS-CHAVE DE PRESCRICAO (tabela "itens_prescricao_catalogo" original
+-- aproveitada e reaproveitada aqui): qualquer item de prescricao
+-- (t_prescricao_pep_item.dsc_prescricao) cujo texto CONTENHA uma destas
+-- palavras (sem diferenciar maiusculas/minusculas) e sinalizado para
+-- faturamento na analise de Contas Medicas e so esses itens saem no
+-- relatorio de auditoria.
+-- ---------------------------------------------------------
+CREATE TABLE IF NOT EXISTS palavras_chave_prescricao (
+    id              SERIAL PRIMARY KEY,
+    palavra         VARCHAR(2000) NOT NULL UNIQUE,
+    codigo          VARCHAR(30),
+    ativo           BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE INDEX IF NOT EXISTS idx_palavras_chave_prescricao_ativo ON palavras_chave_prescricao (ativo, palavra);
 
 -- ---------------------------------------------------------
 -- PERFIS (controle de acesso por pagina, gerenciavel via tela Perfis)

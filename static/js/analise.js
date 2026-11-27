@@ -10,6 +10,8 @@ document.addEventListener("DOMContentLoaded", () => {
   carregarPendencias();
   carregarHistorico();
   configurarBuscaProfissional();
+  configurarToggleItensPrescricao();
+  configurarFiltroHistoricoExames();
 
   document.getElementById("btn-nova-pendencia").addEventListener("click", () => {
     limparBuscaProfissional();
@@ -181,5 +183,26 @@ async function carregarHistorico() {
   } catch (e) {
     container.innerHTML = `<p class="vazio-estado">Erro: ${esc(e.message)}</p>`;
   }
+}
+
+/** Filtro em tempo real do Histórico de Exames: digitar esconde as linhas
+ * da tabela cujo texto nao contem o termo digitado. */
+function configurarFiltroHistoricoExames() {
+  const input = document.getElementById("filtro-historico-exames");
+  const tbody = document.getElementById("tbody-historico-exames");
+  const vazio = document.getElementById("vazio-filtro-historico-exames");
+  if (!input || !tbody) return;
+  const linhas = Array.from(tbody.querySelectorAll("tr"));
+
+  input.addEventListener("input", () => {
+    const termo = input.value.trim().toLowerCase();
+    let visiveis = 0;
+    linhas.forEach((linha) => {
+      const corresponde = !termo || linha.textContent.toLowerCase().includes(termo);
+      linha.style.display = corresponde ? "" : "none";
+      if (corresponde) visiveis += 1;
+    });
+    if (vazio) vazio.style.display = visiveis === 0 ? "" : "none";
+  });
 }
 

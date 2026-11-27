@@ -12,8 +12,21 @@
   </div>
 </div>
 
+<div class="painel-filtros">
+  <div class="campo">
+    <label>Data Início</label>
+    <input type="date" id="filtro-data-inicio">
+  </div>
+  <div class="campo">
+    <label>Data Fim</label>
+    <input type="date" id="filtro-data-fim">
+  </div>
+  <button class="btn btn-laranja btn-sm" id="btn-aplicar-filtro-periodo" type="button">Aplicar Filtro</button>
+  <button class="btn btn-verde-agua btn-sm" id="btn-resetar-filtro-periodo" type="button">Resetar Filtro</button>
+</div>
+
 <div class="card-branco">
-  <h3>Usuários · Contas Médicas</h3>
+  <h3>Usuários · Contas Médicas <span class="texto-suave" id="rotulo-periodo-usuarios"></span></h3>
   <div class="tabela-wrap">
     <table class="tabela-padrao">
       <thead>
@@ -29,11 +42,28 @@
     </table>
   </div>
 </div>
+
+<div class="card-branco">
+  <h3>Prontuários Analisados por Dia · Contas Médicas</h3>
+  <canvas id="grafico-analises-dia" height="90"></canvas>
+</div>
+
+<div class="card-branco">
+  <h3>Prontuários Analisados por Dia · Faturista</h3>
+  <canvas id="grafico-analises-dia-faturista" height="90"></canvas>
+</div>
+
+<div class="card-branco">
+  <h3>Prontuários Analisados por Dia · Auditor</h3>
+  <canvas id="grafico-analises-dia-auditor" height="90"></canvas>
+</div>
 {% endblock %}
 
 {% block scripts_extra %}
 <script>
   const PAINEL_MONITORAMENTO_URL = "/api/painel-monitoramento-contas-medicas";
 </script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.6.2/chart.umd.min.js" integrity="sha384-wFIO1nJgUOP2XDesMi2Xqyej8+jLnzOfBrJbdvz7Pp+UI88xOiL08fKFupi2KqR0" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-datalabels/2.2.0/chartjs-plugin-datalabels.min.js" integrity="sha512-JPcRR8yFa8mmCsfrw4TNte1ZvF1e3+1SdGMslZvmrzDYxS69J7J49vkFL8u6u8PlPJK+H3voElBtUCzaXj+6ig==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script src="{{ url_for('static', filename='js/painel_monitoramento.js') }}"></script>
 {% endblock %}

@@ -12,9 +12,17 @@
 <div class="card-branco">
   <div class="flex-entre">
     <h3>Dados do Prontuário</h3>
-    {% if prontuario.status_atual not in ('finalizado', 'nac') %}
     <div class="acoes-linha">
+      <a class="btn btn-outline btn-sm" href="{{ url_for('relatorio_prontuario_contas_medicas', prontuario_id=prontuario.id) }}" target="_blank">
+        {{ icons.icone('file-check') }} Gerar Relatório
+      </a>
+      <a class="btn btn-outline btn-sm" href="{{ url_for('resumo_prontuario_contas_medicas', prontuario_id=prontuario.id) }}" target="_blank">
+        {{ icons.icone('file-check') }} Gerar Resumo
+      </a>
+      {% if prontuario.status_atual not in ('finalizado', 'nac') %}
+      {% if prontuario.status_atual != 'auditoria' %}
       <button class="btn btn-primario btn-sm" id="btn-enviar-sop">Devolver para o SOP</button>
+      {% endif %}
       {% if prontuario.status_atual == 'pronto_faturamento' %}
       <button class="btn btn-outline btn-sm" id="btn-enviar-auditoria">Enviar para Auditoria</button>
       <button class="btn btn-secundario btn-sm" id="btn-prontuario-faturado">Prontuário Faturado</button>
@@ -22,8 +30,8 @@
       {% if prontuario.status_atual == 'auditoria' %}
       <button class="btn btn-outline btn-sm" id="btn-enviar-faturamento">Enviar para Faturamento</button>
       {% endif %}
+      {% endif %}
     </div>
-    {% endif %}
   </div>
   <div class="form-grid mt-16">
     <div class="info-item">
@@ -78,6 +86,10 @@
       <label>Data de Alta</label>
       <span>{{ prontuario.data_alta | data_br }}{% if internacao_24h %} <span class="badge badge-24h" title="Internação de menos de um dia">24h</span>{% endif %}</span>
     </div>
+    <div class="info-item">
+      <label>Destino</label>
+      <span>{{ prontuario.destino or "-" }}</span>
+    </div>
   </div>
 </div>
 
@@ -116,6 +128,9 @@
       <p style="text-align:right; margin:0 0 14px;">
         <a class="btn btn-outline btn-sm" href="{{ url_for('relatorio_competencia_contas_medicas', prontuario_id=prontuario.id, competencia=comp.chave) }}" target="_blank">
           {{ icons.icone('file-check') }} Gerar Relatório
+        </a>
+        <a class="btn btn-outline btn-sm" href="{{ url_for('resumo_competencia_contas_medicas', prontuario_id=prontuario.id, competencia=comp.chave) }}" target="_blank">
+          {{ icons.icone('file-check') }} Gerar Resumo
         </a>
       </p>
 
@@ -237,6 +252,10 @@
 
       <details class="secao-recolhivel" style="margin-bottom:10px;">
         <summary><strong>Histórico de Exames</strong> &middot; {{ comp.exames | length }} exame(s)</summary>
+        <div class="campo" style="margin-top:12px; max-width:320px;">
+          <input type="text" class="input-filtro-historico-exames" data-competencia="{{ comp.chave }}"
+                 placeholder="Filtrar por exame, clínica, solicitante...">
+        </div>
         <div class="tabela-wrap" style="margin-top:12px;">
           <table class="tabela-padrao">
             <thead>
@@ -251,7 +270,7 @@
                 <th>Data de Cancelamento</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody id="tbody-historico-exames-{{ comp.chave }}">
               {% for ex in comp.exames %}
               <tr>
                 <td>{{ ex.dsc_exame or "-" }}</td>
@@ -269,6 +288,43 @@
             </tbody>
           </table>
         </div>
+        <p class="texto-suave vazio-estado-filtro-historico-exames" data-competencia="{{ comp.chave }}" style="display:none; margin-top:8px;">
+          Nenhum exame corresponde ao filtro.
+        </p>
+      </details>
+
+      <details class="secao-recolhivel" style="margin-bottom:10px;">
+        <summary><strong>Resumo de Prescrição</strong> &middot; {{ comp.resumo_prescricao | length }} palavra(s)-chave</summary>
+        <div class="tabela-wrap" style="margin-top:12px;" id="resumo-prescricao-{{ comp.chave }}">
+          <table class="tabela-padrao">
+            <thead>
+              <tr>
+                <th>Palavra-chave</th>
+                <th>Código</th>
+                <th style="width:140px;">Quantidade</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in comp.resumo_prescricao %}
+              <tr>
+                <td>{{ r.palavra }}</td>
+                <td>{{ r.codigo or "-" }}</td>
+                <td>
+                  <input type="number" min="0" class="input-quantidade-prescricao"
+                         data-palavra-chave-id="{{ r.palavra_chave_id }}" value="{{ r.quantidade }}">
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="3" class="vazio-estado">Nenhum item com palavra-chave encontrado nesta competência.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if comp.resumo_prescricao %}
+        <button type="button" class="btn btn-primario btn-salvar-quantidade-prescricao" data-competencia="{{ comp.chave }}" style="margin-top:12px;">
+          Salvar Quantidades
+        </button>
+        {% endif %}
       </details>
 
       <details class="secao-recolhivel" style="margin-bottom:10px;">
@@ -278,6 +334,9 @@
             <thead>
               <tr>
                 <th>Data</th>
+                <th>Clínica</th>
+                <th>Enfermaria</th>
+                <th>Leito</th>
                 <th>Tipo</th>
                 <th>Profissional Solicitante</th>
                 <th>Profissional (Aprazamento)</th>
@@ -287,16 +346,19 @@
               {% for p in comp.prescricoes %}
               <tr class="linha-clicavel linha-prescricao" title="Clique para ver os itens desta prescrição">
                 <td>{{ p.dat_prescricao | data_br }}</td>
+                <td>{{ p.dsc_clinica or "-" }}</td>
+                <td>{{ p.dsc_enfermaria or "-" }}</td>
+                <td>{{ p.dsc_leito or "-" }}</td>
                 <td>{{ p.tipo or "-" }}</td>
                 <td>{{ p.profissional_nome | profissional_br(p.profissional_conselho, p.profissional_num_conselho) }}</td>
                 <td>{{ p.aprazamento_nome | profissional_br(p.aprazamento_conselho, p.aprazamento_num_conselho) }}</td>
               </tr>
               <tr class="linha-itens-prescricao" style="display:none;">
-                <td colspan="4" style="background:#F7F9FA;">
+                <td colspan="7" style="background:#F7F9FA;">
                   {% if p.itens %}
                   <ul class="lista-com-marcador">
                     {% for item in p.itens %}
-                    <li class="{{ 'item-faturamento' if item.faturamento }}">{{ item.texto }}</li>
+                    <li class="{{ 'item-faturamento' if item.faturamento }}">{{ item.texto }}{% if item.codigo %} ({{ item.codigo }}){% endif %}</li>
                     {% endfor %}
                   </ul>
                   {% else %}
@@ -305,7 +367,7 @@
                 </td>
               </tr>
               {% else %}
-              <tr><td colspan="4" class="vazio-estado">Nenhuma prescrição encontrada nesta competência.</td></tr>
+              <tr><td colspan="7" class="vazio-estado">Nenhuma prescrição encontrada nesta competência.</td></tr>
               {% endfor %}
             </tbody>
           </table>

@@ -71,7 +71,7 @@ STATUS_LABEL = {
     "unidade": "Na Unidade",
     "sop": "SOP",
     "contas_medicas": "Contas Medicas",
-    "pronto_faturamento": "Pronto p/ Faturamento",
+    "pronto_faturamento": "Prontuario em Faturamento",
     "auditoria": "Auditoria",
     "finalizado": "Finalizado",
     "nac": "NAC",
@@ -85,6 +85,11 @@ ALTAS_DATA_INICIO = "2026-11-01"
 # Valores aceitos nos campos de escolha (validados em toda gravacao).
 PRIORIDADES = ("normal", "urgente")
 CRITICIDADES = ("baixa", "media", "alta")
+
+# Perfis de Contas Medicas (faturamento/auditoria) trabalham para o
+# hospital inteiro, nao para uma unidade especifica: nunca sao restritos
+# por unidade_ids em /api/prontuarios, mesmo que tenham unidades vinculadas.
+PERFIS_SEM_RESTRICAO_UNIDADE = ("admin", "contas_medicas", "faturista", "auditor_c_med")
 STATUS_PENDENCIA = ("aberta", "em_analise", "resolvida", "confirmada")
 UFS = (
     "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
@@ -516,26 +521,35 @@ def listar_prescricoes_internacao(isn_internacao):
     return rows
 
 
-def mapa_catalogo_itens_prescricao(textos):
-    """{dsc_prescricao: {"id","codigo","faturamento"}} a partir do catalogo
-    local (ver tela Prescricoes), que indexa por texto igual os itens de
-    t_prescricao_pep_item - tabela do sistema hospitalar sem indexacao nem
-    identificador proprio por item."""
-    textos = sorted({t.strip() for t in textos if t and t.strip()})
-    if not textos:
-        return {}
-    linhas = db.query(
-        "SELECT id, dsc_prescricao, codigo, faturamento FROM itens_prescricao_catalogo WHERE dsc_prescricao = ANY(%s)",
-        (textos,)
-    )
-    return {l["dsc_prescricao"]: l for l in linhas}
+def listar_palavras_chave_prescricao_ativas():
+    """Palavras-chave cadastradas (ver tela Prescricoes): qualquer item de
+    prescricao cujo texto CONTENHA uma delas (sem diferenciar maiusculas de
+    minusculas) e sinalizado para faturamento."""
+    return db.query("SELECT id, palavra, codigo FROM palavras_chave_prescricao WHERE ativo = TRUE LIMIT 200")
+
+
+def classificar_item_prescricao(texto, palavras_chave):
+    """Procura cada palavra-chave no texto do item como PALAVRA INTEIRA (com
+    limite de palavra nas duas pontas, sem diferenciar maiusculas de
+    minusculas) - "enteral" nao deve bater em "nasoenteral". Retorna a lista
+    de palavras-chave (dicts com id/palavra/codigo) encontradas no texto."""
+    texto = texto or ""
+    encontradas = []
+    for p in palavras_chave:
+        padrao = r"\b" + re.escape(p["palavra"]) + r"\b"
+        if re.search(padrao, texto, re.IGNORECASE):
+            encontradas.append(p)
+    return encontradas
 
 
 def itens_prescricao(isns_prescricao_pep):
-    """{isn_prescricao_pep: [{"texto","codigo","faturamento"}, ...]}
+    """{isn_prescricao_pep: [{"texto","codigo","faturamento","palavras_chave"}, ...]}
     (t_prescricao_pep_item), so os itens ativos (flg_ativo = 'S'); consulta
-    em lote em vez de uma por prescricao. Cada item e enriquecido com o
-    codigo/faturamento cadastrados no catalogo local (ver tela Prescricoes)."""
+    em lote em vez de uma por prescricao. Cada item e sinalizado para
+    faturamento quando seu texto contem alguma palavra-chave cadastrada (ver
+    tela Prescricoes); "codigo" e os codigos das palavras-chave encontradas
+    separados por "/" (para exibicao) e "palavras_chave" e a lista completa
+    (usada para montar o Resumo de Prescrição por competencia)."""
     isns = sorted({int(i) for i in isns_prescricao_pep if i is not None})
     if not isns:
         return {}
@@ -546,17 +560,35 @@ def itens_prescricao(isns_prescricao_pep):
            ORDER BY isn_prescricao_pep""",
         (isns,)
     )
-    mapa_catalogo = mapa_catalogo_itens_prescricao(r["dsc_prescricao"] for r in rows)
+    palavras_chave = listar_palavras_chave_prescricao_ativas()
     mapa = {}
     for r in rows:
-        texto = (r["dsc_prescricao"] or "").strip()
-        catalogo = mapa_catalogo.get(texto)
+        encontradas = classificar_item_prescricao(r["dsc_prescricao"], palavras_chave)
+        codigos = list(dict.fromkeys(p["codigo"] for p in encontradas if p["codigo"]))
         mapa.setdefault(int(r["isn_prescricao_pep"]), []).append({
             "texto": r["dsc_prescricao"],
-            "codigo": catalogo["codigo"] if catalogo else None,
-            "faturamento": bool(catalogo["faturamento"]) if catalogo else False,
+            "codigo": "/".join(codigos) if codigos else None,
+            "faturamento": bool(encontradas),
+            "palavras_chave": encontradas,
         })
     return mapa
+
+
+def resumir_prescricao_por_palavra_chave(prescricoes):
+    """Agrupa os itens de prescricao (ja classificados, ver itens_prescricao)
+    pela palavra-chave encontrada, contando quantas vezes cada uma aparece
+    (um item com mais de uma palavra-chave conta em cada uma delas). So
+    entram itens com alguma palavra-chave encontrada."""
+    grupos = {}
+    for p in prescricoes:
+        for item in p["itens"]:
+            for pc in item["palavras_chave"]:
+                linha = grupos.setdefault(pc["id"], {
+                    "palavra_chave_id": pc["id"], "palavra": pc["palavra"],
+                    "codigo": pc["codigo"], "quantidade": 0,
+                })
+                linha["quantidade"] += 1
+    return sorted(grupos.values(), key=lambda r: r["palavra"])
 
 
 def listar_evolucoes_internacao(isn_internacao):
@@ -686,7 +718,8 @@ def buscar_internacao_para_registro(isn_internacao_leito):
         return None, None, None, (jsonify({"erro": "esta internacao ja foi registrada no fluxo"}), 409)
 
     internacao = db.query_integra(
-        """SELECT il.isn_internacao_leito, il.isn_clinica, il.dat_internacao, il.dat_alta,
+        """SELECT il.isn_internacao, il.isn_internacao_leito, il.isn_clinica,
+                  il.dat_internacao, il.dat_alta,
                   p.num_prontuario, p.dsc_nome AS paciente_nome, d.dsc_destino
            FROM t_internacao_leito il
            JOIN t_internacao i ON i.isn_internacao = il.isn_internacao
@@ -697,6 +730,17 @@ def buscar_internacao_para_registro(isn_internacao_leito):
     )
     if not internacao:
         return None, None, None, (jsonify({"erro": "internacao nao encontrada no sistema hospitalar"}), 404)
+
+    # dat_internacao/dat_alta devem refletir a internacao inteira (pode ter
+    # mais de um leito/clinica), nao so o leito especifico recebido aqui.
+    periodo = db.query_integra(
+        """SELECT MIN(dat_internacao) AS dat_internacao, MAX(dat_alta) AS dat_alta
+           FROM t_internacao_leito WHERE isn_internacao = %s""",
+        (internacao["isn_internacao"],), fetchone=True
+    )
+    if periodo:
+        internacao["dat_internacao"] = periodo["dat_internacao"]
+        internacao["dat_alta"] = periodo["dat_alta"]
 
     numero_prontuario = (internacao["num_prontuario"] or "").strip()
     if not numero_prontuario:
@@ -763,6 +807,8 @@ def buscar_dados_paciente(isn_internacao):
         (isn_internacao,), fetchone=True
     )
     data_obito = obito["dat_alta"] if obito else None
+    if isinstance(data_obito, datetime):
+        data_obito = data_obito.date()
 
     return {
         "dat_nascimento": dat_nascimento,
@@ -1244,6 +1290,9 @@ ENDPOINT_PARA_PAGINAS = {
     "analise_unidade_prontuario": ("unidade",),
     "analise_c_medicas_prontuario": ("contas_medicas", "nac"),
     "relatorio_competencia_contas_medicas": ("contas_medicas", "nac"),
+    "resumo_competencia_contas_medicas": ("contas_medicas", "nac"),
+    "relatorio_prontuario_contas_medicas": ("contas_medicas", "nac"),
+    "resumo_prontuario_contas_medicas": ("contas_medicas", "nac"),
     "api_listar_prontuarios": ("sop", "unidade", "contas_medicas", "nac"),
     "api_obter_prontuario": ("sop", "unidade", "contas_medicas", "nac"),
     "api_buscar_internacoes_prontuario": ("sop", "contas_medicas"),
@@ -1258,6 +1307,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_confirmar_recebimento_prontuario": ("contas_medicas",),
     "api_editar_valores_faturamento": ("contas_medicas",),
     "api_editar_quantidade_exame_resumo": ("contas_medicas",),
+    "api_editar_quantidade_prescricao_resumo": ("contas_medicas",),
     "api_registrar_analise_auditoria": ("contas_medicas",),
     "api_confirmar_recebimento_unidade": ("unidade",),
     "api_confirmar_recebimento_nac": ("nac",),
@@ -1274,9 +1324,11 @@ ENDPOINT_PARA_PAGINAS = {
     "api_painel_monitoramento_contas_medicas": ("painel_monitoramento_contas_medicas",),
     "api_listar_profissionais": ("profissionais",),
     "api_listar_procedimentos_sigtap": ("procedimentos", "contas_medicas"),
-    "api_listar_itens_prescricao": ("prescricoes",),
-    "api_sincronizar_itens_prescricao": ("prescricoes",),
-    "api_editar_item_prescricao": ("prescricoes",),
+    "api_listar_palavras_chave_prescricao": ("prescricoes",),
+    "api_criar_palavra_chave_prescricao": ("prescricoes",),
+    "api_editar_palavra_chave_prescricao": ("prescricoes",),
+    "api_excluir_palavra_chave_prescricao": ("prescricoes",),
+    "api_ativar_palavra_chave_prescricao": ("prescricoes",),
     "api_listar_procedimentos_prontuario": ("unidade", "contas_medicas"),
     "api_incluir_procedimento_prontuario": ("contas_medicas",),
     "api_excluir_procedimento_prontuario": ("contas_medicas",),
@@ -1370,10 +1422,11 @@ def _url_homologacao():
 
 
 def prontuario_da_unidade_do_usuario(prontuario_row):
-    """True se o usuario for admin, se nao tiver nenhuma unidade vinculada
+    """True se o usuario for admin (ou outro perfil hospital-inteiro, ver
+    PERFIS_SEM_RESTRICAO_UNIDADE), se nao tiver nenhuma unidade vinculada
     (sem restricao), ou se o prontuario pertencer a uma das unidades
     vinculadas ao usuario logado."""
-    if session.get("perfil") == "admin":
+    if session.get("perfil") in PERFIS_SEM_RESTRICAO_UNIDADE:
         return True
     unidade_ids = session.get("unidade_ids") or []
     if not unidade_ids:
@@ -1724,6 +1777,15 @@ def register_routes(app):
         for q in quantidade_exames_salvos:
             mapa_quantidade_exames_salvos.setdefault(q["competencia"], {})[int(q["isn_exame"])] = q["quantidade"]
 
+        quantidade_prescricao_salvos = db.query(
+            """SELECT competencia, palavra_chave_id, quantidade
+               FROM prontuario_competencia_prescricao_quantidade WHERE prontuario_id = %s""",
+            (prontuario_id,)
+        )
+        mapa_quantidade_prescricao_salvos = {}
+        for q in quantidade_prescricao_salvos:
+            mapa_quantidade_prescricao_salvos.setdefault(q["competencia"], {})[q["palavra_chave_id"]] = q["quantidade"]
+
         historico_leitos_dividido = dividir_leitos_por_competencia(historico_leitos)
         procedimentos_por_competencia = agrupar_por_chave_competencia(procedimentos, "competencia")
 
@@ -1746,6 +1808,12 @@ def register_routes(app):
                 comp["exames"], mapa_quantidade_exames_salvos.get(comp["chave"], {})
             )
             comp["procedimentos"] = procedimentos_por_competencia.get(comp["chave"], [])
+            resumo_prescricao = resumir_prescricao_por_palavra_chave(comp["prescricoes"])
+            salvos_prescricao = mapa_quantidade_prescricao_salvos.get(comp["chave"], {})
+            for linha in resumo_prescricao:
+                if linha["palavra_chave_id"] in salvos_prescricao:
+                    linha["quantidade"] = salvos_prescricao[linha["palavra_chave_id"]]
+            comp["resumo_prescricao"] = resumo_prescricao
             dias_por_tipo = somar_dias_por_tipo_diaria(comp["historico_leitos"])
             salvos = mapa_dias_tipo_salvos.get(comp["chave"], {})
             for linha in dias_por_tipo:
@@ -1807,9 +1875,45 @@ def register_routes(app):
         iniciar_analise(prontuario_id, "contas_medicas")
         return render_template("analise_c_medicas.html", active_page="contas_medicas", **contexto)
 
-    @app.route("/analise_c_medicas/<int:prontuario_id>/relatorio/<competencia>")
-    @login_required
-    def relatorio_competencia_contas_medicas(prontuario_id, competencia):
+    def _enriquecer_competencia_relatorio(comp):
+        """Acrescenta a uma competencia (ver montar_contexto_analise) os
+        campos extras usados so no relatorio: exames sem laboratorio (cheios
+        e resumidos) e prescricoes com apenas os itens de faturamento."""
+        exames_sem_laboratorio = [
+            ex for ex in comp["exames"]
+            if not (ex.get("classificacao") and "laborat" in ex["classificacao"].lower())
+        ]
+        resumo_exames_sem_laboratorio = [
+            r for r in comp["resumo_exames"]
+            if not (r.get("nome") and "laborat" in r["nome"].lower())
+        ]
+        prescricoes_faturamento = []
+        for p in comp["prescricoes"]:
+            itens_faturamento = [item for item in p["itens"] if item["faturamento"]]
+            if itens_faturamento:
+                prescricoes_faturamento.append({**p, "itens": itens_faturamento})
+        return {
+            **comp, "exames_sem_laboratorio": exames_sem_laboratorio,
+            "resumo_exames_sem_laboratorio": resumo_exames_sem_laboratorio,
+            "prescricoes_faturamento": prescricoes_faturamento,
+        }
+
+    def _renderizar_relatorio(contexto, competencias, modo):
+        """Renderiza o relatorio/resumo (ver templates/relatorio_competencia.html)
+        para uma ou mais competencias, uma abaixo da outra. modo "completo"
+        mostra Histórico de Exames e Prescrições; modo "resumo" mostra, no
+        lugar delas, Resumo de Exames (sem laboratório) e Resumo de
+        Prescrição - os demais elementos sao sempre os mesmos."""
+        return render_template(
+            "relatorio_competencia.html",
+            prontuario=contexto["prontuario"], cids=contexto["cids"],
+            dat_nascimento=contexto["dat_nascimento"], idade=contexto["idade"],
+            dsc_mae=contexto["dsc_mae"], num_cpf=contexto["num_cpf"], num_cns=contexto["num_cns"],
+            competencias=[_enriquecer_competencia_relatorio(c) for c in competencias],
+            modo=modo, gerado_em=agora_local(),
+        )
+
+    def _montar_relatorio_competencia(prontuario_id, competencia, modo):
         if not COMPETENCIA_VALIDA.match(competencia):
             flash("Competência inválida.", "erro")
             return redirect(url_for("analise_c_medicas_prontuario", prontuario_id=prontuario_id))
@@ -1820,26 +1924,33 @@ def register_routes(app):
         if comp is None:
             flash("Não há dados para essa competência.", "erro")
             return redirect(url_for("analise_c_medicas_prontuario", prontuario_id=prontuario_id))
+        return _renderizar_relatorio(contexto, [comp], modo)
 
-        exames_sem_laboratorio = [
-            ex for ex in comp["exames"]
-            if not (ex.get("classificacao") and "laborat" in ex["classificacao"].lower())
-        ]
-        prescricoes_faturamento = []
-        for p in comp["prescricoes"]:
-            itens_faturamento = [item for item in p["itens"] if item["faturamento"]]
-            if itens_faturamento:
-                prescricoes_faturamento.append({**p, "itens": itens_faturamento})
+    def _montar_relatorio_prontuario(prontuario_id, modo):
+        contexto = montar_contexto_analise(prontuario_id, "contas_medicas")
+        if contexto is None:
+            return redirect(url_for("contas_medicas"))
+        return _renderizar_relatorio(contexto, contexto["competencias"], modo)
 
-        return render_template(
-            "relatorio_competencia.html",
-            prontuario=contexto["prontuario"], cids=contexto["cids"],
-            dat_nascimento=contexto["dat_nascimento"], idade=contexto["idade"],
-            dsc_mae=contexto["dsc_mae"], num_cpf=contexto["num_cpf"], num_cns=contexto["num_cns"],
-            comp=comp, exames_sem_laboratorio=exames_sem_laboratorio,
-            prescricoes_faturamento=prescricoes_faturamento,
-            gerado_em=agora_local(),
-        )
+    @app.route("/analise_c_medicas/<int:prontuario_id>/relatorio/<competencia>")
+    @login_required
+    def relatorio_competencia_contas_medicas(prontuario_id, competencia):
+        return _montar_relatorio_competencia(prontuario_id, competencia, "completo")
+
+    @app.route("/analise_c_medicas/<int:prontuario_id>/resumo/<competencia>")
+    @login_required
+    def resumo_competencia_contas_medicas(prontuario_id, competencia):
+        return _montar_relatorio_competencia(prontuario_id, competencia, "resumo")
+
+    @app.route("/analise_c_medicas/<int:prontuario_id>/relatorio")
+    @login_required
+    def relatorio_prontuario_contas_medicas(prontuario_id):
+        return _montar_relatorio_prontuario(prontuario_id, "completo")
+
+    @app.route("/analise_c_medicas/<int:prontuario_id>/resumo")
+    @login_required
+    def resumo_prontuario_contas_medicas(prontuario_id):
+        return _montar_relatorio_prontuario(prontuario_id, "resumo")
 
     @app.route("/painel")
     @login_required
@@ -1908,6 +2019,7 @@ def register_routes(app):
                     AS recebido_contas_medicas_usuario_nome,
                 (SELECT u.nome FROM movimentacoes m JOIN usuarios u ON u.id = m.usuario_id
                     WHERE m.prontuario_id = p.id AND m.destino = 'pronto_faturamento'
+                      AND m.origem != 'auditoria'
                     ORDER BY m.data_movimentacao DESC LIMIT 1) AS faturamento_usuario_nome,
                 (SELECT nome FROM usuarios WHERE id = p.auditoria_analisado_usuario_id)
                     AS auditoria_analisado_usuario_nome,
@@ -1942,7 +2054,7 @@ def register_routes(app):
         if data_fim:
             sql += " AND p.data_internacao <= %s"
             params.append(data_fim)
-        if session.get("perfil") != "admin" and session.get("unidade_ids"):
+        if session.get("perfil") not in PERFIS_SEM_RESTRICAO_UNIDADE and session.get("unidade_ids"):
             sql += " AND p.unidade_id = ANY(%s)"
             params.append(session.get("unidade_ids"))
         sql += " ORDER BY p.atualizado_em DESC LIMIT 300"
@@ -2185,6 +2297,44 @@ def register_routes(app):
         )
         return jsonify(salvo)
 
+    @app.route("/api/prontuarios/<int:prontuario_id>/quantidade-prescricao/<competencia>", methods=["PUT"])
+    @login_required
+    def api_editar_quantidade_prescricao_resumo(prontuario_id, competencia):
+        """Salva um ajuste manual na quantidade do Resumo de Prescrição do
+        mes, um valor por palavra-chave (palavra_chave_id)."""
+        if not COMPETENCIA_VALIDA.match(competencia):
+            return jsonify({"erro": "competencia invalida"}), 400
+        data = v.corpo_json()
+        _, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+
+        quantidade_prescricao = data.get("quantidade_prescricao")
+        if not isinstance(quantidade_prescricao, dict) or not quantidade_prescricao:
+            return jsonify({"erro": "quantidade_prescricao e obrigatorio"}), 400
+
+        for palavra_chave_id, quantidade in quantidade_prescricao.items():
+            db.execute(
+                """INSERT INTO prontuario_competencia_prescricao_quantidade
+                       (prontuario_id, competencia, palavra_chave_id, quantidade)
+                   VALUES (%s,%s,%s,%s)
+                   ON CONFLICT (prontuario_id, competencia, palavra_chave_id) DO UPDATE SET
+                       quantidade = EXCLUDED.quantidade, atualizado_em = NOW()""",
+                (prontuario_id, competencia,
+                 v.inteiro(palavra_chave_id, "palavra_chave_id", obrigatorio=True),
+                 v.inteiro(quantidade, "quantidade", obrigatorio=True, minimo=0, maximo=3650))
+            )
+
+        salvo = db.query(
+            """SELECT pcpq.palavra_chave_id, pcpq.quantidade, pc.palavra, pc.codigo
+               FROM prontuario_competencia_prescricao_quantidade pcpq
+               JOIN palavras_chave_prescricao pc ON pc.id = pcpq.palavra_chave_id
+               WHERE pcpq.prontuario_id = %s AND pcpq.competencia = %s
+               ORDER BY pc.palavra""",
+            (prontuario_id, competencia)
+        )
+        return jsonify(salvo)
+
     @app.route("/api/prontuarios/<int:prontuario_id>/registrar-analise-auditoria", methods=["POST"])
     @login_required
     def api_registrar_analise_auditoria(prontuario_id):
@@ -2366,7 +2516,7 @@ def register_routes(app):
             return jsonify({"erro": "esta alta ja foi registrada no fluxo"}), 409
 
         alta = db.query_integra(
-            """SELECT il.isn_internacao_leito, il.isn_clinica, il.dat_internacao,
+            """SELECT il.isn_internacao, il.isn_internacao_leito, il.isn_clinica, il.dat_internacao,
                       il.dat_alta, d.dsc_destino, ma.dsc_motivo_alta,
                       c.dsc_clinica AS unidade_nome,
                       p.num_prontuario, p.dsc_nome AS paciente_nome
@@ -2388,6 +2538,17 @@ def register_routes(app):
             return jsonify({"erro": "alta nao encontrada no sistema hospitalar"}), 404
         if alta["isn_clinica"] is None or int(alta["isn_clinica"]) not in UNIDADES_PERMITIDAS:
             return jsonify({"erro": "altas desta clinica nao podem ser registradas pelo SOP"}), 403
+
+        # dat_internacao/dat_alta devem refletir a internacao inteira (pode
+        # ter mais de um leito/clinica), nao so o leito desta alta.
+        periodo = db.query_integra(
+            """SELECT MIN(dat_internacao) AS dat_internacao, MAX(dat_alta) AS dat_alta
+               FROM t_internacao_leito WHERE isn_internacao = %s""",
+            (alta["isn_internacao"],), fetchone=True
+        )
+        if periodo:
+            alta["dat_internacao"] = periodo["dat_internacao"]
+            alta["dat_alta"] = periodo["dat_alta"]
 
         numero_prontuario = (alta["num_prontuario"] or "").strip()
         if not numero_prontuario:
@@ -2979,74 +3140,65 @@ def register_routes(app):
         return jsonify({"ok": True})
 
     # -----------------------------------------------------------
-    # API - ITENS DE PRESCRICAO (catalogo local que indexa por texto igual
-    # os itens de t_prescricao_pep_item.dsc_prescricao, tabela do sistema
-    # hospitalar sem indexacao nem identificador proprio por item)
+    # API - PALAVRAS-CHAVE DE PRESCRICAO (catalogo local; qualquer item de
+    # prescricao cujo texto contenha uma delas e sinalizado para faturamento
+    # na analise de Contas Medicas e no relatorio de auditoria)
     # -----------------------------------------------------------
-    @app.route("/api/itens-prescricao", methods=["GET"])
+    @app.route("/api/palavras-chave-prescricao", methods=["GET"])
     @login_required
-    def api_listar_itens_prescricao():
-        busca = v.termo_busca(request.args.get("q"))
-        sql = "SELECT * FROM itens_prescricao_catalogo"
-        params = []
-        if busca:
-            sql += " WHERE dsc_prescricao ILIKE %s OR codigo ILIKE %s"
-            params += [f"%{busca}%", f"%{busca}%"]
-        sql += " ORDER BY dsc_prescricao LIMIT 300"
-        return jsonify(db.query(sql, params))
+    def api_listar_palavras_chave_prescricao():
+        return jsonify(db.query("SELECT * FROM palavras_chave_prescricao ORDER BY ativo DESC, palavra LIMIT 500"))
 
-    @app.route("/api/itens-prescricao/sincronizar", methods=["POST"])
+    @app.route("/api/palavras-chave-prescricao", methods=["POST"])
     @login_required
     @perfil_required("admin")
-    def api_sincronizar_itens_prescricao():
-        """Busca no sistema hospitalar os textos distintos de
-        t_prescricao_pep_item.dsc_prescricao (sem indexacao: a consulta pode
-        ser lenta) e cria no catalogo local os que ainda nao existem."""
-        try:
-            rows = db.query_integra(
-                """SELECT DISTINCT dsc_prescricao FROM t_prescricao_pep_item
-                   WHERE flg_ativo = 'S' AND dsc_prescricao IS NOT NULL"""
-            )
-        except ERROS_TABELA_OPCIONAL as exc:
-            return resposta_tabela_indisponivel("Itens de prescrição", exc)
-        except ERROS_INTEGRA_LENTO as exc:
-            return resposta_consulta_lenta("Itens de prescrição", exc)
-
-        novos = 0
-        ignorados = 0
-        for r in rows:
-            texto = (r["dsc_prescricao"] or "").strip()[:2000]
-            if not texto:
-                continue
-            try:
-                inserido = db.execute(
-                    """INSERT INTO itens_prescricao_catalogo (dsc_prescricao)
-                       VALUES (%s) ON CONFLICT (dsc_prescricao) DO NOTHING RETURNING id""",
-                    (texto,)
-                )
-            except psycopg2.Error as exc:
-                db.get_conn().rollback()
-                print(f"[aviso] item de prescricao ignorado na sincronizacao: {exc.pgerror or exc}".strip())
-                ignorados += 1
-                continue
-            if inserido:
-                novos += 1
-        return jsonify({"novos": novos, "lidos": len(rows), "ignorados": ignorados})
-
-    @app.route("/api/itens-prescricao/<int:item_id>", methods=["PUT"])
-    @login_required
-    @perfil_required("admin")
-    def api_editar_item_prescricao(item_id):
+    def api_criar_palavra_chave_prescricao():
         data = v.corpo_json()
-        atualizado = db.execute(
-            """UPDATE itens_prescricao_catalogo SET codigo=%s, faturamento=%s, atualizado_em=NOW()
-               WHERE id=%s RETURNING *""",
-            (v.texto(data.get("codigo"), "codigo", 30),
-             v.booleano(data.get("faturamento"), "faturamento", False), item_id)
-        )
+        palavra = v.texto(data.get("palavra"), "palavra", 200, obrigatorio=True)
+        codigo = v.texto(data.get("codigo"), "codigo", 30)
+        try:
+            novo = db.execute(
+                "INSERT INTO palavras_chave_prescricao (palavra, codigo) VALUES (%s,%s) RETURNING *",
+                (palavra, codigo)
+            )
+        except psycopg2.errors.UniqueViolation:
+            db.get_conn().rollback()
+            return jsonify({"erro": "palavra-chave ja cadastrada"}), 409
+        return jsonify(novo), 201
+
+    @app.route("/api/palavras-chave-prescricao/<int:palavra_id>", methods=["PUT"])
+    @login_required
+    @perfil_required("admin")
+    def api_editar_palavra_chave_prescricao(palavra_id):
+        data = v.corpo_json()
+        try:
+            atualizado = db.execute(
+                """UPDATE palavras_chave_prescricao SET palavra=%s, codigo=%s, ativo=%s
+                   WHERE id=%s RETURNING *""",
+                (v.texto(data.get("palavra"), "palavra", 200, obrigatorio=True),
+                 v.texto(data.get("codigo"), "codigo", 30),
+                 v.booleano(data.get("ativo"), "ativo", True), palavra_id)
+            )
+        except psycopg2.errors.UniqueViolation:
+            db.get_conn().rollback()
+            return jsonify({"erro": "palavra-chave ja cadastrada"}), 409
         if not atualizado:
-            return jsonify({"erro": "item nao encontrado"}), 404
+            return jsonify({"erro": "palavra-chave nao encontrada"}), 404
         return jsonify(atualizado)
+
+    @app.route("/api/palavras-chave-prescricao/<int:palavra_id>", methods=["DELETE"])
+    @login_required
+    @perfil_required("admin")
+    def api_excluir_palavra_chave_prescricao(palavra_id):
+        db.execute("UPDATE palavras_chave_prescricao SET ativo = FALSE WHERE id = %s", (palavra_id,))
+        return jsonify({"ok": True})
+
+    @app.route("/api/palavras-chave-prescricao/<int:palavra_id>/ativar", methods=["POST"])
+    @login_required
+    @perfil_required("admin")
+    def api_ativar_palavra_chave_prescricao(palavra_id):
+        db.execute("UPDATE palavras_chave_prescricao SET ativo = TRUE WHERE id = %s", (palavra_id,))
+        return jsonify({"ok": True})
 
     # -----------------------------------------------------------
     # API - PROCEDIMENTOS DE UM PRONTUARIO (incluir/excluir em Contas Medicas)
@@ -3327,7 +3479,6 @@ def register_routes(app):
         resumo = db.query("""
             SELECT status_atual, COUNT(*) AS total
             FROM prontuarios
-            WHERE status_atual != 'finalizado'
             GROUP BY status_atual
         """)
         resumo_mapa = {r["status_atual"]: r["total"] for r in resumo}
@@ -3338,6 +3489,8 @@ def register_routes(app):
             "sop": resumo_mapa.get("sop", 0),
             "contas_medicas": resumo_mapa.get("contas_medicas", 0),
             "pronto_faturamento": resumo_mapa.get("pronto_faturamento", 0),
+            "finalizado": resumo_mapa.get("finalizado", 0),
+            "nac": resumo_mapa.get("nac", 0),
         }
 
         agora = agora_local()
@@ -3406,32 +3559,66 @@ def register_routes(app):
             for chave in FLUXO_ORDEM
         ]
 
-    def buscar_usuarios_analise(etapa):
+    def periodo_painel_monitoramento():
+        """(data_inicio, data_fim) do filtro do Monitoramento: os parametros
+        da query string, ou os ultimos 30 dias por padrao."""
+        hoje = agora_local().date()
+        data_inicio = v.data_iso(request.args.get("data_inicio"), "data inicial") or (hoje - timedelta(days=30))
+        data_fim = v.data_iso(request.args.get("data_fim"), "data final") or hoje
+        return data_inicio, data_fim
+
+    def buscar_usuarios_analise(etapa, data_inicio, data_fim):
+        """Totais por usuario DENTRO DO PERIODO: "em analise" conta quem
+        abriu analise no periodo e ainda nao terminou; "analisados" conta
+        quem terminou (data_fim) dentro do periodo."""
         return db.query("""
             SELECT u.nome,
-                   COUNT(*) FILTER (WHERE ap.data_fim IS NULL) AS em_analise,
-                   COUNT(*) FILTER (WHERE ap.data_fim IS NOT NULL) AS analisados
+                   COUNT(*) FILTER (WHERE ap.data_inicio::date BETWEEN %s AND %s
+                                           AND ap.data_fim IS NULL) AS em_analise,
+                   COUNT(*) FILTER (WHERE ap.data_fim::date BETWEEN %s AND %s) AS analisados
             FROM analises_prontuario ap
             JOIN usuarios u ON u.id = ap.usuario_id
             WHERE ap.etapa = %s
             GROUP BY u.nome
             ORDER BY u.nome
-        """, (etapa,))
+        """, (data_inicio, data_fim, data_inicio, data_fim, etapa))
+
+    def buscar_analisados_por_dia(etapa, data_inicio, data_fim):
+        """Quantidade de analises concluidas (data_fim) por dia e por
+        usuario, dentro do periodo - para o grafico de barras empilhadas
+        (uma faixa por usuario) com uma linha de total por dia. Inclui o
+        perfil do usuario (ex: "faturista"/"auditor_c_med" em Contas
+        Medicas), para paginas que separam o grafico por perfil."""
+        return db.query("""
+            SELECT to_char(ap.data_fim, 'YYYY-MM-DD') AS dia, u.nome AS usuario,
+                   u.perfil AS perfil, COUNT(*) AS total
+            FROM analises_prontuario ap
+            JOIN usuarios u ON u.id = ap.usuario_id
+            WHERE ap.etapa = %s AND ap.data_fim::date BETWEEN %s AND %s
+            GROUP BY dia, usuario, perfil
+            ORDER BY dia, usuario
+        """, (etapa, data_inicio, data_fim))
 
     @app.route("/api/painel-monitoramento-sop", methods=["GET"])
     @login_required
     def api_painel_monitoramento_sop():
+        data_inicio, data_fim = periodo_painel_monitoramento()
         return jsonify({
             "por_status": montar_resumo_status_prontuarios(),
-            "usuarios": buscar_usuarios_analise("sop"),
+            "usuarios": buscar_usuarios_analise("sop", data_inicio, data_fim),
+            "por_dia": buscar_analisados_por_dia("sop", data_inicio, data_fim),
+            "data_inicio": data_inicio.isoformat(), "data_fim": data_fim.isoformat(),
         })
 
     @app.route("/api/painel-monitoramento-contas-medicas", methods=["GET"])
     @login_required
     def api_painel_monitoramento_contas_medicas():
+        data_inicio, data_fim = periodo_painel_monitoramento()
         return jsonify({
             "por_status": montar_resumo_status_prontuarios(),
-            "usuarios": buscar_usuarios_analise("contas_medicas"),
+            "usuarios": buscar_usuarios_analise("contas_medicas", data_inicio, data_fim),
+            "por_dia": buscar_analisados_por_dia("contas_medicas", data_inicio, data_fim),
+            "data_inicio": data_inicio.isoformat(), "data_fim": data_fim.isoformat(),
         })
 
     # -----------------------------------------------------------

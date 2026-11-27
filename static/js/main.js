@@ -278,7 +278,7 @@ const STATUS_LABEL_JS = {
   unidade: "Na Unidade",
   sop: "SOP",
   contas_medicas: "Contas Medicas",
-  pronto_faturamento: "Pronto p/ Faturamento",
+  pronto_faturamento: "Prontuario em Faturamento",
   auditoria: "Auditoria",
   finalizado: "Finalizado",
   nac: "NAC",
@@ -648,4 +648,17 @@ function preencherPendencia({ isnClinica, dataHora, profissionalNome, resumo }) 
   const area = form.querySelector('[name="descricao"]');
   area.value = area.value ? `${resumo}\n${area.value}` : `${resumo}\n`;
   area.dataset.resumoOrigem = resumo;
+}
+
+/** Clicar numa linha de prescricao mostra/esconde a linha com os itens
+ * (renderizada pelo servidor, ja escondida por padrao). Usado em
+ * analise.html (SOP) e analise_c_medicas.html (Contas Medicas). */
+function configurarToggleItensPrescricao() {
+  document.querySelectorAll(".linha-prescricao").forEach((linha) => {
+    linha.addEventListener("click", () => {
+      const linhaItens = linha.nextElementSibling;
+      if (!linhaItens || !linhaItens.classList.contains("linha-itens-prescricao")) return;
+      linhaItens.style.display = linhaItens.style.display === "none" ? "" : "none";
+    });
+  });
 }

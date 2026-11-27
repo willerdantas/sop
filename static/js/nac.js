@@ -40,8 +40,8 @@ async function carregarNac() {
     renderizarTabelaNac(confirmados);
     document.getElementById("kpi-total-nac").textContent = confirmados.length;
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
-    tbodyEnviados.innerHTML = `<tr><td colspan="6" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    tbodyEnviados.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -50,17 +50,20 @@ function renderizarEnviadosNac(lista) {
   document.getElementById("contador-enviados-nac").textContent = `${lista.length} pendente(s)`;
 
   if (!lista.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="vazio-estado">Nenhum prontuário aguardando confirmação.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum prontuário aguardando confirmação.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = lista.map((p) => `
     <tr>
+      <td>${esc(p.integra_isn_internacao_leito || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${esc(formatarDataSimples(p.data_internacao))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${badgeDestino(p.destino)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
-      <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
       <td class="acoes-linha">
         <button class="btn btn-primario btn-sm" onclick="confirmarRecebimentoNac(${esc(p.id)})">Recebido</button>
       </td>
@@ -81,21 +84,21 @@ async function confirmarRecebimentoNac(id) {
 function renderizarTabelaNac(lista) {
   const tbody = document.getElementById("tbody-nac");
   if (!lista.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Nenhum prontuário no NAC no momento.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum prontuário no NAC no momento.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = lista.map((p) => `
     <tr>
+      <td>${esc(p.integra_isn_internacao_leito || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${esc(formatarDataSimples(p.data_internacao))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${badgeDestino(p.destino)}</td>
       <td>${esc(p.localizacao_fisica || "-")}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
-      <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
-      <td class="acoes-linha">
-        <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
-      </td>
     </tr>
   `).join("");
 }

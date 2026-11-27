@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Relatório · {{ comp.competencia }} · Prontuário {{ prontuario.numero_prontuario }}</title>
+<title>Relatório · Prontuário {{ prontuario.numero_prontuario }}</title>
 <style>
   * { box-sizing: border-box; }
   body {
@@ -61,7 +61,7 @@
 
 <img src="{{ url_for('static', filename='img/' + logo_paginas) }}" alt="Logo" style="max-height:168px; max-width:360px; object-fit:contain; margin-bottom:10px;">
 
-<h1>Relatório de Auditoria — Competência {{ comp.competencia }}</h1>
+<h1>Relatório de Auditoria</h1>
 <p class="subtitulo">Prontuário {{ prontuario.numero_prontuario }} · {{ prontuario.paciente_nome }}</p>
 
 <h2>Dados do Prontuário</h2>
@@ -74,10 +74,9 @@
   <div class="item"><label>Nome da Mãe</label><span>{{ dsc_mae or "-" }}</span></div>
   <div class="item"><label>CPF</label><span>{{ num_cpf or "-" }}</span></div>
   <div class="item"><label>CNS</label><span>{{ num_cns or "-" }}</span></div>
-  <div class="item"><label>Status Atual</label><span>{{ status_label.get(prontuario.status_atual, prontuario.status_atual) }}</span></div>
   <div class="item"><label>Data de Internação</label><span>{{ prontuario.data_internacao | data_br }}</span></div>
   <div class="item"><label>Data de Alta</label><span>{{ prontuario.data_alta | data_br }}</span></div>
-  <div class="item"><label>Prioridade</label><span>{{ "Urgente" if prontuario.prioridade == "urgente" else "Normal" }}</span></div>
+  <div class="item"><label>Destino</label><span>{{ prontuario.destino or "-" }}</span></div>
 </div>
 
 <h2>CID</h2>
@@ -97,6 +96,9 @@
     {% endfor %}
   </tbody>
 </table>
+
+{% for comp in competencias %}
+<h2 style="margin-top:32px; border-bottom-width:3px;">Competência: {{ comp.competencia }}</h2>
 
 <h2>Histórico de Internação</h2>
 <table>
@@ -142,6 +144,45 @@
   <div class="item"><label>Diária de Acompanhante</label><span>{{ comp.diaria_acompanhante }}</span></div>
 </div>
 
+{% if modo == "resumo" %}
+<h2>Resumo de Exames (exceto laboratório)</h2>
+<table>
+  <thead>
+    <tr><th>Classificação</th><th>Exame</th><th>Quantidade</th></tr>
+  </thead>
+  <tbody>
+    {% for r in comp.resumo_exames_sem_laboratorio %}
+    {% for ex in r.exames %}
+    <tr>
+      <td>{{ r.nome }}</td>
+      <td>{{ ex.nome }}</td>
+      <td>{{ ex.quantidade }}</td>
+    </tr>
+    {% endfor %}
+    {% else %}
+    <tr><td colspan="3" class="vazio">Nenhum exame (fora laboratório) nesta competência.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<h2>Resumo de Prescrição</h2>
+<table>
+  <thead>
+    <tr><th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr>
+  </thead>
+  <tbody>
+    {% for r in comp.resumo_prescricao %}
+    <tr>
+      <td>{{ r.palavra }}</td>
+      <td>{{ r.codigo or "-" }}</td>
+      <td>{{ r.quantidade }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3" class="vazio">Nenhum item com palavra-chave encontrado nesta competência.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
 <h2>Histórico de Exames (exceto laboratório)</h2>
 <table>
   <thead>
@@ -151,7 +192,7 @@
     </tr>
   </thead>
   <tbody>
-    {% for ex in exames_sem_laboratorio %}
+    {% for ex in comp.exames_sem_laboratorio %}
     <tr>
       <td>{{ ex.dsc_exame or "-" }}</td>
       <td>{{ ex.dsc_clinica or "-" }}</td>
@@ -173,7 +214,7 @@
     <tr><th>Data</th><th>Tipo</th><th>Profissional Solicitante</th><th>Profissional (Aprazamento)</th><th>Itens</th></tr>
   </thead>
   <tbody>
-    {% for p in prescricoes_faturamento %}
+    {% for p in comp.prescricoes_faturamento %}
     <tr>
       <td>{{ p.dat_prescricao | data_br }}</td>
       <td>{{ p.tipo or "-" }}</td>
@@ -182,7 +223,7 @@
       <td>
         <ul class="lista-itens">
           {% for item in p.itens %}
-          <li>{{ item.texto }}</li>
+          <li>{{ item.texto }}{% if item.codigo %} ({{ item.codigo }}){% endif %}</li>
           {% endfor %}
         </ul>
       </td>
@@ -192,6 +233,7 @@
     {% endfor %}
   </tbody>
 </table>
+{% endif %}
 
 <h2>Procedimentos</h2>
 <table>
@@ -212,6 +254,7 @@
     {% endfor %}
   </tbody>
 </table>
+{% endfor %}
 
 <div class="assinatura">
   <div class="campo-assinatura">

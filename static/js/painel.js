@@ -31,6 +31,8 @@ function atualizarContadores(c) {
   document.getElementById("kpi-sop").textContent = c.sop;
   document.getElementById("kpi-contas").textContent = c.contas_medicas;
   document.getElementById("kpi-faturamento").textContent = c.pronto_faturamento;
+  document.getElementById("kpi-faturados").textContent = c.finalizado;
+  document.getElementById("kpi-arquivados").textContent = c.nac;
 }
 
 function badgeEvento(u) {

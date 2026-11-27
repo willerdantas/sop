@@ -24,3 +24,95 @@ ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS recebido_sop_usuario_id INTEGER
 -- mais o sistema hospitalar para isso.
 -- ---------------------------------------------------------
 ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS internacao_inicio DATE;
+
+-- ---------------------------------------------------------
+-- NAC (arquivamento): status "nac" no fluxo, confirmacao de entrega fisica.
+-- ---------------------------------------------------------
+ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS recebido_nac_em TIMESTAMP;
+
+INSERT INTO perfil_paginas (perfil_id, pagina)
+SELECT id, 'nac' FROM perfis WHERE nome IN ('admin', 'sop', 'contas_medicas')
+ON CONFLICT DO NOTHING;
+
+-- ---------------------------------------------------------
+-- Tipos de diaria (UTI/Enfermaria/acompanhante) por clinica, usados na
+-- contagem automatica de dias de internacao por competencia.
+-- ---------------------------------------------------------
+CREATE TABLE IF NOT EXISTS tipos_diaria_clinica (
+    id              SERIAL PRIMARY KEY,
+    nome            VARCHAR(80) NOT NULL,
+    acompanhante    BOOLEAN NOT NULL DEFAULT FALSE,
+    ativo           BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE TABLE IF NOT EXISTS clinica_tipo_diaria (
+    isn_clinica     BIGINT PRIMARY KEY,
+    tipo_diaria_id  INTEGER NOT NULL REFERENCES tipos_diaria_clinica(id),
+    atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS prontuario_competencia_dias_tipo (
+    prontuario_id   INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    competencia     VARCHAR(7) NOT NULL,
+    tipo_diaria_id  INTEGER NOT NULL REFERENCES tipos_diaria_clinica(id),
+    dias            INTEGER NOT NULL DEFAULT 0,
+    atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (prontuario_id, competencia, tipo_diaria_id)
+);
+
+-- ---------------------------------------------------------
+-- Ajuste manual da quantidade de exames no Resumo de Exames por competencia.
+-- ---------------------------------------------------------
+CREATE TABLE IF NOT EXISTS prontuario_competencia_exame_quantidade (
+    prontuario_id   INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    competencia     VARCHAR(7) NOT NULL,
+    isn_exame       BIGINT NOT NULL,
+    quantidade      INTEGER NOT NULL DEFAULT 0,
+    atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (prontuario_id, competencia, isn_exame)
+);
+
+-- ---------------------------------------------------------
+-- Sessoes permitidas por perfil (controle de acesso por secao dentro de
+-- uma pagina, ex: Contas Medicas).
+-- ---------------------------------------------------------
+CREATE TABLE IF NOT EXISTS perfil_sessoes (
+    perfil_id   INTEGER NOT NULL REFERENCES perfis(id) ON DELETE CASCADE,
+    sessao      VARCHAR(40) NOT NULL,
+    PRIMARY KEY (perfil_id, sessao)
+);
+
+INSERT INTO perfil_sessoes (perfil_id, sessao)
+SELECT DISTINCT pp.perfil_id, s.sessao
+FROM perfil_paginas pp
+CROSS JOIN unnest(ARRAY['aguardando','contas','faturamento','auditoria','faturados','arquivado']) AS s(sessao)
+WHERE pp.pagina = 'contas_medicas'
+ON CONFLICT DO NOTHING;
+
+-- ---------------------------------------------------------
+-- Palavras-chave de prescricao (catalogo local usado para sinalizar itens
+-- de prescricao para faturamento). Se o banco ainda tiver a tabela antiga
+-- "itens_prescricao_catalogo" (nunca renomeada manualmente), esta criacao
+-- garante que o nome novo exista mesmo assim; quem ja renomeou nao e afetado.
+-- ---------------------------------------------------------
+CREATE TABLE IF NOT EXISTS palavras_chave_prescricao (
+    id              SERIAL PRIMARY KEY,
+    palavra         VARCHAR(2000) NOT NULL UNIQUE,
+    codigo          VARCHAR(30),
+    ativo           BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE INDEX IF NOT EXISTS idx_palavras_chave_prescricao_ativo ON palavras_chave_prescricao (ativo, palavra);
+
+-- ---------------------------------------------------------
+-- Ajuste manual da quantidade no Resumo de Prescrição por competencia,
+-- uma linha por palavra-chave encontrada.
+-- ---------------------------------------------------------
+CREATE TABLE IF NOT EXISTS prontuario_competencia_prescricao_quantidade (
+    prontuario_id   INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    competencia     VARCHAR(7) NOT NULL,
+    palavra_chave_id INTEGER NOT NULL REFERENCES palavras_chave_prescricao(id),
+    quantidade      INTEGER NOT NULL DEFAULT 0,
+    atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (prontuario_id, competencia, palavra_chave_id)
+);

@@ -14,6 +14,7 @@ document.addEventListener("DOMContentLoaded", () => {
   carregarHistorico();
   configurarBuscaProfissional();
   configurarToggleItensPrescricao();
+  configurarFiltroHistoricoExames();
 
   const btnNovaPendencia = document.getElementById("btn-nova-pendencia");
   if (btnNovaPendencia) {
@@ -182,6 +183,32 @@ document.addEventListener("DOMContentLoaded", () => {
         await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/quantidade-exames/${competencia}`, {
           method: "PUT",
           body: JSON.stringify({ quantidade_exames }),
+        });
+        alert("Quantidades salvas.");
+      } catch (e) {
+        alert(e.message);
+      }
+    });
+  });
+
+  // Um botao "Salvar Quantidades" por competencia, para o Resumo de
+  // Prescrição: cada input e uma palavra-chave (palavra_chave_id).
+  document.querySelectorAll(".btn-salvar-quantidade-prescricao").forEach((botao) => {
+    botao.addEventListener("click", async () => {
+      const competencia = botao.dataset.competencia;
+      const container = document.getElementById(`resumo-prescricao-${competencia}`);
+      const quantidade_prescricao = {};
+      container.querySelectorAll(".input-quantidade-prescricao").forEach((input) => {
+        quantidade_prescricao[input.dataset.palavraChaveId] = input.value;
+      });
+      if (!Object.keys(quantidade_prescricao).length) {
+        alert("Nenhuma palavra-chave encontrada neste mês.");
+        return;
+      }
+      try {
+        await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/quantidade-prescricao/${competencia}`, {
+          method: "PUT",
+          body: JSON.stringify({ quantidade_prescricao }),
         });
         alert("Quantidades salvas.");
       } catch (e) {
@@ -371,14 +398,28 @@ async function carregarHistorico() {
   }
 }
 
-/** Clicar numa linha de prescricao mostra/esconde a linha com os itens
- * (renderizada pelo servidor, ja escondida por padrao). */
-function configurarToggleItensPrescricao() {
-  document.querySelectorAll(".linha-prescricao").forEach((linha) => {
-    linha.addEventListener("click", () => {
-      const linhaItens = linha.nextElementSibling;
-      if (!linhaItens || !linhaItens.classList.contains("linha-itens-prescricao")) return;
-      linhaItens.style.display = linhaItens.style.display === "none" ? "" : "none";
+/** Filtro em tempo real do Histórico de Exames: digitar esconde as linhas
+ * da tabela (de uma competencia) cujo texto nao contem o termo digitado. */
+function configurarFiltroHistoricoExames() {
+  document.querySelectorAll(".input-filtro-historico-exames").forEach((input) => {
+    const competencia = input.dataset.competencia;
+    const tbody = document.getElementById(`tbody-historico-exames-${competencia}`);
+    const vazio = document.querySelector(
+      `.vazio-estado-filtro-historico-exames[data-competencia="${competencia}"]`
+    );
+    if (!tbody) return;
+    const linhas = Array.from(tbody.querySelectorAll("tr"));
+
+    input.addEventListener("input", () => {
+      const termo = input.value.trim().toLowerCase();
+      let visiveis = 0;
+      linhas.forEach((linha) => {
+        const corresponde = !termo || linha.textContent.toLowerCase().includes(termo);
+        linha.style.display = corresponde ? "" : "none";
+        if (corresponde) visiveis += 1;
+      });
+      if (vazio) vazio.style.display = visiveis === 0 ? "" : "none";
     });
   });
 }
+
