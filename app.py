@@ -835,6 +835,60 @@ def listar_cids_internacao(isn_internacao):
     )
 
 
+def listar_aih_internacao(isn_internacao):
+    """AIH da internacao (t_admissao): data da admissao, profissional (nome,
+    conselho e numero) e os CIDs associados (um registro por CID)."""
+    if not isn_internacao:
+        return []
+    return db.query_integra(
+        """SELECT a.isn_admissao, a.dat_admissao, a.primario,
+                  c.cod_cid10, c.dsc_cid10,
+                  TRIM(prof.dsc_usuario) AS profissional_nome,
+                  TRIM(prof.num_conselho::text) AS profissional_num_conselho,
+                  TRIM(cp.cod_conselho::text) AS profissional_conselho
+           FROM t_admissao a
+           LEFT JOIN t_cid10 c ON c.isn_cid10 = a.isn_cid10
+           LEFT JOIN t_profissional prof ON prof.isn_usuario = a.isn_profissional
+           LEFT JOIN t_conselho cp ON cp.isn_conselho = prof.isn_conselho
+           WHERE a.isn_internacao = %s
+           ORDER BY a.primario DESC""",
+        (isn_internacao,)
+    )
+
+
+def listar_relatorio_alta_internacao(isn_internacao):
+    """Relatorio(s) de alta da internacao (t_internacao_alta), do mais
+    recente para o mais antigo - pode existir mesmo antes da alta efetiva
+    (dat_programada = alta planejada)."""
+    if not isn_internacao:
+        return []
+    return db.query_integra(
+        """SELECT ia.dat_cadastro, ia.dat_programada,
+                  ma.dsc_motivo_alta,
+                  cid1.cod_cid10 AS cod_cid10_principal, cid1.dsc_cid10 AS dsc_cid10_principal,
+                  cid2.cod_cid10 AS cod_cid10_secundario, cid2.dsc_cid10 AS dsc_cid10_secundario,
+                  cid3.cod_cid10 AS cod_cid10_terciario, cid3.dsc_cid10 AS dsc_cid10_terciario,
+                  TRIM(prof.dsc_usuario) AS profissional_nome,
+                  TRIM(prof.num_conselho::text) AS profissional_num_conselho,
+                  TRIM(cp.cod_conselho::text) AS profissional_conselho,
+                  c.dsc_clinica,
+                  ia.dsc_resumo_clinico, ia.dsc_exames_realizados, ia.dsc_diagnostico,
+                  ia.dsc_sequelas_apresentadas, ia.dsc_justificativa_outros,
+                  ia.cod_regulacao, ia.dat_regulacao, ia.cod_regulacao_est, ia.dat_regulacao_est
+           FROM t_internacao_alta ia
+           LEFT JOIN t_motivo_alta ma ON ma.isn_motivo_alta = ia.cod_tipo_alta
+           LEFT JOIN t_cid10 cid1 ON cid1.isn_cid10 = ia.isn_cid10_principal
+           LEFT JOIN t_cid10 cid2 ON cid2.isn_cid10 = ia.isn_cid10_secundario
+           LEFT JOIN t_cid10 cid3 ON cid3.isn_cid10 = ia.isn_cid10_terciario
+           LEFT JOIN t_profissional prof ON prof.isn_usuario = ia.isn_profissional
+           LEFT JOIN t_conselho cp ON cp.isn_conselho = prof.isn_conselho
+           LEFT JOIN t_clinica c ON c.isn_clinica = ia.isn_clinica
+           WHERE ia.isn_internacao = %s
+           ORDER BY ia.dat_cadastro DESC""",
+        (isn_internacao,)
+    )
+
+
 def calcular_idade(nascimento, referencia):
     """Idade entre 'nascimento' e 'referencia' (ambos date) em anos, meses e dias."""
     if not nascimento or not referencia or referencia < nascimento:
@@ -1122,6 +1176,72 @@ def motivos_alta_internacao(isns_internacao):
     return {int(r["isn_internacao"]): r["dsc_motivo_alta"] for r in rows}
 
 
+def listar_pacientes_internados():
+    """Pacientes atualmente internados: leito atual (dat_alta ainda NULL,
+    ou seja, sem destino/alta registrada) de cada internacao real,
+    com a clinica/enfermaria/leito atual e o total de dias internado
+    (desde a primeira entrada desta internacao, que pode ter passado por
+    mais de um leito/clinica)."""
+    atuais = db.query_integra(
+        """SELECT DISTINCT ON (il.isn_internacao)
+                  il.isn_internacao, il.isn_internacao_leito, il.isn_clinica,
+                  il.isn_enfermaria, il.isn_leito, i.isn_paciente
+           FROM t_internacao_leito il
+           JOIN t_internacao i ON i.isn_internacao = il.isn_internacao
+           WHERE il.dat_alta IS NULL
+                 AND i.isn_tipo_atendimento = 1
+                 AND il.isn_clinica = ANY(%s)
+           ORDER BY il.isn_internacao, il.isn_internacao_leito DESC
+           LIMIT 500""",
+        (list(UNIDADES_PERMITIDAS),)
+    )
+    if not atuais:
+        return []
+
+    primeiras = primeiras_entradas_internacao(r["isn_internacao_leito"] for r in atuais)
+
+    isns_paciente = [int(a["isn_paciente"]) for a in atuais]
+    pacientes = db.query_integra(
+        "SELECT isn_paciente, num_prontuario, dsc_nome FROM t_paciente WHERE isn_paciente = ANY(%s)",
+        (isns_paciente,)
+    )
+    mapa_paciente = {int(p["isn_paciente"]): p for p in pacientes}
+
+    isns_clinica = sorted({int(a["isn_clinica"]) for a in atuais if a["isn_clinica"] is not None})
+    mapa_clinica = mapa_nomes_unidades(isns_clinica)
+
+    isns_enfermaria = sorted({int(a["isn_enfermaria"]) for a in atuais if a["isn_enfermaria"] is not None})
+    enfermarias = db.query_integra(
+        "SELECT isn_enfermaria, dsc_enfermaria FROM t_enfermaria WHERE isn_enfermaria = ANY(%s)",
+        (isns_enfermaria,)
+    ) if isns_enfermaria else []
+    mapa_enfermaria = {int(e["isn_enfermaria"]): e["dsc_enfermaria"] for e in enfermarias}
+
+    isns_leito = sorted({int(a["isn_leito"]) for a in atuais if a["isn_leito"] is not None})
+    leitos = db.query_integra(
+        "SELECT isn_leito, dsc_leito FROM t_leito WHERE isn_leito = ANY(%s)", (isns_leito,)
+    ) if isns_leito else []
+    mapa_leito = {int(l["isn_leito"]): l["dsc_leito"] for l in leitos}
+
+    hoje = date.today()
+    resultado = []
+    for a in atuais:
+        paciente = mapa_paciente.get(int(a["isn_paciente"]), {})
+        primeira_entrada = primeiras.get(int(a["isn_internacao_leito"]))
+        resultado.append({
+            "isn_internacao": int(a["isn_internacao"]),
+            "num_prontuario": paciente.get("num_prontuario"),
+            "paciente_nome": paciente.get("dsc_nome"),
+            "dsc_clinica": mapa_clinica.get(int(a["isn_clinica"])) if a["isn_clinica"] is not None else None,
+            "dsc_enfermaria": mapa_enfermaria.get(int(a["isn_enfermaria"])) if a["isn_enfermaria"] is not None else None,
+            "dsc_leito": mapa_leito.get(int(a["isn_leito"])) if a["isn_leito"] is not None else None,
+            "primeira_entrada": primeira_entrada,
+            "dias_internado": (hoje - primeira_entrada).days if primeira_entrada else None,
+        })
+    resultado.sort(key=lambda r: r["dias_internado"] or 0, reverse=True)
+    return resultado
+
+
 def listar_altas_pendentes():
     """Altas (destino 1/3/4, internacao real) ainda nao registradas no fluxo,
     com as horas uteis decorridas desde a alta."""
@@ -1263,6 +1383,7 @@ PAGINAS_SELECIONAVEIS = [
     ("nac", "NAC"),
     ("pendencias", "Pendências"),
     ("painel", "Painel Tempo Real"),
+    ("pacientes_internados", "Pacientes Internados"),
     ("clinicas", "Clínicas"),
     ("prescricoes", "Prescrições"),
     ("profissionais", "Profissionais"),
@@ -1280,6 +1401,9 @@ ENDPOINT_PARA_PAGINAS = {
     "nac": ("nac",),
     "pendencias": ("pendencias",),
     "painel": ("painel",),
+    "pacientes_internados": ("pacientes_internados",),
+    "api_listar_pacientes_internados": ("pacientes_internados",),
+    "api_detalhes_paciente_internado": ("pacientes_internados",),
     "clinicas": ("clinicas",),
     "prescricoes": ("prescricoes",),
     "profissionais": ("profissionais",),
@@ -1956,6 +2080,34 @@ def register_routes(app):
     @login_required
     def painel():
         return render_template("painel.html", active_page="painel")
+
+    @app.route("/pacientes-internados")
+    @login_required
+    def pacientes_internados():
+        return render_template("pacientes_internados.html", active_page="pacientes_internados")
+
+    @app.route("/api/pacientes-internados", methods=["GET"])
+    @login_required
+    def api_listar_pacientes_internados():
+        try:
+            return jsonify(listar_pacientes_internados())
+        except ERROS_TABELA_OPCIONAL as exc:
+            return resposta_tabela_indisponivel("Pacientes internados", exc)
+        except ERROS_INTEGRA_LENTO as exc:
+            return resposta_consulta_lenta("Pacientes internados", exc)
+
+    @app.route("/api/pacientes-internados/<int:isn_internacao>/detalhes", methods=["GET"])
+    @login_required
+    def api_detalhes_paciente_internado(isn_internacao):
+        try:
+            return jsonify({
+                "aih": listar_aih_internacao(isn_internacao),
+                "relatorio_alta": listar_relatorio_alta_internacao(isn_internacao),
+            })
+        except ERROS_TABELA_OPCIONAL as exc:
+            return resposta_tabela_indisponivel("Detalhes da internação", exc)
+        except ERROS_INTEGRA_LENTO as exc:
+            return resposta_consulta_lenta("Detalhes da internação", exc)
 
     @app.route("/painel-monitoramento-sop")
     @login_required

@@ -75,6 +75,11 @@
         {{ icons.icone('activity') }} <span>Painel Tempo Real</span>
       </a>
       {% endif %}
+      {% if 'pacientes_internados' in paginas_permitidas %}
+      <a class="sidebar-item {{ 'ativo' if active_page=='pacientes_internados' }}" href="{{ url_for('pacientes_internados') }}" data-nav>
+        {{ icons.icone('building') }} <span>Pacientes Internados</span>
+      </a>
+      {% endif %}
       {% if 'painel_monitoramento_sop' in paginas_permitidas %}
       <a class="sidebar-item {{ 'ativo' if active_page=='painel_monitoramento_sop' }}" href="{{ url_for('painel_monitoramento_sop') }}" data-nav>
         {{ icons.icone('check') }} <span>Monitoramento SOP</span>

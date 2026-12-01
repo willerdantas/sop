@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+{% block titulo %}Pacientes Internados{% endblock %}
+{% block titulo_pagina %}Pacientes Internados{% endblock %}
+{% block subtitulo_pagina %}Internações em andamento (sem alta registrada) no sistema hospitalar{% endblock %}
+
+{% block conteudo %}
+<div class="painel-filtros">
+  <div class="campo">
+    <label>Buscar</label>
+    <input type="text" id="filtro-busca" placeholder="Buscar por nome, prontuário ou clínica">
+  </div>
+  <div class="kpi-destaque">
+    <div class="kpi-label">INTERNADOS AGORA</div>
+    <div class="kpi-valor" id="kpi-total-internados">--</div>
+  </div>
+</div>
+
+<div class="card-branco">
+  <h3>Pacientes Internados</h3>
+  <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
+    Lista consultada ao vivo no sistema hospitalar (ISIVITA/SESA). "Dias Internado" conta desde a primeira entrada
+    desta internação, mesmo que o paciente já tenha passado por mais de uma clínica/leito.
+  </p>
+  <div class="tabela-wrap">
+    <table class="tabela-padrao">
+      <thead>
+        <tr>
+          <th>Nº Internação</th>
+          <th>Nº Prontuário</th>
+          <th>Paciente</th>
+          <th>Clínica</th>
+          <th>Enfermaria</th>
+          <th>Leito</th>
+          <th>Dias Internado</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-pacientes-internados">
+        <tr><td colspan="7" class="vazio-estado">Carregando...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/pacientes_internados.js') }}"></script>
+{% endblock %}

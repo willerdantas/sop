@@ -51,6 +51,13 @@
     </a>
     {% endif %}
 
+    {% if 'pacientes_internados' in paginas_permitidas %}
+    <a class="card-menu" href="{{ url_for('pacientes_internados') }}" data-nav>
+      <span class="icone-card">{{ icons.icone('building') }}</span>
+      <span>Pacientes Internados</span>
+    </a>
+    {% endif %}
+
     {% if 'painel_monitoramento_sop' in paginas_permitidas %}
     <a class="card-menu" href="{{ url_for('painel_monitoramento_sop') }}" data-nav>
       <span class="icone-card">{{ icons.icone('check') }}</span>
