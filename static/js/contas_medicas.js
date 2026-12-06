@@ -1,9 +1,10 @@
 /**
  * contas_medicas.js
- * Sete abas (quais aparecem depende do perfil/sessoes liberadas): enviados
- * pelo SOP, em contas medicas, em faturamento, em auditoria, faturados,
- * nao faturados e arquivado. Cada aba e paginada no navegador a partir da
- * lista completa ja carregada (ver paginar() em main.js).
+ * Oito abas (quais aparecem depende do perfil/sessoes liberadas): enviados
+ * pelo SOP, devolvidos pelo NAC, em contas medicas, em faturamento, em
+ * auditoria, faturados, nao faturados e arquivado. Cada aba e paginada no
+ * navegador a partir da lista completa ja carregada (ver paginar() em
+ * main.js).
  */
 
 function badgePendencias(p) {
@@ -24,7 +25,7 @@ document.addEventListener("DOMContentLoaded", () => {
   carregarTudo();
 
   [
-    "aguardando", "contas", "faturamento", "auditoria",
+    "aguardando", "devolvido-nac", "contas", "faturamento", "auditoria",
     "faturados", "nao-faturado", "arquivado",
   ].forEach((aba) => {
     const btnAnterior = document.getElementById(`btn-${aba}-anterior`);
@@ -133,7 +134,7 @@ async function carregarTudo() {
     Object.keys(CM_CACHE).map((aba) => [aba, CM_CACHE[aba].length])
   );
   direcionarAbaConformeBusca(!!(nome || numero), contagens,
-    ["aguardando", "contas", "faturamento", "auditoria", "faturados", "nao-faturado", "arquivado"]);
+    ["aguardando", "devolvido-nac", "contas", "faturamento", "auditoria", "faturados", "nao-faturado", "arquivado"]);
 }
 
 /** Pagina (client-side) e renderiza a aba 'aba' a partir de CM_CACHE[aba],
@@ -157,6 +158,7 @@ function renderizarAba(aba, pagina) {
 
 const CM_COLSPAN = {
   "aguardando": 8,
+  "devolvido-nac": 8,
   "contas": 9,
   "faturamento": 9,
   "auditoria": 9,
@@ -167,6 +169,7 @@ const CM_COLSPAN = {
 
 const CM_MENSAGEM_VAZIO = {
   "aguardando": "Nenhum prontuário aguardando confirmação.",
+  "devolvido-nac": "Nenhum prontuário devolvido pelo NAC aguardando confirmação.",
   "contas": "Nenhum prontuário confirmado em Contas Médicas.",
   "faturamento": "Nenhum prontuário pronto para faturamento.",
   "auditoria": "Nenhum prontuário em auditoria.",
@@ -177,6 +180,20 @@ const CM_MENSAGEM_VAZIO = {
 
 const CM_LINHA = {
   "aguardando": (p) => `
+    <tr>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
+      <td>${esc(p.paciente_nome)}</td>
+      <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${badgeDestino(p.destino)}</td>
+      <td>${badgePendencias(p)}</td>
+      <td>${esc(formatarData(p.atualizado_em))}</td>
+      <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
+      <td class="acoes-linha">
+        <button class="btn btn-primario btn-sm" onclick="confirmarRecebimento(${esc(p.id)})">Confirmar Entrega</button>
+      </td>
+    </tr>
+  `,
+  "devolvido-nac": (p) => `
     <tr>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
@@ -254,6 +271,7 @@ const CM_LINHA = {
       <td>${esc(p.finalizado_usuario_nome || "-")}</td>
       <td class="acoes-linha">
         <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
+        <button class="btn btn-verde-agua btn-sm" onclick="devolverParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
         <button class="btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
       </td>
     </tr>
@@ -268,6 +286,7 @@ const CM_LINHA = {
       <td>${esc(p.nao_faturado_usuario_nome || "-")}</td>
       <td class="acoes-linha">
         <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
+        <button class="btn btn-verde-agua btn-sm" onclick="devolverParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
         <button class="btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
       </td>
     </tr>
@@ -292,15 +311,24 @@ const CM_LINHA = {
 
 async function carregarAguardando() {
   const tbody = document.getElementById("tbody-aguardando");
-  if (!tbody) return;
+  const tbodyNac = document.getElementById("tbody-devolvido-nac");
+  if (!tbody && !tbodyNac) return;
   const contador = document.getElementById("contador-aguardando");
+  const contadorNac = document.getElementById("contador-devolvido-nac");
   try {
     const lista = await apiFetch(`/api/prontuarios?${construirParamsFiltro("contas_medicas").toString()}`);
-    CM_CACHE["aguardando"] = lista.filter((p) => !p.recebido_contas_medicas_em);
-    contador.textContent = `${CM_CACHE["aguardando"].length} pendente(s)`;
+    const semConfirmacao = lista.filter((p) => !p.recebido_contas_medicas_em);
+    // Mesma logica para os dois: quem enviou por ultimo para contas_medicas
+    // foi o SOP ou o NAC (origem_contas_medicas), cada um na sua aba.
+    CM_CACHE["aguardando"] = semConfirmacao.filter((p) => p.origem_contas_medicas !== "nac");
+    CM_CACHE["devolvido-nac"] = semConfirmacao.filter((p) => p.origem_contas_medicas === "nac");
+    if (contador) contador.textContent = `${CM_CACHE["aguardando"].length} pendente(s)`;
+    if (contadorNac) contadorNac.textContent = `${CM_CACHE["devolvido-nac"].length} pendente(s)`;
     renderizarAba("aguardando", 1);
+    renderizarAba("devolvido-nac", 1);
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="8" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    if (tbody) tbody.innerHTML = `<tr><td colspan="8" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    if (tbodyNac) tbodyNac.innerHTML = `<tr><td colspan="8" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -389,6 +417,16 @@ async function carregarFaturados() {
     renderizarAba("faturados", 1);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+  }
+}
+
+async function devolverParaFaturamento(id) {
+  if (!confirm("Devolver este prontuário para o Faturamento, para quem o marcou como Faturado/Não Faturado?")) return;
+  try {
+    await apiFetch(`/api/prontuarios/${id}/devolver-para-faturamento`, { method: "POST" });
+    carregarTudo();
+  } catch (e) {
+    alert(e.message);
   }
 }
 

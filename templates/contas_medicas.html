@@ -51,6 +51,9 @@
   {% if 'aguardando' in sessoes_permitidas %}
   <button type="button" class="aba-botao" data-aba="aguardando">Enviados pelo SOP <span class="aba-contador" id="contador-aba-aguardando">0</span></button>
   {% endif %}
+  {% if 'devolvido_nac' in sessoes_permitidas %}
+  <button type="button" class="aba-botao" data-aba="devolvido-nac">Devolvidos pelo NAC <span class="aba-contador" id="contador-aba-devolvido-nac">0</span></button>
+  {% endif %}
   {% if 'contas' in sessoes_permitidas %}
   <button type="button" class="aba-botao" data-aba="contas">Em Contas Médicas <span class="aba-contador" id="contador-aba-contas">0</span></button>
   {% endif %}
@@ -107,6 +110,48 @@
       <button class="btn btn-outline btn-sm" id="btn-aguardando-anterior" type="button">Anterior</button>
       <span class="texto-suave" id="aguardando-pagina-info">Página 1 de 1</span>
       <button class="btn btn-outline btn-sm" id="btn-aguardando-proxima" type="button">Próxima</button>
+    </div>
+  </div>
+</div>
+{% set ns.mostrada = true %}
+{% endif %}
+
+{% if 'devolvido_nac' in sessoes_permitidas %}
+<div class="aba-painel" data-aba="devolvido-nac"{% if ns.mostrada %} style="display:none;"{% endif %}>
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Prontuários Devolvidos pelo NAC</h3>
+      <div class="flex-entre" style="gap:16px;">
+        <span class="texto-suave" id="contador-devolvido-nac">Carregando...</span>
+        {{ exportar.botoes('tbody-devolvido-nac', 'Prontuários Devolvidos pelo NAC', 'devolvidos_pelo_nac') }}
+      </div>
+    </div>
+    <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
+      Devolvidos pelo NAC, aguardando confirmação de entrega física do prontuário.
+    </p>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade</th>
+            <th>Destino</th>
+            <th>Pendências</th>
+            <th>Enviado em</th>
+            <th>Dias desde Alta</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-devolvido-nac">
+          <tr><td colspan="8" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-devolvido-nac" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-devolvido-nac-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="devolvido-nac-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-devolvido-nac-proxima" type="button">Próxima</button>
     </div>
   </div>
 </div>

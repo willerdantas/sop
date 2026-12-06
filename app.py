@@ -1588,7 +1588,8 @@ ENDPOINT_PARA_PAGINAS = {
     "api_buscar_internacoes_prontuario": ("sop", "contas_medicas"),
     "api_registrar_internacao": ("sop",),
     "api_registrar_internacao_contas_medicas": ("contas_medicas",),
-    "api_mover_prontuario": ("sop", "unidade", "contas_medicas"),
+    "api_mover_prontuario": ("sop", "unidade", "contas_medicas", "nac"),
+    "api_devolver_para_faturamento": ("contas_medicas",),
     "api_unidades_envio_prontuario": ("sop",),
     "api_confirmar_recebimento_sop": ("sop",),
     "api_prescricoes_prontuario": ("sop", "contas_medicas"),
@@ -1635,6 +1636,7 @@ ENDPOINT_PARA_PAGINAS = {
 SESSOES_SELECIONAVEIS = {
     "contas_medicas": [
         ("aguardando", "Prontuários Enviados pelo SOP"),
+        ("devolvido_nac", "Prontuários Devolvidos pelo NAC"),
         ("contas", "Prontuários em Contas Médicas"),
         ("faturamento", "Prontuários em Faturamento"),
         ("auditoria", "Prontuários em Auditoria"),
@@ -1746,6 +1748,7 @@ DESTINOS_POR_PAGINA = {
     "unidade": {"sop"},
     "sop": {"sop", "unidade", "contas_medicas"},
     "contas_medicas": {"sop", "pronto_faturamento", "auditoria", "finalizado", "nac", "nao_faturado"},
+    "nac": {"contas_medicas"},
 }
 
 
@@ -2346,6 +2349,9 @@ def register_routes(app):
                     WHERE m.prontuario_id = p.id AND m.destino = 'unidade') AS enviado_unidade_em,
                 (SELECT nome FROM usuarios WHERE id = p.recebido_contas_medicas_usuario_id)
                     AS recebido_contas_medicas_usuario_nome,
+                (SELECT m.origem FROM movimentacoes m
+                    WHERE m.prontuario_id = p.id AND m.destino = 'contas_medicas'
+                    ORDER BY m.data_movimentacao DESC LIMIT 1) AS origem_contas_medicas,
                 (SELECT u.nome FROM movimentacoes m JOIN usuarios u ON u.id = m.usuario_id
                     WHERE m.prontuario_id = p.id AND m.destino = 'pronto_faturamento'
                       AND m.origem != 'auditoria'
@@ -2539,6 +2545,43 @@ def register_routes(app):
             (prontuario_id, atual["status_atual"], destino, session["usuario_id"], observacao)
         )
         encerrar_analises_abertas(prontuario_id)
+        atualizado = db.query("SELECT * FROM prontuarios WHERE id = %s", (prontuario_id,), fetchone=True)
+        return jsonify(atualizado)
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/devolver-para-faturamento", methods=["POST"])
+    @login_required
+    def api_devolver_para_faturamento(prontuario_id):
+        """Devolve um prontuario Faturado ou Nao Faturado de volta para
+        Faturamento, atribuindo a movimentacao a quem o marcou como tal (nao
+        a quem clicou em devolver) - assim ele volta a aparecer na lista de
+        Faturamento de quem originalmente o analisou (ver restricao de
+        visibilidade em api_listar_prontuarios)."""
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        if atual["status_atual"] not in ("finalizado", "nao_faturado"):
+            return jsonify({"erro": "prontuario nao esta faturado nem marcado como nao faturado"}), 400
+        if "pronto_faturamento" not in destinos_permitidos_usuario():
+            return jsonify({"erro": "seu perfil nao pode devolver este prontuario para o faturamento"}), 403
+
+        responsavel = db.query(
+            """SELECT m.usuario_id FROM movimentacoes m
+               WHERE m.prontuario_id = %s AND m.destino = %s
+               ORDER BY m.data_movimentacao DESC LIMIT 1""",
+            (prontuario_id, atual["status_atual"]), fetchone=True
+        )
+        usuario_id = responsavel["usuario_id"] if responsavel else session["usuario_id"]
+
+        db.execute(
+            "UPDATE prontuarios SET status_atual = 'pronto_faturamento' WHERE id = %s",
+            (prontuario_id,)
+        )
+        db.execute(
+            """INSERT INTO movimentacoes (prontuario_id, origem, destino, usuario_id, observacao)
+               VALUES (%s,%s,'pronto_faturamento',%s,%s)""",
+            (prontuario_id, atual["status_atual"], usuario_id,
+             "Devolvido para o Faturamento, para quem marcou o prontuario")
+        )
         atualizado = db.query("SELECT * FROM prontuarios WHERE id = %s", (prontuario_id,), fetchone=True)
         return jsonify(atualizado)
 

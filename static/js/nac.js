@@ -110,7 +110,7 @@ function renderizarTabelaNac(pagina) {
   definirContadorAba("nac", nacCache.length);
 
   if (!itens.length) {
-    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum prontuário no NAC no momento.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" class="vazio-estado">Nenhum prontuário no NAC no momento.</td></tr>`;
     return;
   }
 
@@ -123,8 +123,42 @@ function renderizarTabelaNac(pagina) {
       <td>${esc(formatarDataSimples(p.data_internacao))}</td>
       <td>${esc(formatarDataSimples(p.data_alta))}</td>
       <td>${badgeDestino(p.destino)}</td>
-      <td>${esc(p.localizacao_fisica || "-")}</td>
+      <td>
+        ${esc(p.localizacao_fisica || "-")}
+        <button class="btn btn-ghost btn-sm" style="margin-left:6px;" type="button"
+                onclick="editarLocalizacaoFisicaNac(${esc(p.id)}, ${argJs(p.localizacao_fisica || "")})">Editar</button>
+      </td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
+      <td class="acoes-linha">
+        <button class="btn btn-verde-agua btn-sm" onclick="devolverParaContasMedicas(${esc(p.id)})">Devolver p/ Contas Médicas</button>
+      </td>
     </tr>
   `).join("");
+}
+
+async function editarLocalizacaoFisicaNac(id, atual) {
+  const nova = prompt("Localização física do prontuário:", atual || "");
+  if (nova === null) return;
+  try {
+    await apiFetch(`/api/prontuarios/${id}/localizacao-fisica`, {
+      method: "PUT",
+      body: JSON.stringify({ localizacao_fisica: nova }),
+    });
+    carregarNac();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function devolverParaContasMedicas(id) {
+  if (!confirm("Devolver este prontuário para Contas Médicas?")) return;
+  try {
+    await apiFetch(`/api/prontuarios/${id}/mover`, {
+      method: "POST",
+      body: JSON.stringify({ destino: "contas_medicas", observacao: "Devolvido pelo NAC" }),
+    });
+    carregarNac();
+  } catch (e) {
+    alert(e.message);
+  }
 }
