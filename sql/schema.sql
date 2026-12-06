@@ -92,6 +92,18 @@ CREATE TABLE IF NOT EXISTS prontuario_competencia_prescricao_quantidade (
     PRIMARY KEY (prontuario_id, competencia, palavra_chave_id)
 );
 
+-- Ajuste manual do CID (principal/secundario/terciario) de um prontuario,
+-- sobrepondo o que vem do relatorio de alta (t_internacao_alta) mais
+-- recente no sistema hospitalar. isn_cid10 referencia t_cid10 la, nao ha
+-- FK local (banco externo).
+CREATE TABLE IF NOT EXISTS prontuario_cid (
+    prontuario_id   INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    tipo            VARCHAR(20) NOT NULL, -- principal | secundario | terciario
+    isn_cid10       BIGINT NOT NULL,
+    atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (prontuario_id, tipo)
+);
+
 -- ---------------------------------------------------------
 -- PALAVRAS-CHAVE DE PRESCRICAO (tabela "itens_prescricao_catalogo" original
 -- aproveitada e reaproveitada aqui): qualquer item de prescricao
@@ -141,6 +153,24 @@ ON CONFLICT DO NOTHING;
 
 INSERT INTO perfil_paginas (perfil_id, pagina)
 SELECT id, 'unidade' FROM perfis WHERE nome = 'operador'
+ON CONFLICT DO NOTHING;
+
+-- Perfis de Contas Medicas (faturista, auditor_c_med) e supervisor: o codigo
+-- ja trata esses nomes de perfil (PERFIS_SEM_RESTRICAO_UNIDADE,
+-- PERFIS_SEM_RESTRICAO_FATURAMENTO, botoes de analise). So entram aqui (banco
+-- novo) - em producao/homologacao cada hospital ajusta paginas/sessoes pela
+-- tela Perfis, e isso nao deve ser sobrescrito a cada restart.
+INSERT INTO perfis (nome, protegido, ativo) VALUES
+    ('faturista', FALSE, TRUE),
+    ('auditor_c_med', FALSE, TRUE),
+    ('supervisor', FALSE, TRUE)
+ON CONFLICT (nome) DO NOTHING;
+
+INSERT INTO perfil_paginas (perfil_id, pagina)
+SELECT id, pagina FROM perfis,
+    unnest(ARRAY['dashboard','contas_medicas','nac','pendencias','painel',
+                 'pacientes_internados','painel_monitoramento_contas_medicas']) AS pagina
+WHERE nome IN ('faturista', 'auditor_c_med', 'supervisor')
 ON CONFLICT DO NOTHING;
 
 -- ---------------------------------------------------------

@@ -10,6 +10,12 @@
     <label>Buscar</label>
     <input type="text" id="filtro-busca" placeholder="Buscar por nome, prontuário ou clínica">
   </div>
+  <div class="campo">
+    <label>Clínica</label>
+    <select id="filtro-clinica">
+      <option value="">Todas</option>
+    </select>
+  </div>
   <div class="kpi-destaque">
     <div class="kpi-label">INTERNADOS AGORA</div>
     <div class="kpi-valor" id="kpi-total-internados">--</div>
@@ -33,10 +39,12 @@
           <th>Enfermaria</th>
           <th>Leito</th>
           <th>Dias Internado</th>
+          <th>AIH</th>
+          <th>Rel. Alta</th>
         </tr>
       </thead>
       <tbody id="tbody-pacientes-internados">
-        <tr><td colspan="7" class="vazio-estado">Carregando...</td></tr>
+        <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
       </tbody>
     </table>
   </div>

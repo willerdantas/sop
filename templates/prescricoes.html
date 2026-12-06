@@ -2,35 +2,74 @@
 {% import "_icons.html" as icons %}
 {% block titulo %}Prescrições{% endblock %}
 {% block titulo_pagina %}Prescrições{% endblock %}
-{% block subtitulo_pagina %}Palavras-chave para sinalizar itens de prescrição no faturamento{% endblock %}
+{% block subtitulo_pagina %}Palavras-chave para faturamento e consulta de prescrições{% endblock %}
 
 {% block conteudo %}
-<div class="flex-entre mb-16">
-  <p class="texto-suave">
-    Qualquer item de prescrição (sistema hospitalar) cujo texto contenha uma destas palavras-chave é destacado em
-    amarelo na análise de Contas Médicas e só esses itens aparecem no relatório de auditoria.
-  </p>
-  <button class="btn btn-laranja" id="btn-nova-palavra-chave" type="button">
-    {{ icons.icone('plus') }} Nova Palavra-chave
-  </button>
+<div class="abas-navegacao">
+  <button type="button" class="aba-botao ativa" data-aba="palavras-chave">Palavras-chave</button>
+  <button type="button" class="aba-botao" data-aba="consulta-prescricoes">Consulta de Prescrições</button>
 </div>
 
-<div class="card-branco">
-  <h3>Palavras-chave cadastradas</h3>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Palavra-chave</th>
-          <th>Código</th>
-          <th>Status</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-palavras-chave-prescricao">
-        <tr><td colspan="4" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+<div class="aba-conteudo" id="aba-palavras-chave">
+  <div class="flex-entre mb-16">
+    <p class="texto-suave">
+      Qualquer item de prescrição (sistema hospitalar) cujo texto contenha uma destas palavras-chave é destacado em
+      amarelo na análise de Contas Médicas e só esses itens aparecem no relatório de auditoria.
+    </p>
+    <button class="btn btn-laranja" id="btn-nova-palavra-chave" type="button">
+      {{ icons.icone('plus') }} Nova Palavra-chave
+    </button>
+  </div>
+
+  <div class="card-branco">
+    <h3>Palavras-chave cadastradas</h3>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Palavra-chave</th>
+            <th>Código</th>
+            <th>Status</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-palavras-chave-prescricao">
+          <tr><td colspan="4" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="aba-conteudo" id="aba-consulta-prescricoes" style="display:none;">
+  <form id="form-busca-prescricoes" style="display:flex; gap:12px; align-items:flex-end; margin-bottom:20px;">
+    <div class="campo" style="flex:1; margin-bottom:0; max-width:420px;">
+      <label>Palavra ou trecho do item da prescrição</label>
+      <input type="text" id="input-busca-prescricoes" placeholder="Ex: curativo especial" autocomplete="off">
+    </div>
+    <button type="submit" class="btn btn-primario btn-sm" style="width:auto;">Pesquisar</button>
+  </form>
+  <p class="texto-suave" style="margin-top:-12px; margin-bottom:16px;">
+    Busca nos últimos 90 dias, trazendo as 100 prescrições mais recentes que contenham o termo.
+  </p>
+  <div class="card-branco" id="card-resultado-prescricoes" style="display:none;">
+    <h3>Resultado</h3>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Clínica</th>
+            <th>Item</th>
+            <th>Profissional</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-busca-prescricoes">
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 

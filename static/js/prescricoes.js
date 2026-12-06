@@ -7,6 +7,15 @@
 document.addEventListener("DOMContentLoaded", () => {
   carregar();
 
+  document.querySelectorAll(".aba-botao").forEach((botao) => {
+    botao.addEventListener("click", () => alternarAbaPrescricoes(botao.dataset.aba));
+  });
+
+  document.getElementById("form-busca-prescricoes").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    await buscarPrescricoes();
+  });
+
   document.getElementById("btn-nova-palavra-chave").addEventListener("click", () => {
     const form = document.getElementById("form-palavra-chave-prescricao");
     form.reset();
@@ -89,5 +98,42 @@ async function ativarPalavraChave(id) {
     carregar();
   } catch (e) {
     alert(e.message);
+  }
+}
+
+function alternarAbaPrescricoes(aba) {
+  document.querySelectorAll(".aba-botao").forEach((botao) => {
+    botao.classList.toggle("ativa", botao.dataset.aba === aba);
+  });
+  document.getElementById("aba-palavras-chave").style.display = aba === "palavras-chave" ? "" : "none";
+  document.getElementById("aba-consulta-prescricoes").style.display = aba === "consulta-prescricoes" ? "" : "none";
+}
+
+async function buscarPrescricoes() {
+  const termo = document.getElementById("input-busca-prescricoes").value.trim();
+  const card = document.getElementById("card-resultado-prescricoes");
+  const tbody = document.getElementById("tbody-busca-prescricoes");
+  if (!termo) return;
+
+  card.style.display = "";
+  tbody.innerHTML = `<tr><td colspan="6" class="vazio-estado">Buscando...</td></tr>`;
+  try {
+    const lista = await apiFetch(`/api/prescricoes/buscar?termo=${encodeURIComponent(termo)}`);
+    if (!lista.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="vazio-estado">Nenhuma prescrição encontrada nos últimos 90 dias com esse termo.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = lista.map((p) => `
+      <tr>
+        <td>${esc(formatarData(p.dat_prescricao))}</td>
+        <td><strong>${esc(p.num_prontuario || "-")}</strong></td>
+        <td>${esc(p.paciente_nome || "-")}</td>
+        <td>${esc(p.dsc_clinica || "-")}</td>
+        <td>${esc(p.dsc_prescricao || "-")}</td>
+        <td>${esc(profissionalComConselho(p.profissional_nome, p.profissional_conselho, p.profissional_num_conselho))}</td>
+      </tr>
+    `).join("");
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="vazio-estado">Erro ao buscar: ${esc(e.message)}</td></tr>`;
   }
 }

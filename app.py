@@ -65,6 +65,7 @@ FLUXO_ORDEM = [
     "auditoria",
     "finalizado",
     "nac",
+    "nao_faturado",
 ]
 
 STATUS_LABEL = {
@@ -75,6 +76,7 @@ STATUS_LABEL = {
     "auditoria": "Auditoria",
     "finalizado": "Finalizado",
     "nac": "NAC",
+    "nao_faturado": "Nao Faturado",
 }
 
 # Altas (sistema hospitalar ISIVITA): isn_destino em t_destino -
@@ -89,7 +91,11 @@ CRITICIDADES = ("baixa", "media", "alta")
 # Perfis de Contas Medicas (faturamento/auditoria) trabalham para o
 # hospital inteiro, nao para uma unidade especifica: nunca sao restritos
 # por unidade_ids em /api/prontuarios, mesmo que tenham unidades vinculadas.
-PERFIS_SEM_RESTRICAO_UNIDADE = ("admin", "contas_medicas", "faturista", "auditor_c_med")
+PERFIS_SEM_RESTRICAO_UNIDADE = ("admin", "contas_medicas", "faturista", "auditor_c_med", "supervisor")
+
+# Em "Prontuarios em Faturamento", cada faturista so ve os prontuarios que
+# ele mesmo enviou para o faturamento - admin e supervisor veem todos.
+PERFIS_SEM_RESTRICAO_FATURAMENTO = ("admin", "supervisor")
 STATUS_PENDENCIA = ("aberta", "em_analise", "resolvida", "confirmada")
 UFS = (
     "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
@@ -317,6 +323,48 @@ def anexar_internacao_total(linhas):
         entrada = r.get("internacao_inicio") or r.get("data_internacao")
         alta = r.get("data_alta")
         r["internacao_total_dias"] = (alta - entrada).days if (alta and entrada) else None
+    return linhas
+
+
+def clinicas_especiais_por_internacao(isns_internacao_leito):
+    """{isn_internacao_leito: {"hemodinamica": bool, "centro_cirurgico": bool}}:
+    se a internacao inteira (todos os leitos/clinicas, nao so o atual) teve
+    alguma passagem pela Hemodinamica (isn_clinica = 48) ou pelo Centro
+    Cirurgico (isn_clinica in (40, 57)). Consulta em lote."""
+    isns = sorted({int(i) for i in isns_internacao_leito if i})
+    if not isns:
+        return {}
+    rows = db.query_integra(
+        """SELECT ref.isn_internacao_leito,
+                  BOOL_OR(il.isn_clinica = 48) AS hemodinamica,
+                  BOOL_OR(il.isn_clinica IN (40, 57)) AS centro_cirurgico
+           FROM t_internacao_leito ref
+           JOIN t_internacao_leito il ON il.isn_internacao = ref.isn_internacao
+           WHERE ref.isn_internacao_leito = ANY(%s)
+           GROUP BY ref.isn_internacao_leito""",
+        (isns,)
+    )
+    return {int(r["isn_internacao_leito"]): r for r in rows}
+
+
+def anexar_clinicas_especiais(linhas):
+    """Preenche 'passou_hemodinamica' e 'passou_centro_cirurgico' (etiquetas
+    HEMODINÂMICA/CENTRO CIRÚRGICO) nos prontuarios, a partir da internacao
+    inteira referente ao leito gravado no prontuario. Nunca derruba a lista:
+    se a consulta ao sistema hospitalar falhar, as etiquetas ficam ausentes."""
+    try:
+        mapa = clinicas_especiais_por_internacao(
+            r["integra_isn_internacao_leito"] for r in linhas if r.get("integra_isn_internacao_leito")
+        )
+    except psycopg2.Error as exc:
+        db.descartar_transacao()
+        print(f"[aviso] clinicas especiais nao obtidas: {exc}".strip())
+        mapa = {}
+    for r in linhas:
+        isn = r.get("integra_isn_internacao_leito")
+        info = mapa.get(int(isn)) if isn else None
+        r["passou_hemodinamica"] = bool(info["hemodinamica"]) if info else False
+        r["passou_centro_cirurgico"] = bool(info["centro_cirurgico"]) if info else False
     return linhas
 
 
@@ -574,6 +622,39 @@ def itens_prescricao(isns_prescricao_pep):
     return mapa
 
 
+def buscar_prescricoes_por_palavra(termo):
+    """Busca livre (ILIKE, ja escapado) por um texto no item da prescricao
+    (t_prescricao_pep_item), nos ultimos 90 dias, as 100 mais recentes -
+    independente de palavra-chave cadastrada ou de o prontuario estar no
+    fluxo local. Usada na aba "Consulta de Prescricoes" (tela Prescricoes)."""
+    if not termo:
+        return []
+    col_data = _primeira_coluna("t_prescricao_pep", ("dat_prescricao", "dat_cadastro")) or "dat_cadastro"
+    data_sql = psql.SQL("pr.{}").format(psql.Identifier(col_data))
+    consulta = psql.SQL("""
+        SELECT pr.isn_prescricao_pep, {data} AS dat_prescricao, item.dsc_prescricao,
+               p.num_prontuario, p.dsc_nome AS paciente_nome, pr.isn_internacao,
+               c.dsc_clinica,
+               TRIM(prof.dsc_usuario) AS profissional_nome,
+               TRIM(prof.num_conselho::text) AS profissional_num_conselho,
+               TRIM(cprof.cod_conselho::text) AS profissional_conselho
+        FROM t_prescricao_pep_item item
+        JOIN t_prescricao_pep pr ON pr.isn_prescricao_pep = item.isn_prescricao_pep
+        JOIN t_internacao i ON i.isn_internacao = pr.isn_internacao
+        JOIN t_paciente p ON p.isn_paciente = i.isn_paciente
+        LEFT JOIN t_internacao_leito il ON il.isn_internacao_leito = pr.isn_internacao_leito
+        LEFT JOIN t_clinica c ON c.isn_clinica = il.isn_clinica
+        LEFT JOIN t_profissional prof ON prof.isn_usuario = pr.isn_profissional
+        LEFT JOIN t_conselho cprof ON cprof.isn_conselho = prof.isn_conselho
+        WHERE item.flg_ativo = 'S'
+              AND item.dsc_prescricao ILIKE %s
+              AND pr.dat_cancelamento IS NULL
+              AND {data} >= (CURRENT_DATE - INTERVAL '90 days')
+        ORDER BY {data} DESC
+        LIMIT 100""").format(data=data_sql)
+    return db.query_integra(consulta, (f"%{termo}%",))
+
+
 def resumir_prescricao_por_palavra_chave(prescricoes):
     """Agrupa os itens de prescricao (ja classificados, ver itens_prescricao)
     pela palavra-chave encontrada, contando quantas vezes cada uma aparece
@@ -819,20 +900,70 @@ def buscar_dados_paciente(isn_internacao):
     }
 
 
-def listar_cids_internacao(isn_internacao):
-    """Lista de CIDs da internacao (t_admissao join t_cid10), com o
-    principal (primario='S') primeiro."""
+TIPOS_CID = (("principal", "Principal"), ("secundario", "Secundário"), ("terciario", "Terciário"))
+
+
+def mapa_cid10(isns_cid10):
+    """{isn_cid10: {"isn_cid10","cod_cid10","dsc_cid10"}}, consulta em lote."""
+    isns = sorted({int(i) for i in isns_cid10 if i is not None})
+    if not isns:
+        return {}
+    rows = db.query_integra(
+        "SELECT isn_cid10, cod_cid10, dsc_cid10 FROM t_cid10 WHERE isn_cid10 = ANY(%s)", (isns,)
+    )
+    return {int(r["isn_cid10"]): r for r in rows}
+
+
+def buscar_cids_internacao(isn_internacao):
+    """{"principal"/"secundario"/"terciario": {"isn_cid10","cod_cid10","dsc_cid10"} ou None},
+    vindos de t_admissao (um registro por CID associado a internacao, com o
+    principal marcado em primario='S'); o 2o e 3o CID (quando existirem,
+    pela ordem de cadastro) preenchem secundario/terciario."""
+    vazio = {chave: None for chave, _ in TIPOS_CID}
     if not isn_internacao:
-        return []
-    return db.query_integra(
-        """SELECT a.primario, c.cod_cid10, c.dsc_cid10
+        return vazio
+    linhas = db.query_integra(
+        """SELECT a.primario, c.isn_cid10, c.cod_cid10, c.dsc_cid10
            FROM t_admissao a
-           JOIN t_internacao i ON i.isn_internacao = a.isn_internacao
            LEFT JOIN t_cid10 c ON c.isn_cid10 = a.isn_cid10
            WHERE a.isn_internacao = %s
-           ORDER BY a.primario DESC""",
+           ORDER BY a.primario DESC, a.isn_admissao ASC""",
         (isn_internacao,)
     )
+    principal = next((l for l in linhas if l["primario"] == "S"), None)
+    secundarios = [l for l in linhas if l["primario"] != "S"]
+    return {
+        "principal": principal,
+        "secundario": secundarios[0] if secundarios else None,
+        "terciario": secundarios[1] if len(secundarios) > 1 else None,
+    }
+
+
+def montar_lista_cids(isn_internacao, prontuario_id):
+    """Lista (Principal/Secundario/Terciario) de CIDs para exibir em
+    Analisar: vem do relatorio de alta mais recente (buscar_cids_internacao),
+    com os ajustes manuais salvos (tabela prontuario_cid) sobrepondo onde
+    existirem - ver tela Analisar em Contas Medicas."""
+    cids = buscar_cids_internacao(isn_internacao)
+
+    salvos = db.query(
+        "SELECT tipo, isn_cid10 FROM prontuario_cid WHERE prontuario_id = %s", (prontuario_id,)
+    )
+    if salvos:
+        mapa_salvos = mapa_cid10(s["isn_cid10"] for s in salvos)
+        for s in salvos:
+            cids[s["tipo"]] = mapa_salvos.get(int(s["isn_cid10"])) if s["isn_cid10"] is not None else None
+
+    resultado = []
+    for chave, rotulo in TIPOS_CID:
+        cid = cids.get(chave)
+        resultado.append({
+            "tipo": chave, "tipo_label": rotulo,
+            "isn_cid10": cid["isn_cid10"] if cid else None,
+            "cod_cid10": cid["cod_cid10"] if cid else None,
+            "dsc_cid10": cid["dsc_cid10"] if cid else None,
+        })
+    return resultado
 
 
 def listar_aih_internacao(isn_internacao):
@@ -863,7 +994,7 @@ def listar_relatorio_alta_internacao(isn_internacao):
     if not isn_internacao:
         return []
     return db.query_integra(
-        """SELECT ia.dat_cadastro, ia.dat_programada,
+        """SELECT ia.dat_cadastro, ia.dat_programada, ia.dat_cancelamento,
                   ma.dsc_motivo_alta,
                   cid1.cod_cid10 AS cod_cid10_principal, cid1.dsc_cid10 AS dsc_cid10_principal,
                   cid2.cod_cid10 AS cod_cid10_secundario, cid2.dsc_cid10 AS dsc_cid10_secundario,
@@ -887,6 +1018,36 @@ def listar_relatorio_alta_internacao(isn_internacao):
            ORDER BY ia.dat_cadastro DESC""",
         (isn_internacao,)
     )
+
+
+def contagens_aih_relatorio_alta(isns_internacao):
+    """{isn_internacao: {"aih_total", "relatorio_alta_total"}}: quantidade de
+    AIH (t_admissao, por isn_admissao) e de relatorios de alta (t_internacao_alta,
+    inclusive os cancelados - dat_cancelamento preenchido) de cada internacao.
+    Consulta em lote."""
+    isns = sorted({int(i) for i in isns_internacao if i})
+    if not isns:
+        return {}
+    aih = db.query_integra(
+        """SELECT isn_internacao, COUNT(DISTINCT isn_admissao) AS total
+           FROM t_admissao
+           WHERE isn_internacao = ANY(%s)
+           GROUP BY isn_internacao""",
+        (isns,)
+    )
+    relatorio_alta = db.query_integra(
+        """SELECT isn_internacao, COUNT(*) AS total
+           FROM t_internacao_alta
+           WHERE isn_internacao = ANY(%s)
+           GROUP BY isn_internacao""",
+        (isns,)
+    )
+    mapa = {isn: {"aih_total": 0, "relatorio_alta_total": 0} for isn in isns}
+    for r in aih:
+        mapa[int(r["isn_internacao"])]["aih_total"] = int(r["total"])
+    for r in relatorio_alta:
+        mapa[int(r["isn_internacao"])]["relatorio_alta_total"] = int(r["total"])
+    return mapa
 
 
 def calcular_idade(nascimento, referencia):
@@ -1223,11 +1384,14 @@ def listar_pacientes_internados():
     ) if isns_leito else []
     mapa_leito = {int(l["isn_leito"]): l["dsc_leito"] for l in leitos}
 
+    mapa_contagens = contagens_aih_relatorio_alta(a["isn_internacao"] for a in atuais)
+
     hoje = date.today()
     resultado = []
     for a in atuais:
         paciente = mapa_paciente.get(int(a["isn_paciente"]), {})
         primeira_entrada = primeiras.get(int(a["isn_internacao_leito"]))
+        contagens = mapa_contagens.get(int(a["isn_internacao"]), {})
         resultado.append({
             "isn_internacao": int(a["isn_internacao"]),
             "num_prontuario": paciente.get("num_prontuario"),
@@ -1237,6 +1401,8 @@ def listar_pacientes_internados():
             "dsc_leito": mapa_leito.get(int(a["isn_leito"])) if a["isn_leito"] is not None else None,
             "primeira_entrada": primeira_entrada,
             "dias_internado": (hoje - primeira_entrada).days if primeira_entrada else None,
+            "aih_total": contagens.get("aih_total", 0),
+            "relatorio_alta_total": contagens.get("relatorio_alta_total", 0),
         })
     resultado.sort(key=lambda r: r["dias_internado"] or 0, reverse=True)
     return resultado
@@ -1432,6 +1598,8 @@ ENDPOINT_PARA_PAGINAS = {
     "api_editar_valores_faturamento": ("contas_medicas",),
     "api_editar_quantidade_exame_resumo": ("contas_medicas",),
     "api_editar_quantidade_prescricao_resumo": ("contas_medicas",),
+    "api_buscar_cid10": ("contas_medicas",),
+    "api_editar_cid_prontuario": ("contas_medicas",),
     "api_registrar_analise_auditoria": ("contas_medicas",),
     "api_confirmar_recebimento_unidade": ("unidade",),
     "api_confirmar_recebimento_nac": ("nac",),
@@ -1453,6 +1621,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_editar_palavra_chave_prescricao": ("prescricoes",),
     "api_excluir_palavra_chave_prescricao": ("prescricoes",),
     "api_ativar_palavra_chave_prescricao": ("prescricoes",),
+    "api_buscar_prescricoes": ("prescricoes",),
     "api_listar_procedimentos_prontuario": ("unidade", "contas_medicas"),
     "api_incluir_procedimento_prontuario": ("contas_medicas",),
     "api_excluir_procedimento_prontuario": ("contas_medicas",),
@@ -1469,6 +1638,7 @@ SESSOES_SELECIONAVEIS = {
         ("faturamento", "Prontuários em Faturamento"),
         ("auditoria", "Prontuários em Auditoria"),
         ("faturados", "Prontuários Faturados"),
+        ("nao_faturado", "Prontuários Não Faturados"),
         ("arquivado", "Arquivado"),
     ],
 }
@@ -1574,7 +1744,7 @@ def destino_interno(url):
 DESTINOS_POR_PAGINA = {
     "unidade": {"sop"},
     "sop": {"sop", "unidade", "contas_medicas"},
-    "contas_medicas": {"sop", "pronto_faturamento", "auditoria", "finalizado", "nac"},
+    "contas_medicas": {"sop", "pronto_faturamento", "auditoria", "finalizado", "nac", "nao_faturado"},
 }
 
 
@@ -1956,7 +2126,9 @@ def register_routes(app):
 
         dados_paciente = buscar_dados_paciente(isn_internacao)
         idade = calcular_idade(dados_paciente["dat_nascimento"], dados_paciente["data_obito"] or date.today())
-        cids = listar_cids_internacao(isn_internacao)
+        cids = montar_lista_cids(isn_internacao, prontuario_id)
+        aih = listar_aih_internacao(isn_internacao)
+        relatorio_alta = listar_relatorio_alta_internacao(isn_internacao)
 
         tipos = db.query("SELECT id, descricao, criticidade FROM tipos_pendencia WHERE ativo = TRUE ORDER BY descricao")
         profissionais = [{"nome": n} for n in nomes_profissionais_integra()]
@@ -1968,7 +2140,10 @@ def register_routes(app):
             dat_nascimento=dados_paciente["dat_nascimento"], idade=idade,
             dsc_mae=dados_paciente["dsc_mae"], num_cpf=dados_paciente["num_cpf"],
             num_cns=dados_paciente["num_cns"], cids=cids,
+            aih=aih, relatorio_alta=relatorio_alta,
             internacao_24h=(anexar_internacao_total([dict(prontuario)])[0]["internacao_total_dias"] == 0),
+            passou_hemodinamica=any(h.get("isn_clinica") == 48 for h in historico_leitos),
+            passou_centro_cirurgico=any(h.get("isn_clinica") in (40, 57) for h in historico_leitos),
             unidades_pendencia=unidades_pendencia,
             min_data_ocorrencia=min_data_ocorrencia, max_data_ocorrencia=max_data_ocorrencia,
         )
@@ -2031,6 +2206,7 @@ def register_routes(app):
         return render_template(
             "relatorio_competencia.html",
             prontuario=contexto["prontuario"], cids=contexto["cids"],
+            aih=contexto["aih"], relatorio_alta=contexto["relatorio_alta"],
             dat_nascimento=contexto["dat_nascimento"], idade=contexto["idade"],
             dsc_mae=contexto["dsc_mae"], num_cpf=contexto["num_cpf"], num_cns=contexto["num_cns"],
             competencias=[_enriquecer_competencia_relatorio(c) for c in competencias],
@@ -2180,7 +2356,10 @@ def register_routes(app):
                     ORDER BY m.data_movimentacao DESC LIMIT 1) AS finalizado_usuario_nome,
                 (SELECT u.nome FROM movimentacoes m JOIN usuarios u ON u.id = m.usuario_id
                     WHERE m.prontuario_id = p.id AND m.destino = 'nac'
-                    ORDER BY m.data_movimentacao DESC LIMIT 1) AS nac_usuario_nome
+                    ORDER BY m.data_movimentacao DESC LIMIT 1) AS nac_usuario_nome,
+                (SELECT u.nome FROM movimentacoes m JOIN usuarios u ON u.id = m.usuario_id
+                    WHERE m.prontuario_id = p.id AND m.destino = 'nao_faturado'
+                    ORDER BY m.data_movimentacao DESC LIMIT 1) AS nao_faturado_usuario_nome
             FROM prontuarios p
             WHERE 1=1
         """
@@ -2209,11 +2388,20 @@ def register_routes(app):
         if session.get("perfil") not in PERFIS_SEM_RESTRICAO_UNIDADE and session.get("unidade_ids"):
             sql += " AND p.unidade_id = ANY(%s)"
             params.append(session.get("unidade_ids"))
+        if status == "pronto_faturamento" and session.get("perfil") not in PERFIS_SEM_RESTRICAO_FATURAMENTO:
+            # So ve quem enviou por ultimo para o faturamento (exclui retornos
+            # da auditoria - ver "Enviado por" em faturamento_usuario_nome).
+            sql += """ AND (SELECT m.usuario_id FROM movimentacoes m
+                            WHERE m.prontuario_id = p.id AND m.destino = 'pronto_faturamento'
+                              AND m.origem != 'auditoria'
+                            ORDER BY m.data_movimentacao DESC LIMIT 1) = %s"""
+            params.append(session.get("usuario_id"))
         sql += " ORDER BY p.atualizado_em DESC LIMIT 300"
 
         rows = db.query(sql, params)
         anexar_unidade_nome(rows)
         anexar_internacao_total(rows)
+        anexar_clinicas_especiais(rows)
 
         agora = agora_local()
         for row in rows:
@@ -2280,7 +2468,16 @@ def register_routes(app):
         # Regra de negocio: so pode ir para "contas_medicas" ou alem quando nao
         # houver pendencia cadastrada, ou todas estiverem confirmadas pelo SOP
         # (uma pendencia "resolvida" pela unidade ainda aguarda confirmacao).
-        if destino in ("contas_medicas", "pronto_faturamento", "auditoria", "finalizado", "nac"):
+        # Excecao: marcar como "nao_faturado" (mesmo com pendencia em aberto) e
+        # arquivar (ir para "nac") um prontuario que ja esta em "nao_faturado"
+        # sao permitidos mesmo com pendencia, pois o prontuario nao vai mais
+        # avancar no faturamento.
+        bloqueia_pendencia = destino in ("contas_medicas", "pronto_faturamento", "auditoria", "finalizado", "nac")
+        if destino == "nao_faturado":
+            bloqueia_pendencia = False
+        elif destino == "nac" and atual["status_atual"] == "nao_faturado":
+            bloqueia_pendencia = False
+        if bloqueia_pendencia:
             abertas = db.query(
                 "SELECT COUNT(*) AS total FROM pendencias WHERE prontuario_id = %s AND status != 'confirmada'",
                 (prontuario_id,), fetchone=True
@@ -2486,6 +2683,50 @@ def register_routes(app):
             (prontuario_id, competencia)
         )
         return jsonify(salvo)
+
+    @app.route("/api/cid10/buscar", methods=["GET"])
+    @login_required
+    def api_buscar_cid10():
+        """Busca por codigo ou descricao no catalogo de CID10 do sistema
+        hospitalar, para o autocomplete de edicao de CID em Contas Medicas."""
+        termo = v.termo_busca(request.args.get("q"))
+        if not termo or len(termo) < 2:
+            return jsonify([])
+        try:
+            linhas = db.query_integra(
+                """SELECT isn_cid10, cod_cid10, dsc_cid10 FROM t_cid10
+                   WHERE cod_cid10 ILIKE %s OR dsc_cid10 ILIKE %s
+                   ORDER BY cod_cid10 LIMIT 20""",
+                (f"%{termo}%", f"%{termo}%")
+            )
+        except ERROS_TABELA_OPCIONAL as exc:
+            return resposta_tabela_indisponivel("CID10", exc)
+        except ERROS_INTEGRA_LENTO as exc:
+            return resposta_consulta_lenta("CID10", exc)
+        return jsonify(linhas)
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/cid/<tipo>", methods=["PUT"])
+    @login_required
+    def api_editar_cid_prontuario(prontuario_id, tipo):
+        tipo = v.escolha(tipo, "tipo", [chave for chave, _ in TIPOS_CID], obrigatorio=True)
+        _, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+
+        data = v.corpo_json()
+        isn_cid10 = v.inteiro(data.get("isn_cid10"), "isn_cid10", obrigatorio=True)
+
+        db.execute(
+            """INSERT INTO prontuario_cid (prontuario_id, tipo, isn_cid10)
+               VALUES (%s,%s,%s)
+               ON CONFLICT (prontuario_id, tipo) DO UPDATE SET
+                   isn_cid10 = EXCLUDED.isn_cid10, atualizado_em = NOW()""",
+            (prontuario_id, tipo, isn_cid10)
+        )
+        cid = mapa_cid10([isn_cid10]).get(isn_cid10)
+        if not cid:
+            return jsonify({"erro": "CID10 nao encontrado no sistema hospitalar"}), 404
+        return jsonify({"tipo": tipo, **cid})
 
     @app.route("/api/prontuarios/<int:prontuario_id>/registrar-analise-auditoria", methods=["POST"])
     @login_required
@@ -3351,6 +3592,19 @@ def register_routes(app):
     def api_ativar_palavra_chave_prescricao(palavra_id):
         db.execute("UPDATE palavras_chave_prescricao SET ativo = TRUE WHERE id = %s", (palavra_id,))
         return jsonify({"ok": True})
+
+    @app.route("/api/prescricoes/buscar", methods=["GET"])
+    @login_required
+    def api_buscar_prescricoes():
+        termo = v.termo_busca(request.args.get("termo"))
+        if not termo:
+            return jsonify({"erro": "informe um termo de busca"}), 400
+        try:
+            return jsonify(buscar_prescricoes_por_palavra(termo))
+        except ERROS_TABELA_OPCIONAL as exc:
+            return resposta_tabela_indisponivel("Consulta de prescrições", exc)
+        except ERROS_INTEGRA_LENTO as exc:
+            return resposta_consulta_lenta("Consulta de prescrições", exc)
 
     # -----------------------------------------------------------
     # API - PROCEDIMENTOS DE UM PRONTUARIO (incluir/excluir em Contas Medicas)

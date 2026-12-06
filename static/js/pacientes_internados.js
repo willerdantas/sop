@@ -19,6 +19,8 @@ document.addEventListener("DOMContentLoaded", () => {
     timerBusca = setTimeout(aplicarFiltroPacientesInternados, 250);
   });
 
+  document.getElementById("filtro-clinica").addEventListener("change", aplicarFiltroPacientesInternados);
+
   document.getElementById("tbody-pacientes-internados").addEventListener("click", (ev) => {
     const linha = ev.target.closest(".linha-paciente-internado");
     if (!linha) return;
@@ -30,20 +32,35 @@ async function carregarPacientesInternados() {
   const tbody = document.getElementById("tbody-pacientes-internados");
   try {
     pacientesInternadosCache = await apiFetch("/api/pacientes-internados");
+    preencherFiltroClinica();
     aplicarFiltroPacientesInternados();
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
     document.getElementById("kpi-total-internados").textContent = "--";
   }
 }
 
+function preencherFiltroClinica() {
+  const select = document.getElementById("filtro-clinica");
+  const clinicas = [...new Set(pacientesInternadosCache.map((p) => p.dsc_clinica).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, "pt-BR"));
+  select.innerHTML = `<option value="">Todas</option>` +
+    clinicas.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+}
+
 function aplicarFiltroPacientesInternados() {
   const termo = document.getElementById("filtro-busca").value.trim().toLowerCase();
-  const lista = termo
-    ? pacientesInternadosCache.filter((p) => [
-        p.paciente_nome, p.num_prontuario, p.dsc_clinica, p.dsc_enfermaria, p.dsc_leito,
-      ].some((campo) => (campo || "").toLowerCase().includes(termo)))
-    : pacientesInternadosCache;
+  const clinica = document.getElementById("filtro-clinica").value;
+
+  let lista = pacientesInternadosCache;
+  if (clinica) {
+    lista = lista.filter((p) => p.dsc_clinica === clinica);
+  }
+  if (termo) {
+    lista = lista.filter((p) => [
+      p.paciente_nome, p.num_prontuario, p.dsc_clinica, p.dsc_enfermaria, p.dsc_leito,
+    ].some((campo) => (campo || "").toLowerCase().includes(termo)));
+  }
 
   document.getElementById("kpi-total-internados").textContent = pacientesInternadosCache.length;
   renderizarPacientesInternados(lista);
@@ -52,7 +69,7 @@ function aplicarFiltroPacientesInternados() {
 function renderizarPacientesInternados(lista) {
   const tbody = document.getElementById("tbody-pacientes-internados");
   if (!lista.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Nenhum paciente internado encontrado.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum paciente internado encontrado.</td></tr>`;
     return;
   }
 
@@ -66,9 +83,11 @@ function renderizarPacientesInternados(lista) {
       <td>${esc(p.dsc_enfermaria || "-")}</td>
       <td>${esc(p.dsc_leito || "-")}</td>
       <td>${badgeDiasAlta(p.dias_internado)}</td>
+      <td>${esc(p.aih_total || 0)}</td>
+      <td>${esc(p.relatorio_alta_total || 0)}</td>
     </tr>
     <tr class="linha-detalhes-internacao" style="display:none;">
-      <td colspan="7" style="background:#F7F9FA;"></td>
+      <td colspan="9" style="background:#F7F9FA;"></td>
     </tr>
   `).join("");
 }
@@ -152,6 +171,7 @@ function montarTabelaRelatorioAlta(linhas) {
   }
   return linhas.map((r) => `
     <div class="card-branco" style="margin-bottom:10px; box-shadow:none; border:1px solid var(--cor-borda);">
+      ${r.dat_cancelamento ? `<span class="badge badge-cancelado" title="Cancelado em ${esc(formatarData(r.dat_cancelamento))}" style="margin-bottom:10px;">Cancelado</span>` : ""}
       <div class="form-grid">
         <div class="info-item">
           <label>Registrado em</label>
@@ -187,8 +207,16 @@ function montarTabelaRelatorioAlta(linhas) {
         </div>
       </div>
       ${r.dsc_diagnostico ? `<p><strong>Diagnóstico:</strong> ${esc(r.dsc_diagnostico)}</p>` : ""}
-      ${r.dsc_resumo_clinico ? `<p><strong>Resumo Clínico:</strong> ${esc(r.dsc_resumo_clinico)}</p>` : ""}
-      ${r.dsc_exames_realizados ? `<p><strong>Exames Realizados:</strong> ${esc(r.dsc_exames_realizados)}</p>` : ""}
+      ${r.dsc_resumo_clinico ? `
+      <details class="secao-recolhivel">
+        <summary><strong>Resumo Clínico</strong></summary>
+        <p style="margin-top:8px;">${esc(r.dsc_resumo_clinico)}</p>
+      </details>` : ""}
+      ${r.dsc_exames_realizados ? `
+      <details class="secao-recolhivel">
+        <summary><strong>Exames Realizados</strong></summary>
+        <p style="margin-top:8px;">${esc(r.dsc_exames_realizados)}</p>
+      </details>` : ""}
       ${r.dsc_sequelas_apresentadas ? `<p><strong>Sequelas Apresentadas:</strong> ${esc(r.dsc_sequelas_apresentadas)}</p>` : ""}
       ${r.dsc_justificativa_outros ? `<p><strong>Justificativa:</strong> ${esc(r.dsc_justificativa_outros)}</p>` : ""}
     </div>

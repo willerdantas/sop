@@ -106,6 +106,7 @@ function carregarTudo() {
   carregarFaturamento();
   carregarAuditoria();
   carregarFaturados();
+  carregarNaoFaturado();
   carregarArquivado();
 }
 
@@ -125,7 +126,7 @@ async function carregarAguardando() {
 
     tbody.innerHTML = aguardando.map((p) => `
       <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
+        <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
         <td>${esc(p.paciente_nome)}</td>
         <td>${esc(p.unidade_nome || "-")}</td>
         <td>${badgeDestino(p.destino)}</td>
@@ -169,7 +170,7 @@ async function carregarContas() {
 
     tbody.innerHTML = confirmados.map((p) => `
       <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
+        <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
         <td>${esc(p.paciente_nome)}</td>
         <td>${esc(p.unidade_nome || "-")}</td>
         <td>${badgeDestino(p.destino)}</td>
@@ -213,7 +214,7 @@ async function carregarFaturamento() {
 
     tbody.innerHTML = lista.map((p) => `
       <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
+        <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
         <td>${esc(p.paciente_nome)}</td>
         <td>${esc(p.unidade_nome || "-")}</td>
         <td>${badgeDestino(p.destino)}</td>
@@ -227,6 +228,7 @@ async function carregarFaturamento() {
           <button class="btn btn-verde-agua btn-sm" onclick="devolverParaSOP(${esc(p.id)})">Devolver p/ SOP</button>
           <button class="btn btn-primario btn-sm" onclick="enviarParaAuditoria(${esc(p.id)})">Enviar para Auditoria</button>
           <button class="btn btn-secundario btn-sm" onclick="prontuarioFaturado(${esc(p.id)})">Prontuário Faturado</button>
+          <button class="btn btn-laranja btn-sm" onclick="prontuarioNaoFaturado(${esc(p.id)})">Prontuário Não Faturado</button>
           `}
         </td>
       </tr>
@@ -249,6 +251,19 @@ async function prontuarioFaturado(id) {
   }
 }
 
+async function prontuarioNaoFaturado(id) {
+  if (!confirm("Confirmar que este prontuário não será faturado?")) return;
+  try {
+    await apiFetch(`/api/prontuarios/${id}/mover`, {
+      method: "POST",
+      body: JSON.stringify({ destino: "nao_faturado", observacao: "Prontuário marcado como não faturado" }),
+    });
+    carregarTudo();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
 async function carregarFaturados() {
   const tbody = document.getElementById("tbody-faturados");
   if (!tbody) return;
@@ -261,7 +276,7 @@ async function carregarFaturados() {
 
     tbody.innerHTML = lista.map((p) => `
       <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
+        <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
         <td>${esc(p.paciente_nome)}</td>
         <td>${esc(p.unidade_nome || "-")}</td>
         <td>${badgeDestino(p.destino)}</td>
@@ -291,6 +306,35 @@ async function arquivarProntuario(id) {
   }
 }
 
+async function carregarNaoFaturado() {
+  const tbody = document.getElementById("tbody-nao-faturado");
+  if (!tbody) return;
+  try {
+    const lista = await apiFetch(`/api/prontuarios?${construirParamsFiltro("nao_faturado").toString()}`);
+    if (!lista.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Nenhum prontuário não faturado.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = lista.map((p) => `
+      <tr>
+        <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
+        <td>${esc(p.paciente_nome)}</td>
+        <td>${esc(p.unidade_nome || "-")}</td>
+        <td>${badgeDestino(p.destino)}</td>
+        <td>${esc(formatarData(p.atualizado_em))}</td>
+        <td>${esc(p.nao_faturado_usuario_nome || "-")}</td>
+        <td class="acoes-linha">
+          <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
+          <button class="btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
+        </td>
+      </tr>
+    `).join("");
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+  }
+}
+
 async function carregarArquivado() {
   const tbody = document.getElementById("tbody-arquivado");
   if (!tbody) return;
@@ -303,7 +347,7 @@ async function carregarArquivado() {
 
     tbody.innerHTML = lista.map((p) => `
       <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
+        <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
         <td>${esc(p.paciente_nome)}</td>
         <td>${esc(p.unidade_nome || "-")}</td>
         <td>${badgeDestino(p.destino)}</td>
@@ -359,7 +403,7 @@ async function carregarAuditoria() {
 
     tbody.innerHTML = lista.map((p) => `
       <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
+        <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
         <td>${esc(p.paciente_nome)}</td>
         <td>${esc(p.unidade_nome || "-")}</td>
         <td>${badgeDestino(p.destino)}</td>

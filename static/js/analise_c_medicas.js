@@ -15,6 +15,7 @@ document.addEventListener("DOMContentLoaded", () => {
   configurarBuscaProfissional();
   configurarToggleItensPrescricao();
   configurarFiltroHistoricoExames();
+  configurarEdicaoCid();
 
   const btnNovaPendencia = document.getElementById("btn-nova-pendencia");
   if (btnNovaPendencia) {
@@ -93,6 +94,23 @@ document.addEventListener("DOMContentLoaded", () => {
         await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/mover`, {
           method: "POST",
           body: JSON.stringify({ destino: "finalizado", observacao: "Prontuário faturado" }),
+        });
+        window.location.href = "/contas-medicas";
+      } catch (e) {
+        alert(e.message);
+      }
+    });
+  }
+
+  const btnProntuarioNaoFaturado = document.getElementById("btn-prontuario-nao-faturado");
+  if (btnProntuarioNaoFaturado) {
+    btnProntuarioNaoFaturado.addEventListener("click", async () => {
+      if (!confirm("Confirmar que este prontuário não será faturado?")) return;
+
+      try {
+        await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/mover`, {
+          method: "POST",
+          body: JSON.stringify({ destino: "nao_faturado", observacao: "Prontuário marcado como não faturado" }),
         });
         window.location.href = "/contas-medicas";
       } catch (e) {
@@ -421,5 +439,86 @@ function configurarFiltroHistoricoExames() {
       if (vazio) vazio.style.display = visiveis === 0 ? "" : "none";
     });
   });
+}
+
+/** Edicao de CID (Principal/Secundario/Terciario): busca por codigo ou
+ * descricao no CID10 do sistema hospitalar (ver /api/cid10/buscar) e salva
+ * o ajuste manual para este prontuario. */
+function configurarEdicaoCid() {
+  const inputBusca = document.getElementById("input-busca-cid10");
+  const form = document.getElementById("form-editar-cid");
+  if (!inputBusca || !form) return;
+
+  let timerBuscaCid10;
+  inputBusca.addEventListener("input", () => {
+    document.getElementById("input-cid10-selecionado").value = "";
+    clearTimeout(timerBuscaCid10);
+    const termo = inputBusca.value.trim();
+    const resultados = document.getElementById("resultados-cid10");
+    if (termo.length < 2) {
+      resultados.innerHTML = "";
+      return;
+    }
+    timerBuscaCid10 = setTimeout(() => buscarCid10(termo), 300);
+  });
+
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const tipo = form.querySelector('[name="tipo"]').value;
+    const isnCid10 = document.getElementById("input-cid10-selecionado").value;
+    if (!isnCid10) {
+      alert("Selecione um CID10 na lista de resultados.");
+      return;
+    }
+    try {
+      const resultado = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/cid/${tipo}`, {
+        method: "PUT",
+        body: JSON.stringify({ isn_cid10: isnCid10 }),
+      });
+      document.getElementById(`cid-codigo-${tipo}`).textContent = resultado.cod_cid10;
+      document.getElementById(`cid-descricao-${tipo}`).textContent = resultado.dsc_cid10 || "-";
+      fecharModal("modal-editar-cid");
+    } catch (e) {
+      alert(e.message);
+    }
+  });
+}
+
+async function buscarCid10(termo) {
+  const resultados = document.getElementById("resultados-cid10");
+  try {
+    const lista = await apiFetch(`/api/cid10/buscar?q=${encodeURIComponent(termo)}`);
+    if (!lista.length) {
+      resultados.innerHTML = `<div>Nenhum CID10 encontrado.</div>`;
+      return;
+    }
+    resultados.innerHTML = lista.map((c) => `
+      <div style="padding:6px 0; cursor:pointer; border-bottom:1px solid var(--cor-borda);"
+           onclick='selecionarCid10(${esc(c.isn_cid10)}, ${argJs(c.cod_cid10)}, ${argJs(c.dsc_cid10)})'>
+        <strong>${esc(c.cod_cid10)}</strong> - ${esc(c.dsc_cid10)}
+      </div>
+    `).join("");
+  } catch (e) {
+    resultados.innerHTML = `<div>Erro: ${esc(e.message)}</div>`;
+  }
+}
+
+function selecionarCid10(isnCid10, codCid10, dscCid10) {
+  document.getElementById("input-cid10-selecionado").value = isnCid10;
+  document.getElementById("input-busca-cid10").value = codCid10;
+  document.getElementById("cid10-selecionado-texto").value = `${codCid10} - ${dscCid10 || ""}`;
+  document.getElementById("resultados-cid10").innerHTML = "";
+}
+
+function editarCidProntuario(tipo, tipoLabel, isnCid10, codCid10, dscCid10) {
+  const form = document.getElementById("form-editar-cid");
+  form.reset();
+  form.querySelector('[name="tipo"]').value = tipo;
+  document.getElementById("input-busca-cid10").value = "";
+  document.getElementById("input-cid10-selecionado").value = isnCid10 || "";
+  document.getElementById("resultados-cid10").innerHTML = "";
+  document.getElementById("cid10-selecionado-texto").value = codCid10 ? `${codCid10} - ${dscCid10 || ""}` : "";
+  document.getElementById("titulo-modal-editar-cid").textContent = `Editar CID ${tipoLabel}`;
+  abrirModal("modal-editar-cid");
 }
 

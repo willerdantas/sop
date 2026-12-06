@@ -217,6 +217,36 @@ function etiqueta24h(diasInternacao) {
     : "";
 }
 
+/** Etiquetas HEMODINÂMICA/CENTRO CIRÚRGICO para prontuarios cuja internacao
+ * teve passagem por essas clinicas (ver anexar_clinicas_especiais no backend). */
+function etiquetaClinicasEspeciais(p) {
+  let html = "";
+  if (p.passou_hemodinamica) {
+    html += ` <span class="badge badge-hemodinamica" title="Passagem pela clínica de Hemodinâmica durante a internação">HEMODINÂMICA</span>`;
+  }
+  if (p.passou_centro_cirurgico) {
+    html += ` <span class="badge badge-centro-cirurgico" title="Passagem pelo Centro Cirúrgico durante a internação">CENTRO CIRÚRGICO</span>`;
+  }
+  return html;
+}
+
+/** Etiquetas 24h/HEMODINÂMICA/CENTRO CIRÚRGICO do prontuario, uma abaixo da
+ * outra quando houver mais de uma. */
+function etiquetasInternacao(p) {
+  const tags = [];
+  if (p.internacao_total_dias === 0) {
+    tags.push(`<span class="badge badge-24h" title="Internação de menos de um dia">24h</span>`);
+  }
+  if (p.passou_hemodinamica) {
+    tags.push(`<span class="badge badge-hemodinamica" title="Passagem pela clínica de Hemodinâmica durante a internação">HEMODINÂMICA</span>`);
+  }
+  if (p.passou_centro_cirurgico) {
+    tags.push(`<span class="badge badge-centro-cirurgico" title="Passagem pelo Centro Cirúrgico durante a internação">CENTRO CIRÚRGICO</span>`);
+  }
+  if (!tags.length) return "";
+  return `<div style="display:flex; flex-direction:column; align-items:flex-start; gap:2px; margin-top:4px;">${tags.join("")}</div>`;
+}
+
 /**
  * Formata um total de horas uteis (ja descontando sabados/domingos, calculado
  * no backend) como "Xh YYmin", colorindo em vermelho piscando acima de
@@ -272,6 +302,7 @@ const STATUS_BADGE_CLASSE = {
   auditoria: "badge-auditoria",
   finalizado: "badge-finalizado",
   nac: "badge-nac",
+  nao_faturado: "badge-nao-faturado",
 };
 
 const STATUS_LABEL_JS = {
@@ -282,6 +313,7 @@ const STATUS_LABEL_JS = {
   auditoria: "Auditoria",
   finalizado: "Finalizado",
   nac: "NAC",
+  nao_faturado: "Não Faturado",
 };
 
 function badgeStatus(status) {

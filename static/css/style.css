@@ -623,6 +623,14 @@ ul { list-style: none; margin: 0; padding: 0; }
   margin-bottom: 22px;
 }
 
+.abas-navegacao { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--cor-borda); }
+.aba-botao {
+  background: none; border: none; padding: 10px 18px; font-size: 14px; font-weight: 600;
+  color: var(--cor-cinza-escuro); opacity: 0.6; cursor: pointer; border-bottom: 2px solid transparent;
+}
+.aba-botao:hover { opacity: 0.85; }
+.aba-botao.ativa { opacity: 1; color: var(--cor-teal-escuro); border-bottom-color: var(--cor-teal); }
+
 .card-branco h3 {
   font-size: 15px;
   color: var(--cor-teal-escuro);
@@ -729,6 +737,10 @@ table.tabela-padrao tbody tr:hover { background: #FAFBFB; }
 .badge-baixa { background: rgba(83,183,217,0.16); color: var(--cor-azul-var); }
 .badge-nota-fiscal { background: #C62828; color: #fff; }
 .badge-nac { background: rgba(94,53,177,0.14); color: #5E35B1; }
+.badge-cancelado { background: var(--cor-perigo); color: #fff; }
+.badge-nao-faturado { background: rgba(235,96,10,0.13); color: var(--cor-laranja); }
+.badge-hemodinamica { background: var(--cor-teal); color: #fff; }
+.badge-centro-cirurgico { background: var(--cor-teal-escuro); color: #fff; }
 
 .acoes-linha { display: flex; gap: 6px; flex-wrap: wrap; }
 .acoes-linha .btn { width: auto; margin-top: 0; }

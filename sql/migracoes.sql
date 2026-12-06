@@ -116,3 +116,14 @@ CREATE TABLE IF NOT EXISTS prontuario_competencia_prescricao_quantidade (
     atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
     PRIMARY KEY (prontuario_id, competencia, palavra_chave_id)
 );
+
+-- ---------------------------------------------------------
+-- Ajuste manual do CID (principal/secundario/terciario) de um prontuario.
+-- ---------------------------------------------------------
+CREATE TABLE IF NOT EXISTS prontuario_cid (
+    prontuario_id   INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    tipo            VARCHAR(20) NOT NULL,
+    isn_cid10       BIGINT NOT NULL,
+    atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (prontuario_id, tipo)
+);

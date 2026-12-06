@@ -194,6 +194,33 @@
 </div>
 {% endif %}
 
+{% if 'nao_faturado' in sessoes_permitidas %}
+<div class="card-branco">
+  <div class="flex-entre">
+    <h3>Prontuários Não Faturados</h3>
+    {{ exportar.botoes('tbody-nao-faturado', 'Prontuários Não Faturados', 'prontuarios_nao_faturados') }}
+  </div>
+  <div class="tabela-wrap">
+    <table class="tabela-padrao">
+      <thead>
+        <tr>
+          <th>Nº Prontuário</th>
+          <th>Paciente</th>
+          <th>Unidade</th>
+          <th>Destino</th>
+          <th>Não Faturado em</th>
+          <th>Não Faturado por</th>
+          <th>Ações</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-nao-faturado">
+        <tr><td colspan="7" class="vazio-estado">Carregando...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
 {% if 'arquivado' in sessoes_permitidas %}
 <div class="card-branco">
   <div class="flex-entre">

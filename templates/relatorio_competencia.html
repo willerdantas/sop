@@ -85,10 +85,10 @@
     <tr><th>Tipo</th><th>CID10</th><th>Descrição</th></tr>
   </thead>
   <tbody>
-    {% for c in cids %}
+    {% for c in cids if c.cod_cid10 %}
     <tr>
-      <td>{{ "Principal" if c.primario == "S" else "Secundário" }}</td>
-      <td>{{ c.cod_cid10 or "-" }}</td>
+      <td>{{ c.tipo_label }}</td>
+      <td>{{ c.cod_cid10 }}</td>
       <td>{{ c.dsc_cid10 or "-" }}</td>
     </tr>
     {% else %}
@@ -96,6 +96,59 @@
     {% endfor %}
   </tbody>
 </table>
+
+<h2>AIH</h2>
+<table>
+  <thead>
+    <tr><th>Data da Admissão</th><th>Profissional</th><th>CID</th></tr>
+  </thead>
+  <tbody>
+    {% if aih %}
+      {% set primeira_aih = aih[0] %}
+      {% set linhas_cid_aih = aih | selectattr("cod_cid10") | list %}
+      {% if linhas_cid_aih %}
+      {% for l in linhas_cid_aih %}
+      <tr>
+        <td>{{ primeira_aih.dat_admissao | data_br }}</td>
+        <td>{{ primeira_aih.profissional_nome | profissional_br(primeira_aih.profissional_conselho, primeira_aih.profissional_num_conselho) }}</td>
+        <td>{{ l.cod_cid10 or "-" }} {{ l.dsc_cid10 or "" }}{% if l.primario == "S" %} (Principal){% endif %}</td>
+      </tr>
+      {% endfor %}
+      {% else %}
+      <tr>
+        <td>{{ primeira_aih.dat_admissao | data_br }}</td>
+        <td>{{ primeira_aih.profissional_nome | profissional_br(primeira_aih.profissional_conselho, primeira_aih.profissional_num_conselho) }}</td>
+        <td>-</td>
+      </tr>
+      {% endif %}
+    {% else %}
+    <tr><td colspan="3" class="vazio">Nenhuma AIH encontrada para esta internação.</td></tr>
+    {% endif %}
+  </tbody>
+</table>
+
+<h2>Relatório de Alta</h2>
+{% if relatorio_alta %}
+{% for r in relatorio_alta %}
+<div class="grid-dados" style="margin-top:12px;{% if not loop.first %} border-top:1px solid #ccc; padding-top:12px;{% endif %}">
+  <div class="item"><label>Registrado em</label><span>{{ r.dat_cadastro | data_br }}</span></div>
+  <div class="item"><label>Alta Programada</label><span>{{ r.dat_programada | data_br }}</span></div>
+  <div class="item"><label>Motivo da Alta</label><span>{{ r.dsc_motivo_alta or "-" }}</span></div>
+  <div class="item"><label>Clínica</label><span>{{ r.dsc_clinica or "-" }}</span></div>
+  <div class="item"><label>Profissional</label><span>{{ r.profissional_nome | profissional_br(r.profissional_conselho, r.profissional_num_conselho) }}</span></div>
+  <div class="item"><label>CID Principal</label><span>{{ r.cod_cid10_principal or "-" }} {{ r.dsc_cid10_principal or "" }}</span></div>
+  <div class="item"><label>CID Secundário</label><span>{{ r.cod_cid10_secundario or "-" }} {{ r.dsc_cid10_secundario or "" }}</span></div>
+  <div class="item"><label>CID Terciário</label><span>{{ r.cod_cid10_terciario or "-" }} {{ r.dsc_cid10_terciario or "" }}</span></div>
+</div>
+{% if r.dsc_diagnostico %}<p><strong>Diagnóstico:</strong> {{ r.dsc_diagnostico }}</p>{% endif %}
+{% if r.dsc_resumo_clinico %}<p><strong>Resumo Clínico:</strong> {{ r.dsc_resumo_clinico }}</p>{% endif %}
+{% if r.dsc_exames_realizados %}<p><strong>Exames Realizados:</strong> {{ r.dsc_exames_realizados }}</p>{% endif %}
+{% if r.dsc_sequelas_apresentadas %}<p><strong>Sequelas Apresentadas:</strong> {{ r.dsc_sequelas_apresentadas }}</p>{% endif %}
+{% if r.dsc_justificativa_outros %}<p><strong>Justificativa:</strong> {{ r.dsc_justificativa_outros }}</p>{% endif %}
+{% endfor %}
+{% else %}
+<p class="vazio">Nenhum relatório de alta registrado para esta internação.</p>
+{% endif %}
 
 {% for comp in competencias %}
 <h2 style="margin-top:32px; border-bottom-width:3px;">Competência: {{ comp.competencia }}</h2>
