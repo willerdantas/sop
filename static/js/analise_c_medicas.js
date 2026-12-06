@@ -16,6 +16,7 @@ document.addEventListener("DOMContentLoaded", () => {
   configurarToggleItensPrescricao();
   configurarFiltroHistoricoExames();
   configurarEdicaoCid();
+  configurarEdicaoLocalizacaoFisica();
 
   const btnNovaPendencia = document.getElementById("btn-nova-pendencia");
   if (btnNovaPendencia) {

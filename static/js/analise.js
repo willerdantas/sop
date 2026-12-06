@@ -12,6 +12,7 @@ document.addEventListener("DOMContentLoaded", () => {
   configurarBuscaProfissional();
   configurarToggleItensPrescricao();
   configurarFiltroHistoricoExames();
+  configurarEdicaoLocalizacaoFisica();
 
   document.getElementById("btn-nova-pendencia").addEventListener("click", () => {
     limparBuscaProfissional();

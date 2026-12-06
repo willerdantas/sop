@@ -770,3 +770,28 @@ function atualizarControlesPaginacao(prefixo, pagina, totalPaginas) {
   const proxima = document.getElementById(`btn-${prefixo}-proxima`);
   if (proxima) proxima.disabled = pagina >= totalPaginas;
 }
+
+/** Liga o botao "Editar" da Localizacao Fisica na pagina de Analisar (SOP e
+ * Contas Medicas/NAC - ver #localizacao-fisica-valor e
+ * #btn-editar-localizacao-fisica nos templates). Exige um global
+ * PRONTUARIO_ID (ja definido em analise.html/analise_c_medicas.html). */
+function configurarEdicaoLocalizacaoFisica() {
+  const botao = document.getElementById("btn-editar-localizacao-fisica");
+  const valorEl = document.getElementById("localizacao-fisica-valor");
+  if (!botao || !valorEl) return;
+
+  botao.addEventListener("click", async () => {
+    const nova = prompt("Localização física do prontuário:", valorEl.dataset.valor || "");
+    if (nova === null) return;
+    try {
+      await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/localizacao-fisica`, {
+        method: "PUT",
+        body: JSON.stringify({ localizacao_fisica: nova }),
+      });
+      valorEl.textContent = nova || "-";
+      valorEl.dataset.valor = nova;
+    } catch (e) {
+      alert(e.message);
+    }
+  });
+}

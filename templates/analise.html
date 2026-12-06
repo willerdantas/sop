@@ -86,7 +86,10 @@
     </div>
     <div class="info-item">
       <label>Localização Física</label>
-      <span>{{ prontuario.localizacao_fisica or "-" }}</span>
+      <span>
+        <span id="localizacao-fisica-valor" data-valor="{{ prontuario.localizacao_fisica or '' }}">{{ prontuario.localizacao_fisica or "-" }}</span>
+        <button class="btn btn-ghost btn-sm" type="button" id="btn-editar-localizacao-fisica" style="margin-left:6px;">Editar</button>
+      </span>
     </div>
   </div>
 </div>

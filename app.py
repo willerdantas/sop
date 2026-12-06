@@ -1595,6 +1595,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_evolucoes_prontuario": ("sop", "contas_medicas"),
     "api_exames_pendencia_prontuario": ("sop", "contas_medicas"),
     "api_confirmar_recebimento_prontuario": ("contas_medicas",),
+    "api_editar_localizacao_fisica": ("sop", "contas_medicas", "nac"),
     "api_editar_valores_faturamento": ("contas_medicas",),
     "api_editar_quantidade_exame_resumo": ("contas_medicas",),
     "api_editar_quantidade_prescricao_resumo": ("contas_medicas",),
@@ -2569,6 +2570,23 @@ def register_routes(app):
         )
         atualizado = db.query("SELECT * FROM prontuarios WHERE id = %s", (prontuario_id,), fetchone=True)
         return jsonify(atualizado)
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/localizacao-fisica", methods=["PUT"])
+    @login_required
+    def api_editar_localizacao_fisica(prontuario_id):
+        """Atualiza onde o prontuario fisico esta guardado (prateleira/armario/
+        setor) - usado nas telas SOP, Contas Medicas e NAC, onde o prontuario
+        pode mudar de lugar fisico mesmo sem mudar de status no fluxo."""
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        data = v.corpo_json()
+        localizacao = v.texto(data.get("localizacao_fisica"), "localizacao fisica", 120)
+        db.execute(
+            "UPDATE prontuarios SET localizacao_fisica = %s WHERE id = %s",
+            (localizacao, prontuario_id)
+        )
+        return jsonify({"ok": True, "localizacao_fisica": localizacao})
 
     @app.route("/api/prontuarios/<int:prontuario_id>/valores-faturamento/<competencia>", methods=["PUT"])
     @login_required
