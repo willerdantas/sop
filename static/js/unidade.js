@@ -1,11 +1,28 @@
 /**
  * unidade.js - Prontuários ainda na Unidade de origem
  * Lista prontuarios com status "unidade" e permite envia-los ao SOP.
+ * Tres abas (Pendencias / Enviados / Na Unidade), cada uma paginada no
+ * navegador a partir dos dados ja carregados.
  */
 
+let pendenciasUnidadePaginaAtual = 1;
+let enviadosUnidadePaginaAtual = 1;
+let unidadePaginaAtual = 1;
+let pendenciasUnidadeCache = [];
+let enviadosUnidadeCache = [];
+let unidadeCache = [];
+
 document.addEventListener("DOMContentLoaded", () => {
+  configurarAbas();
   carregarUnidade();
   carregarPendenciasUnidade();
+
+  document.getElementById("btn-pendencias-unidade-anterior").addEventListener("click", () => renderizarPendenciasUnidade(pendenciasUnidadePaginaAtual - 1));
+  document.getElementById("btn-pendencias-unidade-proxima").addEventListener("click", () => renderizarPendenciasUnidade(pendenciasUnidadePaginaAtual + 1));
+  document.getElementById("btn-enviados-unidade-anterior").addEventListener("click", () => renderizarEnviados(enviadosUnidadePaginaAtual - 1));
+  document.getElementById("btn-enviados-unidade-proxima").addEventListener("click", () => renderizarEnviados(enviadosUnidadePaginaAtual + 1));
+  document.getElementById("btn-unidade-anterior").addEventListener("click", () => renderizarTabela(unidadePaginaAtual - 1));
+  document.getElementById("btn-unidade-proxima").addEventListener("click", () => renderizarTabela(unidadePaginaAtual + 1));
 
   let timerBusca;
   ["filtro-nome", "filtro-numero", "filtro-data-inicio", "filtro-data-fim"].forEach((id) => {
@@ -32,28 +49,36 @@ async function carregarUnidade() {
   const tbodyEnviados = document.getElementById("tbody-enviados-unidade");
   try {
     const lista = await apiFetch(`/api/prontuarios?${params.toString()}`);
-    const enviados = lista.filter((p) => !p.recebido_unidade_em);
-    const confirmados = lista.filter((p) => p.recebido_unidade_em);
+    enviadosUnidadeCache = lista.filter((p) => !p.recebido_unidade_em);
+    unidadeCache = lista.filter((p) => p.recebido_unidade_em);
 
-    renderizarEnviados(enviados);
-    renderizarTabela(confirmados);
-    atualizarKpis(confirmados);
+    renderizarEnviados(1);
+    renderizarTabela(1);
+    atualizarKpis(unidadeCache);
+
+    direcionarAbaConformeBusca(!!(nome || numero), {
+      "enviados": enviadosUnidadeCache.length,
+      "unidade": unidadeCache.length,
+    }, ["enviados", "unidade"]);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="10" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
     tbodyEnviados.innerHTML = `<tr><td colspan="7" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
 }
 
-function renderizarEnviados(lista) {
+function renderizarEnviados(pagina) {
   const tbody = document.getElementById("tbody-enviados-unidade");
-  document.getElementById("contador-enviados-unidade").textContent = `${lista.length} pendente(s)`;
+  const { itens, pagina: paginaAtual, totalPaginas } = paginar(enviadosUnidadeCache, pagina);
+  enviadosUnidadePaginaAtual = paginaAtual;
+  atualizarControlesPaginacao("enviados-unidade", paginaAtual, totalPaginas);
+  definirContadorAba("enviados", enviadosUnidadeCache.length);
 
-  if (!lista.length) {
+  if (!itens.length) {
     tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Nenhum prontuário aguardando confirmação.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = lista.map((p) => `
+  tbody.innerHTML = itens.map((p) => `
     <tr>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
       <td>${esc(p.paciente_nome)}</td>
@@ -87,14 +112,19 @@ function atualizarKpis(lista) {
   document.getElementById("kpi-urgentes").textContent = lista.filter(p => p.prioridade === "urgente").length;
 }
 
-function renderizarTabela(lista) {
+function renderizarTabela(pagina) {
   const tbody = document.getElementById("tbody-unidade");
-  if (!lista.length) {
+  const { itens, pagina: paginaAtual, totalPaginas } = paginar(unidadeCache, pagina);
+  unidadePaginaAtual = paginaAtual;
+  atualizarControlesPaginacao("unidade", paginaAtual, totalPaginas);
+  definirContadorAba("unidade", unidadeCache.length);
+
+  if (!itens.length) {
     tbody.innerHTML = `<tr><td colspan="10" class="vazio-estado">Nenhum prontuário na unidade no momento.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = lista.map((p) => `
+  tbody.innerHTML = itens.map((p) => `
     <tr>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
       <td>${esc(p.paciente_nome)}</td>
@@ -130,38 +160,45 @@ async function enviarParaSOP(id) {
 
 async function carregarPendenciasUnidade() {
   const tbody = document.getElementById("tbody-pendencias-unidade");
-  const contador = document.getElementById("contador-pendencias-unidade");
   try {
     const lista = await apiFetch("/api/pendencias?minha_unidade=1");
-    const pendentes = lista.filter((p) => p.status !== "confirmada");
-    contador.textContent = `${pendentes.length} pendente(s)`;
-
-    if (!pendentes.length) {
-      tbody.innerHTML = `<tr><td colspan="10" class="vazio-estado">Nenhuma pendência pendente para esta unidade.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = pendentes.map((p) => `
-      <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
-        <td>${esc(p.paciente_nome)}</td>
-        <td>${esc(p.tipo_descricao || "-")}</td>
-        <td>${esc(p.profissional || "-")}</td>
-        <td>${esc(formatarDataSimples(p.data_ocorrencia))}</td>
-        <td>${badgeCriticidade(p.criticidade)}</td>
-        <td style="max-width:260px;">${esc(p.descricao)}</td>
-        <td>${badgeStatusPendencia(p.status)}</td>
-        <td>${formatarTimerHorasUteis(p.horas_uteis_desde_abertura)}</td>
-        <td class="acoes-linha">
-          ${p.status === "resolvida"
-            ? `<span class="texto-suave">Aguardando confirmação do SOP</span>`
-            : `<button class="btn btn-primario btn-sm" onclick="resolverPendenciaUnidade(${esc(p.id)})">Resolver</button>`}
-        </td>
-      </tr>
-    `).join("");
+    pendenciasUnidadeCache = lista.filter((p) => p.status !== "confirmada");
+    renderizarPendenciasUnidade(1);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="10" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
+}
+
+function renderizarPendenciasUnidade(pagina) {
+  const tbody = document.getElementById("tbody-pendencias-unidade");
+  const { itens, pagina: paginaAtual, totalPaginas } = paginar(pendenciasUnidadeCache, pagina);
+  pendenciasUnidadePaginaAtual = paginaAtual;
+  atualizarControlesPaginacao("pendencias-unidade", paginaAtual, totalPaginas);
+  definirContadorAba("pendencias", pendenciasUnidadeCache.length);
+
+  if (!itens.length) {
+    tbody.innerHTML = `<tr><td colspan="10" class="vazio-estado">Nenhuma pendência pendente para esta unidade.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = itens.map((p) => `
+    <tr>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
+      <td>${esc(p.paciente_nome)}</td>
+      <td>${esc(p.tipo_descricao || "-")}</td>
+      <td>${esc(p.profissional || "-")}</td>
+      <td>${esc(formatarDataSimples(p.data_ocorrencia))}</td>
+      <td>${badgeCriticidade(p.criticidade)}</td>
+      <td style="max-width:260px;">${esc(p.descricao)}</td>
+      <td>${badgeStatusPendencia(p.status)}</td>
+      <td>${formatarTimerHorasUteis(p.horas_uteis_desde_abertura)}</td>
+      <td class="acoes-linha">
+        ${p.status === "resolvida"
+          ? `<span class="texto-suave">Aguardando confirmação do SOP</span>`
+          : `<button class="btn btn-primario btn-sm" onclick="resolverPendenciaUnidade(${esc(p.id)})">Resolver</button>`}
+      </td>
+    </tr>
+  `).join("");
 }
 
 async function resolverPendenciaUnidade(id) {

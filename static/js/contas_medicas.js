@@ -1,7 +1,9 @@
 /**
  * contas_medicas.js
- * Quatro secoes: aguardando confirmacao de entrega, em contas medicas
- * (ja confirmados), prontos para faturamento e em auditoria.
+ * Sete abas (quais aparecem depende do perfil/sessoes liberadas): enviados
+ * pelo SOP, em contas medicas, em faturamento, em auditoria, faturados,
+ * nao faturados e arquivado. Cada aba e paginada no navegador a partir da
+ * lista completa ja carregada (ver paginar() em main.js).
  */
 
 function badgePendencias(p) {
@@ -14,8 +16,22 @@ function badgePendencias(p) {
   return badge + notaFiscal;
 }
 
+const CM_PAGINAS = {};
+const CM_CACHE = {};
+
 document.addEventListener("DOMContentLoaded", () => {
+  configurarAbas();
   carregarTudo();
+
+  [
+    "aguardando", "contas", "faturamento", "auditoria",
+    "faturados", "nao-faturado", "arquivado",
+  ].forEach((aba) => {
+    const btnAnterior = document.getElementById(`btn-${aba}-anterior`);
+    const btnProxima = document.getElementById(`btn-${aba}-proxima`);
+    if (btnAnterior) btnAnterior.addEventListener("click", () => renderizarAba(aba, (CM_PAGINAS[aba] || 1) - 1));
+    if (btnProxima) btnProxima.addEventListener("click", () => renderizarAba(aba, (CM_PAGINAS[aba] || 1) + 1));
+  });
 
   let timerBusca;
   ["filtro-nome", "filtro-numero", "filtro-data-inicio", "filtro-data-fim"].forEach((id) => {
@@ -100,15 +116,179 @@ function construirParamsFiltro(status) {
   return params;
 }
 
-function carregarTudo() {
-  carregarAguardando();
-  carregarContas();
-  carregarFaturamento();
-  carregarAuditoria();
-  carregarFaturados();
-  carregarNaoFaturado();
-  carregarArquivado();
+async function carregarTudo() {
+  await Promise.all([
+    carregarAguardando(),
+    carregarContas(),
+    carregarFaturamento(),
+    carregarAuditoria(),
+    carregarFaturados(),
+    carregarNaoFaturado(),
+    carregarArquivado(),
+  ]);
+
+  const nome = document.getElementById("filtro-nome").value.trim();
+  const numero = document.getElementById("filtro-numero").value.trim();
+  const contagens = Object.fromEntries(
+    Object.keys(CM_CACHE).map((aba) => [aba, CM_CACHE[aba].length])
+  );
+  direcionarAbaConformeBusca(!!(nome || numero), contagens,
+    ["aguardando", "contas", "faturamento", "auditoria", "faturados", "nao-faturado", "arquivado"]);
 }
+
+/** Pagina (client-side) e renderiza a aba 'aba' a partir de CM_CACHE[aba],
+ * usando a funcao de linha ja registrada para ela (ver as 7 funcoes
+ * linha<Aba> abaixo). */
+function renderizarAba(aba, pagina) {
+  const tbody = document.getElementById(`tbody-${aba}`);
+  if (!tbody) return;
+  const lista = CM_CACHE[aba] || [];
+  const { itens, pagina: paginaAtual, totalPaginas } = paginar(lista, pagina);
+  CM_PAGINAS[aba] = paginaAtual;
+  atualizarControlesPaginacao(aba, paginaAtual, totalPaginas);
+  definirContadorAba(aba, lista.length);
+
+  if (!itens.length) {
+    tbody.innerHTML = `<tr><td colspan="${CM_COLSPAN[aba]}" class="vazio-estado">${CM_MENSAGEM_VAZIO[aba]}</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = itens.map(CM_LINHA[aba]).join("");
+}
+
+const CM_COLSPAN = {
+  "aguardando": 8,
+  "contas": 9,
+  "faturamento": 9,
+  "auditoria": 9,
+  "faturados": 7,
+  "nao-faturado": 7,
+  "arquivado": 8,
+};
+
+const CM_MENSAGEM_VAZIO = {
+  "aguardando": "Nenhum prontuário aguardando confirmação.",
+  "contas": "Nenhum prontuário confirmado em Contas Médicas.",
+  "faturamento": "Nenhum prontuário pronto para faturamento.",
+  "auditoria": "Nenhum prontuário em auditoria.",
+  "faturados": "Nenhum prontuário faturado ainda.",
+  "nao-faturado": "Nenhum prontuário não faturado.",
+  "arquivado": "Nenhum prontuário arquivado ainda.",
+};
+
+const CM_LINHA = {
+  "aguardando": (p) => `
+    <tr>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
+      <td>${esc(p.paciente_nome)}</td>
+      <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${badgeDestino(p.destino)}</td>
+      <td>${badgePendencias(p)}</td>
+      <td>${esc(formatarData(p.atualizado_em))}</td>
+      <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
+      <td class="acoes-linha">
+        <button class="btn btn-primario btn-sm" onclick="confirmarRecebimento(${esc(p.id)})">Confirmar Entrega</button>
+      </td>
+    </tr>
+  `,
+  "contas": (p) => `
+    <tr>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
+      <td>${esc(p.paciente_nome)}</td>
+      <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${badgeDestino(p.destino)}</td>
+      <td>${badgePendencias(p)}</td>
+      <td>${esc(formatarData(p.recebido_contas_medicas_em))}</td>
+      <td>${esc(p.recebido_contas_medicas_usuario_nome || "-")}</td>
+      <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
+      <td class="acoes-linha">
+        <button class="btn btn-outline btn-sm" onclick="analisarEMigrarFaturamento(${esc(p.id)})">Analisar</button>
+      </td>
+    </tr>
+  `,
+  "faturamento": (p) => `
+    <tr>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
+      <td>${esc(p.paciente_nome)}</td>
+      <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${badgeDestino(p.destino)}</td>
+      <td>${badgePendencias(p)}</td>
+      <td>${esc(formatarData(p.atualizado_em))}</td>
+      <td>${esc(p.faturamento_usuario_nome || "-")}</td>
+      <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
+      <td class="acoes-linha">
+        ${USUARIO_PERFIL === "auditor_c_med" ? "-" : `
+        <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
+        <button class="btn btn-verde-agua btn-sm" onclick="devolverParaSOP(${esc(p.id)})">Devolver p/ SOP</button>
+        <button class="btn btn-primario btn-sm" onclick="enviarParaAuditoria(${esc(p.id)})">Enviar para Auditoria</button>
+        <button class="btn btn-secundario btn-sm" onclick="prontuarioFaturado(${esc(p.id)})">Prontuário Faturado</button>
+        <button class="btn btn-laranja btn-sm" onclick="prontuarioNaoFaturado(${esc(p.id)})">Prontuário Não Faturado</button>
+        `}
+      </td>
+    </tr>
+  `,
+  "auditoria": (p) => `
+    <tr>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
+      <td>${esc(p.paciente_nome)}</td>
+      <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${badgeDestino(p.destino)}</td>
+      <td>${esc(formatarData(p.atualizado_em))}</td>
+      <td>${esc(p.auditoria_analisado_em ? formatarData(p.auditoria_analisado_em) : "-")}</td>
+      <td>${esc(p.auditoria_analisado_usuario_nome || "-")}</td>
+      <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
+      <td class="acoes-linha">
+        ${USUARIO_PERFIL === "faturista" ? "-" : `
+        <button class="btn btn-outline btn-sm" onclick="analisarAuditoria(${esc(p.id)})">Analisar</button>
+        <button class="btn btn-primario btn-sm" onclick="enviarParaFaturamento(${esc(p.id)})">Enviar para Faturamento</button>
+        `}
+      </td>
+    </tr>
+  `,
+  "faturados": (p) => `
+    <tr>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
+      <td>${esc(p.paciente_nome)}</td>
+      <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${badgeDestino(p.destino)}</td>
+      <td>${esc(formatarData(p.atualizado_em))}</td>
+      <td>${esc(p.finalizado_usuario_nome || "-")}</td>
+      <td class="acoes-linha">
+        <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
+        <button class="btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
+      </td>
+    </tr>
+  `,
+  "nao-faturado": (p) => `
+    <tr>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
+      <td>${esc(p.paciente_nome)}</td>
+      <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${badgeDestino(p.destino)}</td>
+      <td>${esc(formatarData(p.atualizado_em))}</td>
+      <td>${esc(p.nao_faturado_usuario_nome || "-")}</td>
+      <td class="acoes-linha">
+        <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
+        <button class="btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
+      </td>
+    </tr>
+  `,
+  "arquivado": (p) => `
+    <tr>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
+      <td>${esc(p.paciente_nome)}</td>
+      <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${badgeDestino(p.destino)}</td>
+      <td>${esc(formatarData(p.atualizado_em))}</td>
+      <td>${esc(p.nac_usuario_nome || "-")}</td>
+      <td>${p.recebido_nac_em
+          ? `<span class="badge badge-ok">Recebido ${esc(formatarData(p.recebido_nac_em))}</span>`
+          : `<span class="badge badge-media">Aguardando confirmação</span>`}</td>
+      <td class="acoes-linha">
+        <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
+      </td>
+    </tr>
+  `,
+};
 
 async function carregarAguardando() {
   const tbody = document.getElementById("tbody-aguardando");
@@ -116,28 +296,9 @@ async function carregarAguardando() {
   const contador = document.getElementById("contador-aguardando");
   try {
     const lista = await apiFetch(`/api/prontuarios?${construirParamsFiltro("contas_medicas").toString()}`);
-    const aguardando = lista.filter((p) => !p.recebido_contas_medicas_em);
-    contador.textContent = `${aguardando.length} pendente(s)`;
-
-    if (!aguardando.length) {
-      tbody.innerHTML = `<tr><td colspan="8" class="vazio-estado">Nenhum prontuário aguardando confirmação.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = aguardando.map((p) => `
-      <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
-        <td>${esc(p.paciente_nome)}</td>
-        <td>${esc(p.unidade_nome || "-")}</td>
-        <td>${badgeDestino(p.destino)}</td>
-        <td>${badgePendencias(p)}</td>
-        <td>${esc(formatarData(p.atualizado_em))}</td>
-        <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
-        <td class="acoes-linha">
-          <button class="btn btn-primario btn-sm" onclick="confirmarRecebimento(${esc(p.id)})">Confirmar Entrega</button>
-        </td>
-      </tr>
-    `).join("");
+    CM_CACHE["aguardando"] = lista.filter((p) => !p.recebido_contas_medicas_em);
+    contador.textContent = `${CM_CACHE["aguardando"].length} pendente(s)`;
+    renderizarAba("aguardando", 1);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="8" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
@@ -159,30 +320,10 @@ async function carregarContas() {
   if (!tbody) return;
   try {
     const lista = await apiFetch(`/api/prontuarios?${construirParamsFiltro("contas_medicas").toString()}`);
-    const confirmados = lista.filter((p) => p.recebido_contas_medicas_em);
+    CM_CACHE["contas"] = lista.filter((p) => p.recebido_contas_medicas_em);
     const kpi = document.getElementById("kpi-total-contas");
     if (kpi) kpi.textContent = lista.length;
-
-    if (!confirmados.length) {
-      tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum prontuário confirmado em Contas Médicas.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = confirmados.map((p) => `
-      <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
-        <td>${esc(p.paciente_nome)}</td>
-        <td>${esc(p.unidade_nome || "-")}</td>
-        <td>${badgeDestino(p.destino)}</td>
-        <td>${badgePendencias(p)}</td>
-        <td>${esc(formatarData(p.recebido_contas_medicas_em))}</td>
-        <td>${esc(p.recebido_contas_medicas_usuario_nome || "-")}</td>
-        <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
-        <td class="acoes-linha">
-          <button class="btn btn-outline btn-sm" onclick="analisarEMigrarFaturamento(${esc(p.id)})">Analisar</button>
-        </td>
-      </tr>
-    `).join("");
+    renderizarAba("contas", 1);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
@@ -205,34 +346,10 @@ async function carregarFaturamento() {
   if (!tbody) return;
   try {
     const lista = await apiFetch(`/api/prontuarios?${construirParamsFiltro("pronto_faturamento").toString()}`);
+    CM_CACHE["faturamento"] = lista;
     const kpi = document.getElementById("kpi-total-faturamento");
     if (kpi) kpi.textContent = lista.length;
-    if (!lista.length) {
-      tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum prontuário pronto para faturamento.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = lista.map((p) => `
-      <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
-        <td>${esc(p.paciente_nome)}</td>
-        <td>${esc(p.unidade_nome || "-")}</td>
-        <td>${badgeDestino(p.destino)}</td>
-        <td>${badgePendencias(p)}</td>
-        <td>${esc(formatarData(p.atualizado_em))}</td>
-        <td>${esc(p.faturamento_usuario_nome || "-")}</td>
-        <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
-        <td class="acoes-linha">
-          ${USUARIO_PERFIL === "auditor_c_med" ? "-" : `
-          <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
-          <button class="btn btn-verde-agua btn-sm" onclick="devolverParaSOP(${esc(p.id)})">Devolver p/ SOP</button>
-          <button class="btn btn-primario btn-sm" onclick="enviarParaAuditoria(${esc(p.id)})">Enviar para Auditoria</button>
-          <button class="btn btn-secundario btn-sm" onclick="prontuarioFaturado(${esc(p.id)})">Prontuário Faturado</button>
-          <button class="btn btn-laranja btn-sm" onclick="prontuarioNaoFaturado(${esc(p.id)})">Prontuário Não Faturado</button>
-          `}
-        </td>
-      </tr>
-    `).join("");
+    renderizarAba("faturamento", 1);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
@@ -268,26 +385,8 @@ async function carregarFaturados() {
   const tbody = document.getElementById("tbody-faturados");
   if (!tbody) return;
   try {
-    const lista = await apiFetch(`/api/prontuarios?${construirParamsFiltro("finalizado").toString()}`);
-    if (!lista.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Nenhum prontuário faturado ainda.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = lista.map((p) => `
-      <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
-        <td>${esc(p.paciente_nome)}</td>
-        <td>${esc(p.unidade_nome || "-")}</td>
-        <td>${badgeDestino(p.destino)}</td>
-        <td>${esc(formatarData(p.atualizado_em))}</td>
-        <td>${esc(p.finalizado_usuario_nome || "-")}</td>
-        <td class="acoes-linha">
-          <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
-          <button class="btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
-        </td>
-      </tr>
-    `).join("");
+    CM_CACHE["faturados"] = await apiFetch(`/api/prontuarios?${construirParamsFiltro("finalizado").toString()}`);
+    renderizarAba("faturados", 1);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
@@ -310,26 +409,8 @@ async function carregarNaoFaturado() {
   const tbody = document.getElementById("tbody-nao-faturado");
   if (!tbody) return;
   try {
-    const lista = await apiFetch(`/api/prontuarios?${construirParamsFiltro("nao_faturado").toString()}`);
-    if (!lista.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Nenhum prontuário não faturado.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = lista.map((p) => `
-      <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
-        <td>${esc(p.paciente_nome)}</td>
-        <td>${esc(p.unidade_nome || "-")}</td>
-        <td>${badgeDestino(p.destino)}</td>
-        <td>${esc(formatarData(p.atualizado_em))}</td>
-        <td>${esc(p.nao_faturado_usuario_nome || "-")}</td>
-        <td class="acoes-linha">
-          <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
-          <button class="btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
-        </td>
-      </tr>
-    `).join("");
+    CM_CACHE["nao-faturado"] = await apiFetch(`/api/prontuarios?${construirParamsFiltro("nao_faturado").toString()}`);
+    renderizarAba("nao-faturado", 1);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
@@ -339,25 +420,8 @@ async function carregarArquivado() {
   const tbody = document.getElementById("tbody-arquivado");
   if (!tbody) return;
   try {
-    const lista = await apiFetch(`/api/prontuarios?${construirParamsFiltro("nac").toString()}`);
-    if (!lista.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Nenhum prontuário arquivado ainda.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = lista.map((p) => `
-      <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
-        <td>${esc(p.paciente_nome)}</td>
-        <td>${esc(p.unidade_nome || "-")}</td>
-        <td>${badgeDestino(p.destino)}</td>
-        <td>${esc(formatarData(p.atualizado_em))}</td>
-        <td>${esc(p.nac_usuario_nome || "-")}</td>
-        <td class="acoes-linha">
-          <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
-        </td>
-      </tr>
-    `).join("");
+    CM_CACHE["arquivado"] = await apiFetch(`/api/prontuarios?${construirParamsFiltro("nac").toString()}`);
+    renderizarAba("arquivado", 1);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
@@ -394,31 +458,10 @@ async function carregarAuditoria() {
   if (!tbody) return;
   try {
     const lista = await apiFetch(`/api/prontuarios?${construirParamsFiltro("auditoria").toString()}`);
+    CM_CACHE["auditoria"] = lista;
     const kpi = document.getElementById("kpi-total-auditoria");
     if (kpi) kpi.textContent = lista.length;
-    if (!lista.length) {
-      tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum prontuário em auditoria.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = lista.map((p) => `
-      <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
-        <td>${esc(p.paciente_nome)}</td>
-        <td>${esc(p.unidade_nome || "-")}</td>
-        <td>${badgeDestino(p.destino)}</td>
-        <td>${esc(formatarData(p.atualizado_em))}</td>
-        <td>${esc(p.auditoria_analisado_em ? formatarData(p.auditoria_analisado_em) : "-")}</td>
-        <td>${esc(p.auditoria_analisado_usuario_nome || "-")}</td>
-        <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
-        <td class="acoes-linha">
-          ${USUARIO_PERFIL === "faturista" ? "-" : `
-          <button class="btn btn-outline btn-sm" onclick="analisarAuditoria(${esc(p.id)})">Analisar</button>
-          <button class="btn btn-primario btn-sm" onclick="enviarParaFaturamento(${esc(p.id)})">Enviar para Faturamento</button>
-          `}
-        </td>
-      </tr>
-    `).join("");
+    renderizarAba("auditoria", 1);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }

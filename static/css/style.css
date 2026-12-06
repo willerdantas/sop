@@ -623,13 +623,65 @@ ul { list-style: none; margin: 0; padding: 0; }
   margin-bottom: 22px;
 }
 
-.abas-navegacao { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--cor-borda); }
-.aba-botao {
-  background: none; border: none; padding: 10px 18px; font-size: 14px; font-weight: 600;
-  color: var(--cor-cinza-escuro); opacity: 0.6; cursor: pointer; border-bottom: 2px solid transparent;
+/* Abas em "pastas suspensas": a aba ativa fica em destaque (branca, na
+   frente, mais alta); as demais ficam atras (cinza, mais baixas, cobertas
+   pela ativa onde se sobrepoem). */
+.abas-navegacao {
+  display: flex;
+  align-items: flex-end;
+  gap: 0;
+  margin-bottom: 0;
+  padding-left: 6px;
+  flex-wrap: wrap;
+  position: relative;
+  border-bottom: 1px solid var(--cor-borda);
 }
-.aba-botao:hover { opacity: 0.85; }
-.aba-botao.ativa { opacity: 1; color: var(--cor-teal-escuro); border-bottom-color: var(--cor-teal); }
+.aba-botao {
+  position: relative;
+  background: #E3E8EA;
+  border: 1px solid var(--cor-borda);
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+  padding: 9px 20px;
+  margin-right: -14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cor-cinza-escuro);
+  opacity: 0.65;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  transform: translateY(6px);
+  z-index: 1;
+  box-shadow: 0 -1px 0 rgba(0,0,0,0.03) inset;
+  transition: transform 0.15s ease, opacity 0.15s ease, background 0.15s ease;
+}
+.aba-botao:hover { opacity: 0.9; transform: translateY(3px); }
+.aba-botao.ativa {
+  background: #fff;
+  opacity: 1;
+  color: var(--cor-teal-escuro);
+  transform: translateY(0);
+  z-index: 10;
+  box-shadow: 0 -4px 10px rgba(0,0,0,0.06);
+}
+.aba-botao.ativa::after {
+  content: "";
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: -1px;
+  height: 1px;
+  background: #fff;
+}
+.aba-painel { margin-top: -1px; }
+.aba-contador {
+  background: rgba(0,0,0,0.1); color: inherit; border-radius: 999px;
+  padding: 1px 9px; font-size: 12px; font-weight: 700;
+}
+.aba-botao.ativa .aba-contador { background: var(--cor-teal); color: #fff; }
 
 .card-branco h3 {
   font-size: 15px;

@@ -28,57 +28,77 @@
   </div>
 </div>
 
-<div class="card-branco">
-  <div class="flex-entre">
+<div class="abas-navegacao">
+  <button type="button" class="aba-botao ativa" data-aba="enviados-nac">
+    Prontuário Enviado para o NAC <span class="aba-contador" id="contador-aba-enviados-nac">0</span>
+  </button>
+  <button type="button" class="aba-botao" data-aba="nac">
+    Prontuários no NAC <span class="aba-contador" id="contador-aba-nac">0</span>
+  </button>
+</div>
+
+<div class="aba-painel" data-aba="enviados-nac">
+  <div class="card-branco">
     <h3>Prontuário Enviado para o NAC</h3>
-    <span class="texto-suave" id="contador-enviados-nac">Carregando...</span>
-  </div>
-  <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
-    Prontuários arquivados por Contas Médicas, aguardando confirmação de entrega física no NAC.
-  </p>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Internação</th>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade</th>
-          <th>Data Internação</th>
-          <th>Data Alta</th>
-          <th>Destino</th>
-          <th>Arquivado em</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-enviados-nac">
-        <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+    <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
+      Prontuários arquivados por Contas Médicas, aguardando confirmação de entrega física no NAC.
+    </p>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Internação</th>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade</th>
+            <th>Data Internação</th>
+            <th>Data Alta</th>
+            <th>Destino</th>
+            <th>Arquivado em</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-enviados-nac">
+          <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-enviados-nac" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-enviados-nac-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="enviados-nac-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-enviados-nac-proxima" type="button">Próxima</button>
+    </div>
   </div>
 </div>
 
-<div class="card-branco">
-  <h3>Prontuários no NAC</h3>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Internação</th>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade</th>
-          <th>Data Internação</th>
-          <th>Data Alta</th>
-          <th>Destino</th>
-          <th>Localização Física</th>
-          <th>Atualizado em</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-nac">
-        <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+<div class="aba-painel" data-aba="nac" style="display:none;">
+  <div class="card-branco">
+    <h3>Prontuários no NAC</h3>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Internação</th>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade</th>
+            <th>Data Internação</th>
+            <th>Data Alta</th>
+            <th>Destino</th>
+            <th>Localização Física</th>
+            <th>Atualizado em</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-nac">
+          <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-nac" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-nac-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="nac-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-nac-proxima" type="button">Próxima</button>
+    </div>
   </div>
 </div>
 {% endblock %}

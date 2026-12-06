@@ -46,209 +46,291 @@
   {% endif %}
 </div>
 
+{% set ns = namespace(mostrada=false) %}
+<div class="abas-navegacao">
+  {% if 'aguardando' in sessoes_permitidas %}
+  <button type="button" class="aba-botao" data-aba="aguardando">Enviados pelo SOP <span class="aba-contador" id="contador-aba-aguardando">0</span></button>
+  {% endif %}
+  {% if 'contas' in sessoes_permitidas %}
+  <button type="button" class="aba-botao" data-aba="contas">Em Contas Médicas <span class="aba-contador" id="contador-aba-contas">0</span></button>
+  {% endif %}
+  {% if 'faturamento' in sessoes_permitidas %}
+  <button type="button" class="aba-botao" data-aba="faturamento">Em Faturamento <span class="aba-contador" id="contador-aba-faturamento">0</span></button>
+  {% endif %}
+  {% if 'auditoria' in sessoes_permitidas %}
+  <button type="button" class="aba-botao" data-aba="auditoria">Em Auditoria <span class="aba-contador" id="contador-aba-auditoria">0</span></button>
+  {% endif %}
+  {% if 'faturados' in sessoes_permitidas %}
+  <button type="button" class="aba-botao" data-aba="faturados">Faturados <span class="aba-contador" id="contador-aba-faturados">0</span></button>
+  {% endif %}
+  {% if 'nao_faturado' in sessoes_permitidas %}
+  <button type="button" class="aba-botao" data-aba="nao-faturado">Não Faturados <span class="aba-contador" id="contador-aba-nao-faturado">0</span></button>
+  {% endif %}
+  {% if 'arquivado' in sessoes_permitidas %}
+  <button type="button" class="aba-botao" data-aba="arquivado">Arquivado <span class="aba-contador" id="contador-aba-arquivado">0</span></button>
+  {% endif %}
+</div>
+
 {% if 'aguardando' in sessoes_permitidas %}
-<div class="card-branco">
-  <div class="flex-entre">
-    <h3>Prontuários Enviados pelo SOP</h3>
-    <div class="flex-entre" style="gap:16px;">
-      <span class="texto-suave" id="contador-aguardando">Carregando...</span>
-      {{ exportar.botoes('tbody-aguardando', 'Prontuários Enviados pelo SOP', 'enviados_pelo_sop') }}
+<div class="aba-painel" data-aba="aguardando"{% if ns.mostrada %} style="display:none;"{% endif %}>
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Prontuários Enviados pelo SOP</h3>
+      <div class="flex-entre" style="gap:16px;">
+        <span class="texto-suave" id="contador-aguardando">Carregando...</span>
+        {{ exportar.botoes('tbody-aguardando', 'Prontuários Enviados pelo SOP', 'enviados_pelo_sop') }}
+      </div>
+    </div>
+    <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
+      Aguardando confirmação de entrega física do prontuário.
+    </p>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade</th>
+            <th>Destino</th>
+            <th>Pendências</th>
+            <th>Enviado em</th>
+            <th>Dias desde Alta</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-aguardando">
+          <tr><td colspan="8" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-aguardando" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-aguardando-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="aguardando-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-aguardando-proxima" type="button">Próxima</button>
     </div>
   </div>
-  <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
-    Aguardando confirmação de entrega física do prontuário.
-  </p>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade</th>
-          <th>Destino</th>
-          <th>Pendências</th>
-          <th>Enviado em</th>
-          <th>Dias desde Alta</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-aguardando">
-        <tr><td colspan="8" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
-  </div>
 </div>
+{% set ns.mostrada = true %}
 {% endif %}
 
 {% if 'contas' in sessoes_permitidas %}
-<div class="card-branco">
-  <div class="flex-entre">
-    <h3>Prontuários em Contas Médicas</h3>
-    {{ exportar.botoes('tbody-contas', 'Prontuários em Contas Médicas', 'prontuarios_em_contas_medicas') }}
-  </div>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade</th>
-          <th>Destino</th>
-          <th>Pendências</th>
-          <th>Recebido em</th>
-          <th>Recebido por</th>
-          <th>Dias desde Alta</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-contas">
-        <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+<div class="aba-painel" data-aba="contas"{% if ns.mostrada %} style="display:none;"{% endif %}>
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Prontuários em Contas Médicas</h3>
+      {{ exportar.botoes('tbody-contas', 'Prontuários em Contas Médicas', 'prontuarios_em_contas_medicas') }}
+    </div>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade</th>
+            <th>Destino</th>
+            <th>Pendências</th>
+            <th>Recebido em</th>
+            <th>Recebido por</th>
+            <th>Dias desde Alta</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-contas">
+          <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-contas" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-contas-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="contas-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-contas-proxima" type="button">Próxima</button>
+    </div>
   </div>
 </div>
+{% set ns.mostrada = true %}
 {% endif %}
 
 {% if 'faturamento' in sessoes_permitidas %}
-<div class="card-branco">
-  <div class="flex-entre">
-    <h3>Prontuários em Faturamento</h3>
-    {{ exportar.botoes('tbody-faturamento', 'Prontuários em Faturamento', 'prontuarios_em_faturamento') }}
-  </div>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade</th>
-          <th>Destino</th>
-          <th>Pendências</th>
-          <th>Atualizado em</th>
-          <th>Enviado por</th>
-          <th>Dias desde Alta</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-faturamento">
-        <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+<div class="aba-painel" data-aba="faturamento"{% if ns.mostrada %} style="display:none;"{% endif %}>
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Prontuários em Faturamento</h3>
+      {{ exportar.botoes('tbody-faturamento', 'Prontuários em Faturamento', 'prontuarios_em_faturamento') }}
+    </div>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade</th>
+            <th>Destino</th>
+            <th>Pendências</th>
+            <th>Atualizado em</th>
+            <th>Enviado por</th>
+            <th>Dias desde Alta</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-faturamento">
+          <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-faturamento" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-faturamento-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="faturamento-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-faturamento-proxima" type="button">Próxima</button>
+    </div>
   </div>
 </div>
+{% set ns.mostrada = true %}
 {% endif %}
 
 {% if 'auditoria' in sessoes_permitidas %}
-<div class="card-branco">
-  <div class="flex-entre">
-    <h3>Prontuários em Auditoria</h3>
-    {{ exportar.botoes('tbody-auditoria', 'Prontuários em Auditoria', 'prontuarios_em_auditoria') }}
-  </div>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade</th>
-          <th>Destino</th>
-          <th>Atualizado em</th>
-          <th>Analisado em</th>
-          <th>Analisado por</th>
-          <th>Dias desde Alta</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-auditoria">
-        <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+<div class="aba-painel" data-aba="auditoria"{% if ns.mostrada %} style="display:none;"{% endif %}>
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Prontuários em Auditoria</h3>
+      {{ exportar.botoes('tbody-auditoria', 'Prontuários em Auditoria', 'prontuarios_em_auditoria') }}
+    </div>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade</th>
+            <th>Destino</th>
+            <th>Atualizado em</th>
+            <th>Analisado em</th>
+            <th>Analisado por</th>
+            <th>Dias desde Alta</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-auditoria">
+          <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-auditoria" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-auditoria-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="auditoria-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-auditoria-proxima" type="button">Próxima</button>
+    </div>
   </div>
 </div>
+{% set ns.mostrada = true %}
 {% endif %}
 
 {% if 'faturados' in sessoes_permitidas %}
-<div class="card-branco">
-  <div class="flex-entre">
-    <h3>Prontuários Faturados</h3>
-    {{ exportar.botoes('tbody-faturados', 'Prontuários Faturados', 'prontuarios_faturados') }}
-  </div>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade</th>
-          <th>Destino</th>
-          <th>Faturado em</th>
-          <th>Faturado por</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-faturados">
-        <tr><td colspan="7" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+<div class="aba-painel" data-aba="faturados"{% if ns.mostrada %} style="display:none;"{% endif %}>
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Prontuários Faturados</h3>
+      {{ exportar.botoes('tbody-faturados', 'Prontuários Faturados', 'prontuarios_faturados') }}
+    </div>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade</th>
+            <th>Destino</th>
+            <th>Faturado em</th>
+            <th>Faturado por</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-faturados">
+          <tr><td colspan="7" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-faturados" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-faturados-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="faturados-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-faturados-proxima" type="button">Próxima</button>
+    </div>
   </div>
 </div>
+{% set ns.mostrada = true %}
 {% endif %}
 
 {% if 'nao_faturado' in sessoes_permitidas %}
-<div class="card-branco">
-  <div class="flex-entre">
-    <h3>Prontuários Não Faturados</h3>
-    {{ exportar.botoes('tbody-nao-faturado', 'Prontuários Não Faturados', 'prontuarios_nao_faturados') }}
-  </div>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade</th>
-          <th>Destino</th>
-          <th>Não Faturado em</th>
-          <th>Não Faturado por</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-nao-faturado">
-        <tr><td colspan="7" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+<div class="aba-painel" data-aba="nao-faturado"{% if ns.mostrada %} style="display:none;"{% endif %}>
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Prontuários Não Faturados</h3>
+      {{ exportar.botoes('tbody-nao-faturado', 'Prontuários Não Faturados', 'prontuarios_nao_faturados') }}
+    </div>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade</th>
+            <th>Destino</th>
+            <th>Não Faturado em</th>
+            <th>Não Faturado por</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-nao-faturado">
+          <tr><td colspan="7" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-nao-faturado" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-nao-faturado-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="nao-faturado-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-nao-faturado-proxima" type="button">Próxima</button>
+    </div>
   </div>
 </div>
+{% set ns.mostrada = true %}
 {% endif %}
 
 {% if 'arquivado' in sessoes_permitidas %}
-<div class="card-branco">
-  <div class="flex-entre">
-    <h3>Arquivado</h3>
-    {{ exportar.botoes('tbody-arquivado', 'Arquivado', 'prontuarios_arquivados') }}
-  </div>
-  <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
-    Prontuários arquivados, tramitados para o NAC.
-  </p>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade</th>
-          <th>Destino</th>
-          <th>Arquivado em</th>
-          <th>Arquivado por</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-arquivado">
-        <tr><td colspan="7" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+<div class="aba-painel" data-aba="arquivado"{% if ns.mostrada %} style="display:none;"{% endif %}>
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Arquivado</h3>
+      {{ exportar.botoes('tbody-arquivado', 'Arquivado', 'prontuarios_arquivados') }}
+    </div>
+    <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
+      Prontuários arquivados, tramitados para o NAC.
+    </p>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade</th>
+            <th>Destino</th>
+            <th>Arquivado em</th>
+            <th>Arquivado por</th>
+            <th>Status no NAC</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-arquivado">
+          <tr><td colspan="8" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-arquivado" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-arquivado-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="arquivado-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-arquivado-proxima" type="button">Próxima</button>
+    </div>
   </div>
 </div>
+{% set ns.mostrada = true %}
 {% endif %}
 
 <!-- Modal novo prontuario direto em contas medicas -->

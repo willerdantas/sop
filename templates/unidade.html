@@ -43,87 +43,114 @@
   </div>
 </div>
 
-<div class="card-branco">
-  <div class="flex-entre">
+<div class="abas-navegacao">
+  <button type="button" class="aba-botao ativa" data-aba="pendencias">
+    Pendências da Unidade <span class="aba-contador" id="contador-aba-pendencias">0</span>
+  </button>
+  <button type="button" class="aba-botao" data-aba="enviados">
+    Prontuário Enviado para Unidade <span class="aba-contador" id="contador-aba-enviados">0</span>
+  </button>
+  <button type="button" class="aba-botao" data-aba="unidade">
+    Prontuários na Unidade <span class="aba-contador" id="contador-aba-unidade">0</span>
+  </button>
+</div>
+
+<div class="aba-painel" data-aba="pendencias">
+  <div class="card-branco">
     <h3>Pendências da Unidade</h3>
-    <span class="texto-suave" id="contador-pendencias-unidade">Carregando...</span>
-  </div>
-  <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
-    Pendências registradas pelo SOP para esta unidade, mesmo que o prontuário já tenha avançado no fluxo.
-  </p>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Tipo</th>
-          <th>Profissional</th>
-          <th>Data Ocorrência</th>
-          <th>Criticidade</th>
-          <th>Descrição</th>
-          <th>Status</th>
-          <th>Tempo</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-pendencias-unidade">
-        <tr><td colspan="10" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+    <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
+      Pendências registradas pelo SOP para esta unidade, mesmo que o prontuário já tenha avançado no fluxo.
+    </p>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Tipo</th>
+            <th>Profissional</th>
+            <th>Data Ocorrência</th>
+            <th>Criticidade</th>
+            <th>Descrição</th>
+            <th>Status</th>
+            <th>Tempo</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-pendencias-unidade">
+          <tr><td colspan="10" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-pendencias-unidade" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-pendencias-unidade-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="pendencias-unidade-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-pendencias-unidade-proxima" type="button">Próxima</button>
+    </div>
   </div>
 </div>
 
-<div class="card-branco">
-  <div class="flex-entre">
+<div class="aba-painel" data-aba="enviados" style="display:none;">
+  <div class="card-branco">
     <h3>Prontuário Enviado para Unidade</h3>
-    <span class="texto-suave" id="contador-enviados-unidade">Carregando...</span>
-  </div>
-  <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
-    Prontuários enviados pelo SOP, aguardando confirmação de entrega física na unidade.
-  </p>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade de Origem</th>
-          <th>Pendências</th>
-          <th>Enviado em</th>
-          <th>Dias desde Alta</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-enviados-unidade">
-        <tr><td colspan="7" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+    <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
+      Prontuários enviados pelo SOP, aguardando confirmação de entrega física na unidade.
+    </p>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade de Origem</th>
+            <th>Pendências</th>
+            <th>Enviado em</th>
+            <th>Dias desde Alta</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-enviados-unidade">
+          <tr><td colspan="7" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-enviados-unidade" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-enviados-unidade-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="enviados-unidade-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-enviados-unidade-proxima" type="button">Próxima</button>
+    </div>
   </div>
 </div>
 
-<div class="card-branco">
-  <h3>Prontuários na Unidade</h3>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade de Origem</th>
-          <th>Prioridade</th>
-          <th>Localização Física</th>
-          <th>Pendências</th>
-          <th>Atualizado em</th>
-          <th>Tempo</th>
-          <th>Dias desde Alta</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-unidade">
-        <tr><td colspan="10" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+<div class="aba-painel" data-aba="unidade" style="display:none;">
+  <div class="card-branco">
+    <h3>Prontuários na Unidade</h3>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade de Origem</th>
+            <th>Prioridade</th>
+            <th>Localização Física</th>
+            <th>Pendências</th>
+            <th>Atualizado em</th>
+            <th>Tempo</th>
+            <th>Dias desde Alta</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-unidade">
+          <tr><td colspan="10" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-unidade" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-unidade-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="unidade-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-unidade-proxima" type="button">Próxima</button>
+    </div>
   </div>
 </div>
 {% endblock %}

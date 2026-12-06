@@ -3,10 +3,23 @@
  * Lista prontuarios com status "nac" e permite confirmar o recebimento
  * fisico. Mesma mecanica de custodia da tela Unidade, sem a secao de
  * pendencias (o NAC e um estagio de arquivamento, nao de conferencia).
+ * Duas abas (Enviado para o NAC / No NAC), cada uma com paginacao
+ * client-side (os dados completos ja vem numa unica chamada).
  */
 
+let enviadosNacPaginaAtual = 1;
+let nacPaginaAtual = 1;
+let enviadosNacCache = [];
+let nacCache = [];
+
 document.addEventListener("DOMContentLoaded", () => {
+  configurarAbas();
   carregarNac();
+
+  document.getElementById("btn-enviados-nac-anterior").addEventListener("click", () => renderizarEnviadosNac(enviadosNacPaginaAtual - 1));
+  document.getElementById("btn-enviados-nac-proxima").addEventListener("click", () => renderizarEnviadosNac(enviadosNacPaginaAtual + 1));
+  document.getElementById("btn-nac-anterior").addEventListener("click", () => renderizarTabelaNac(nacPaginaAtual - 1));
+  document.getElementById("btn-nac-proxima").addEventListener("click", () => renderizarTabelaNac(nacPaginaAtual + 1));
 
   let timerBusca;
   ["filtro-nome", "filtro-numero", "filtro-data-inicio", "filtro-data-fim"].forEach((id) => {
@@ -33,28 +46,36 @@ async function carregarNac() {
   const tbodyEnviados = document.getElementById("tbody-enviados-nac");
   try {
     const lista = await apiFetch(`/api/prontuarios?${params.toString()}`);
-    const enviados = lista.filter((p) => !p.recebido_nac_em);
-    const confirmados = lista.filter((p) => p.recebido_nac_em);
+    enviadosNacCache = lista.filter((p) => !p.recebido_nac_em);
+    nacCache = lista.filter((p) => p.recebido_nac_em);
 
-    renderizarEnviadosNac(enviados);
-    renderizarTabelaNac(confirmados);
-    document.getElementById("kpi-total-nac").textContent = confirmados.length;
+    renderizarEnviadosNac(1);
+    renderizarTabelaNac(1);
+    document.getElementById("kpi-total-nac").textContent = nacCache.length;
+
+    direcionarAbaConformeBusca(!!(nome || numero), {
+      "enviados-nac": enviadosNacCache.length,
+      "nac": nacCache.length,
+    }, ["enviados-nac", "nac"]);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
     tbodyEnviados.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
 }
 
-function renderizarEnviadosNac(lista) {
+function renderizarEnviadosNac(pagina) {
   const tbody = document.getElementById("tbody-enviados-nac");
-  document.getElementById("contador-enviados-nac").textContent = `${lista.length} pendente(s)`;
+  const { itens, pagina: paginaAtual, totalPaginas } = paginar(enviadosNacCache, pagina);
+  enviadosNacPaginaAtual = paginaAtual;
+  atualizarControlesPaginacao("enviados-nac", paginaAtual, totalPaginas);
+  definirContadorAba("enviados-nac", enviadosNacCache.length);
 
-  if (!lista.length) {
+  if (!itens.length) {
     tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum prontuário aguardando confirmação.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = lista.map((p) => `
+  tbody.innerHTML = itens.map((p) => `
     <tr>
       <td>${esc(p.integra_isn_internacao_leito || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
@@ -81,14 +102,19 @@ async function confirmarRecebimentoNac(id) {
   }
 }
 
-function renderizarTabelaNac(lista) {
+function renderizarTabelaNac(pagina) {
   const tbody = document.getElementById("tbody-nac");
-  if (!lista.length) {
+  const { itens, pagina: paginaAtual, totalPaginas } = paginar(nacCache, pagina);
+  nacPaginaAtual = paginaAtual;
+  atualizarControlesPaginacao("nac", paginaAtual, totalPaginas);
+  definirContadorAba("nac", nacCache.length);
+
+  if (!itens.length) {
     tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum prontuário no NAC no momento.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = lista.map((p) => `
+  tbody.innerHTML = itens.map((p) => `
     <tr>
       <td>${esc(p.integra_isn_internacao_leito || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>

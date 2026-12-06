@@ -694,3 +694,79 @@ function configurarToggleItensPrescricao() {
     });
   });
 }
+
+/* ---------------------------------------------------------
+ * Abas (Unidade, SOP, Contas Medicas, NAC): cada secao da pagina vira uma
+ * aba (.aba-botao/.aba-painel, ligadas por data-aba), com a quantidade de
+ * itens ao lado do nome. Troca de aba e so exibir/escoder - sem recarregar
+ * a pagina nem buscar dados de novo.
+ * --------------------------------------------------------- */
+
+/** Liga os cliques dos botoes de aba da pagina (so deve haver um grupo de
+ * abas por pagina). Chame uma vez no DOMContentLoaded. */
+function configurarAbas() {
+  const botoes = document.querySelectorAll(".aba-botao");
+  botoes.forEach((botao) => {
+    botao.addEventListener("click", () => ativarAba(botao.dataset.aba));
+  });
+  // Paginas onde as abas sao condicionais por perfil (ex: Contas Medicas):
+  // nenhum botao vem marcado como ativo no HTML - abre o primeiro disponivel.
+  if (botoes.length && !document.querySelector(".aba-botao.ativa")) {
+    ativarAba(botoes[0].dataset.aba);
+  }
+}
+
+/** Mostra o painel da aba e escode os demais, marcando o botao correspondente como ativo. */
+function ativarAba(aba) {
+  document.querySelectorAll(".aba-botao").forEach((botao) => {
+    botao.classList.toggle("ativa", botao.dataset.aba === aba);
+  });
+  document.querySelectorAll(".aba-painel").forEach((painel) => {
+    painel.style.display = painel.dataset.aba === aba ? "" : "none";
+  });
+}
+
+/** Atualiza a quantidade exibida ao lado do nome de uma aba. */
+function definirContadorAba(aba, total) {
+  const elemento = document.getElementById(`contador-aba-${aba}`);
+  if (elemento) elemento.textContent = total;
+}
+
+/** Depois de carregar (e filtrar) os dados de todas as abas da pagina, abre
+ * a primeira aba (na ordem de 'abas') que tiver resultado, para quando o
+ * usuario pesquisar por nome/numero ser levado direto a aba onde o
+ * prontuario esta. 'contagens' e um objeto {aba: quantidade}. So direciona
+ * quando ha um termo de busca preenchido (nome e/ou numero) - sem busca,
+ * a aba atual e preservada. */
+function direcionarAbaConformeBusca(temBusca, contagens, abas) {
+  if (!temBusca) return;
+  for (const aba of abas) {
+    if ((contagens[aba] || 0) > 0) {
+      ativarAba(aba);
+      return;
+    }
+  }
+}
+
+/** Fatia 'lista' na pagina pedida (1-indexado), no tamanho 'porPagina'. */
+function paginar(lista, pagina, porPagina = 10) {
+  const totalPaginas = Math.max(1, Math.ceil(lista.length / porPagina));
+  const paginaSegura = Math.min(Math.max(1, pagina || 1), totalPaginas);
+  const inicio = (paginaSegura - 1) * porPagina;
+  return { itens: lista.slice(inicio, inicio + porPagina), pagina: paginaSegura, totalPaginas, total: lista.length };
+}
+
+/** Atualiza os controles Anterior/Pagina X de Y/Proxima de uma paginacao
+ * (mesmos ids usados pela secao "Altas" do SOP: paginacao-<prefixo>,
+ * <prefixo>-pagina-info, btn-<prefixo>-anterior, btn-<prefixo>-proxima). */
+function atualizarControlesPaginacao(prefixo, pagina, totalPaginas) {
+  const paginacao = document.getElementById(`paginacao-${prefixo}`);
+  if (!paginacao) return;
+  paginacao.style.display = totalPaginas > 1 ? "flex" : "none";
+  const info = document.getElementById(`${prefixo}-pagina-info`);
+  if (info) info.textContent = `Página ${pagina} de ${totalPaginas}`;
+  const anterior = document.getElementById(`btn-${prefixo}-anterior`);
+  if (anterior) anterior.disabled = pagina <= 1;
+  const proxima = document.getElementById(`btn-${prefixo}-proxima`);
+  if (proxima) proxima.disabled = pagina >= totalPaginas;
+}

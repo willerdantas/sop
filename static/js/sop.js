@@ -2,12 +2,26 @@
  * sop.js - Serviço de Organização de Prontuários
  * Lista prontuarios com status "sop", permite cadastrar novos
  * e move-los para "contas_medicas" quando conferidos.
+ * Cinco abas (Altas / Devolvidos / SOP / Enviados Unidade / Enviados Contas
+ * Medicas). Altas e paginada no servidor (dado vem direto do sistema
+ * hospitalar, pode ser grande); as demais sao paginadas no navegador a
+ * partir da lista ja carregada.
  */
 
 let altasCache = {};
 let altasPaginaAtual = 1;
 
+let devolvidosCache = [];
+let sopCache = [];
+let enviadosUnidadeCache = [];
+let enviadosContasCache = [];
+let devolvidosPaginaAtual = 1;
+let sopPaginaAtual = 1;
+let enviadosUnidadePaginaAtual = 1;
+let enviadosContasPaginaAtual = 1;
+
 document.addEventListener("DOMContentLoaded", () => {
+  configurarAbas();
   carregarSOP();
   carregarAltas(1);
   carregarDevolvidos();
@@ -17,6 +31,15 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btn-altas-anterior").addEventListener("click", () => carregarAltas(altasPaginaAtual - 1));
   document.getElementById("btn-altas-proxima").addEventListener("click", () => carregarAltas(altasPaginaAtual + 1));
   document.getElementById("filtro-prazo-altas").addEventListener("change", () => carregarAltas(1));
+
+  document.getElementById("btn-devolvidos-anterior").addEventListener("click", () => renderizarDevolvidos(devolvidosPaginaAtual - 1));
+  document.getElementById("btn-devolvidos-proxima").addEventListener("click", () => renderizarDevolvidos(devolvidosPaginaAtual + 1));
+  document.getElementById("btn-sop-anterior").addEventListener("click", () => renderizarTabela(sopPaginaAtual - 1));
+  document.getElementById("btn-sop-proxima").addEventListener("click", () => renderizarTabela(sopPaginaAtual + 1));
+  document.getElementById("btn-enviados-unidade-anterior").addEventListener("click", () => renderizarEnviadosUnidade(enviadosUnidadePaginaAtual - 1));
+  document.getElementById("btn-enviados-unidade-proxima").addEventListener("click", () => renderizarEnviadosUnidade(enviadosUnidadePaginaAtual + 1));
+  document.getElementById("btn-enviados-contas-anterior").addEventListener("click", () => renderizarEnviadosContas(enviadosContasPaginaAtual - 1));
+  document.getElementById("btn-enviados-contas-proxima").addEventListener("click", () => renderizarEnviadosContas(enviadosContasPaginaAtual + 1));
 
   document.getElementById("btn-novo-prontuario").addEventListener("click", () => {
     document.getElementById("form-buscar-internacao").reset();
@@ -52,28 +75,52 @@ document.addEventListener("DOMContentLoaded", () => {
   ["filtro-nome", "filtro-numero", "filtro-data-inicio", "filtro-data-fim"].forEach((id) => {
     document.getElementById(id).addEventListener("input", () => {
       clearTimeout(timerBusca);
-      timerBusca = setTimeout(carregarSOP, 350);
+      timerBusca = setTimeout(carregarTudoFiltrado, 350);
     });
   });
 });
 
-async function carregarSOP() {
-  const nome = document.getElementById("filtro-nome").value.trim();
-  const numero = document.getElementById("filtro-numero").value.trim();
-  const dataInicio = document.getElementById("filtro-data-inicio").value;
-  const dataFim = document.getElementById("filtro-data-fim").value;
+/** Le os filtros do topo (nome/numero/data), comuns a todas as abas exceto Altas. */
+function obterFiltrosSOP() {
+  return {
+    nome: document.getElementById("filtro-nome").value.trim(),
+    numero: document.getElementById("filtro-numero").value.trim(),
+    dataInicio: document.getElementById("filtro-data-inicio").value,
+    dataFim: document.getElementById("filtro-data-fim").value,
+  };
+}
 
-  const params = new URLSearchParams({ status: "sop", aguardando_sop: "0" });
+function construirParamsSOP(extra) {
+  const { nome, numero, dataInicio, dataFim } = obterFiltrosSOP();
+  const params = new URLSearchParams(extra);
   if (nome) params.set("nome", nome);
   if (numero) params.set("numero", numero);
   if (dataInicio) params.set("data_inicio", dataInicio);
   if (dataFim) params.set("data_fim", dataFim);
+  return params;
+}
 
+/** Recarrega as abas afetadas pelos filtros de nome/numero/data (nao inclui
+ * Altas, que tem seu proprio filtro de prazo) e direciona para a aba onde o
+ * prontuario pesquisado estiver. */
+async function carregarTudoFiltrado() {
+  await Promise.all([carregarSOP(), carregarDevolvidos(), carregarEnviadosUnidade(), carregarEnviadosContas()]);
+  const { nome, numero } = obterFiltrosSOP();
+  direcionarAbaConformeBusca(!!(nome || numero), {
+    "sop": sopCache.length,
+    "devolvidos": devolvidosCache.length,
+    "enviados-unidade": enviadosUnidadeCache.length,
+    "enviados-contas": enviadosContasCache.length,
+  }, ["sop", "devolvidos", "enviados-unidade", "enviados-contas"]);
+}
+
+async function carregarSOP() {
+  const params = construirParamsSOP({ status: "sop", aguardando_sop: "0" });
   const tbody = document.getElementById("tbody-sop");
   try {
-    const lista = await apiFetch(`/api/prontuarios?${params.toString()}`);
-    renderizarTabela(lista);
-    atualizarKpis(lista);
+    sopCache = await apiFetch(`/api/prontuarios?${params.toString()}`);
+    renderizarTabela(1);
+    atualizarKpis(sopCache);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="11" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
@@ -133,14 +180,19 @@ async function registrarInternacao(isnInternacaoLeito) {
   }
 }
 
-function renderizarTabela(lista) {
+function renderizarTabela(pagina) {
   const tbody = document.getElementById("tbody-sop");
-  if (!lista.length) {
+  const { itens, pagina: paginaAtual, totalPaginas } = paginar(sopCache, pagina);
+  sopPaginaAtual = paginaAtual;
+  atualizarControlesPaginacao("sop", paginaAtual, totalPaginas);
+  definirContadorAba("sop", sopCache.length);
+
+  if (!itens.length) {
     tbody.innerHTML = `<tr><td colspan="11" class="vazio-estado">Nenhum prontuário no SOP no momento.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = lista.map((p) => `
+  tbody.innerHTML = itens.map((p) => `
     <tr>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
       <td>${esc(p.paciente_nome)}</td>
@@ -251,6 +303,7 @@ async function carregarAltas(pagina) {
     altasCache = Object.fromEntries(lista.map((a) => [a.isn_internacao_leito, a]));
     contador.textContent = `${resp.total} pendente(s)`;
     document.getElementById("kpi-total-altas").textContent = resp.total;
+    definirContadorAba("altas", resp.total);
 
     paginacao.style.display = resp.total_paginas > 1 ? "flex" : "none";
     document.getElementById("altas-pagina-info").textContent = `Página ${resp.pagina} de ${resp.total_paginas}`;
@@ -311,35 +364,45 @@ function abrirModalRegistrarAlta(isn) {
 }
 
 async function carregarDevolvidos() {
+  const params = construirParamsSOP({ status: "sop", aguardando_sop: "1" });
   const tbody = document.getElementById("tbody-devolvidos");
   try {
-    const lista = await apiFetch(`/api/prontuarios?status=sop&aguardando_sop=1`);
-    document.getElementById("total-devolvidos").textContent = lista.length;
-    if (!lista.length) {
-      tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum prontuário devolvido aguardando recebimento.</td></tr>`;
-      return;
-    }
-    const ORIGEM = { unidade: "Unidade", contas_medicas: "Contas Médicas" };
-    tbody.innerHTML = lista.map((p) => `
-      <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
-        <td>${esc(p.paciente_nome)}</td>
-        <td><span class="badge badge-media">${esc(ORIGEM[p.devolvido_sop_por] || p.devolvido_sop_por || "-")}</span></td>
-        <td>${esc(p.unidade_nome || "-")}</td>
-        <td>${badgeDestino(p.destino)}</td>
-        <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
-        <td>${p.pendencias_abertas > 0
-            ? `<span class="badge badge-pendencia">${esc(p.pendencias_abertas)} aberta(s)</span>`
-            : `<span class="badge badge-ok">Sem pendência</span>`}</td>
-        <td>${esc(formatarData(p.entrou_sop_em || p.atualizado_em))}</td>
-        <td class="acoes-linha">
-          <button class="btn btn-primario btn-sm" onclick="confirmarRecebimentoSop(${esc(p.id)})">Confirmar Recebimento</button>
-        </td>
-      </tr>
-    `).join("");
+    devolvidosCache = await apiFetch(`/api/prontuarios?${params.toString()}`);
+    renderizarDevolvidos(1);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
+}
+
+function renderizarDevolvidos(pagina) {
+  const tbody = document.getElementById("tbody-devolvidos");
+  const { itens, pagina: paginaAtual, totalPaginas } = paginar(devolvidosCache, pagina);
+  devolvidosPaginaAtual = paginaAtual;
+  atualizarControlesPaginacao("devolvidos", paginaAtual, totalPaginas);
+  definirContadorAba("devolvidos", devolvidosCache.length);
+
+  if (!itens.length) {
+    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum prontuário devolvido aguardando recebimento.</td></tr>`;
+    return;
+  }
+  const ORIGEM = { unidade: "Unidade", contas_medicas: "Contas Médicas" };
+  tbody.innerHTML = itens.map((p) => `
+    <tr>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
+      <td>${esc(p.paciente_nome)}</td>
+      <td><span class="badge badge-media">${esc(ORIGEM[p.devolvido_sop_por] || p.devolvido_sop_por || "-")}</span></td>
+      <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${badgeDestino(p.destino)}</td>
+      <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
+      <td>${p.pendencias_abertas > 0
+          ? `<span class="badge badge-pendencia">${esc(p.pendencias_abertas)} aberta(s)</span>`
+          : `<span class="badge badge-ok">Sem pendência</span>`}</td>
+      <td>${esc(formatarData(p.entrou_sop_em || p.atualizado_em))}</td>
+      <td class="acoes-linha">
+        <button class="btn btn-primario btn-sm" onclick="confirmarRecebimentoSop(${esc(p.id)})">Confirmar Recebimento</button>
+      </td>
+    </tr>
+  `).join("");
 }
 
 async function confirmarRecebimentoSop(id) {
@@ -354,60 +417,83 @@ async function confirmarRecebimentoSop(id) {
 }
 
 async function carregarEnviadosUnidade() {
+  const params = construirParamsSOP({ status: "unidade" });
   const tbody = document.getElementById("tbody-enviados-unidade");
   try {
-    const lista = await apiFetch(`/api/prontuarios?status=unidade`);
-    if (!lista.length) {
-      tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum prontuário enviado para a Unidade.</td></tr>`;
-      return;
-    }
+    const lista = await apiFetch(`/api/prontuarios?${params.toString()}`);
     // Quem esta ha mais tempo na unidade aparece primeiro.
     lista.sort((a, b) => (b.horas_uteis_desde_envio_unidade ?? -1) - (a.horas_uteis_desde_envio_unidade ?? -1));
-
-    tbody.innerHTML = lista.map((p) => `
-      <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
-        <td>${esc(p.paciente_nome)}</td>
-        <td>${esc(p.unidade_nome || "-")}</td>
-        <td>${badgeDestino(p.destino)}</td>
-        <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
-        <td>${formatarTimerHorasUteis(p.horas_uteis_desde_envio_unidade)}</td>
-        <td>${p.recebido_unidade_em
-            ? `<span class="badge badge-ok">Recebido ${esc(formatarData(p.recebido_unidade_em))}</span>`
-            : `<span class="badge badge-media">Aguardando confirmação</span>`}</td>
-        <td>${p.pendencias_abertas > 0
-            ? `<span class="badge badge-pendencia">${esc(p.pendencias_abertas)} aberta(s)</span>`
-            : `<span class="badge badge-ok">Sem pendência</span>`}</td>
-        <td>${esc(formatarData(p.enviado_unidade_em || p.atualizado_em))}</td>
-      </tr>
-    `).join("");
+    enviadosUnidadeCache = lista;
+    renderizarEnviadosUnidade(1);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
 }
 
+function renderizarEnviadosUnidade(pagina) {
+  const tbody = document.getElementById("tbody-enviados-unidade");
+  const { itens, pagina: paginaAtual, totalPaginas } = paginar(enviadosUnidadeCache, pagina);
+  enviadosUnidadePaginaAtual = paginaAtual;
+  atualizarControlesPaginacao("enviados-unidade", paginaAtual, totalPaginas);
+  definirContadorAba("enviados-unidade", enviadosUnidadeCache.length);
+
+  if (!itens.length) {
+    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum prontuário enviado para a Unidade.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = itens.map((p) => `
+    <tr>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
+      <td>${esc(p.paciente_nome)}</td>
+      <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${badgeDestino(p.destino)}</td>
+      <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
+      <td>${formatarTimerHorasUteis(p.horas_uteis_desde_envio_unidade)}</td>
+      <td>${p.recebido_unidade_em
+          ? `<span class="badge badge-ok">Recebido ${esc(formatarData(p.recebido_unidade_em))}</span>`
+          : `<span class="badge badge-media">Aguardando confirmação</span>`}</td>
+      <td>${p.pendencias_abertas > 0
+          ? `<span class="badge badge-pendencia">${esc(p.pendencias_abertas)} aberta(s)</span>`
+          : `<span class="badge badge-ok">Sem pendência</span>`}</td>
+      <td>${esc(formatarData(p.enviado_unidade_em || p.atualizado_em))}</td>
+    </tr>
+  `).join("");
+}
+
 async function carregarEnviadosContas() {
+  const params = construirParamsSOP({ status: "contas_medicas" });
   const tbody = document.getElementById("tbody-enviados-contas");
   try {
-    const lista = await apiFetch(`/api/prontuarios?status=contas_medicas`);
-    if (!lista.length) {
-      tbody.innerHTML = `<tr><td colspan="6" class="vazio-estado">Nenhum prontuário enviado para Contas Médicas ainda.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = lista.map((p) => `
-      <tr>
-        <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
-        <td>${esc(p.paciente_nome)}</td>
-        <td>${esc(p.unidade_nome || "-")}</td>
-        <td>${badgeDestino(p.destino)}</td>
-        <td>${p.pendencias_abertas > 0
-            ? `<span class="badge badge-pendencia">${esc(p.pendencias_abertas)} aberta(s)</span>`
-            : `<span class="badge badge-ok">Sem pendência</span>`}</td>
-        <td>${esc(formatarData(p.atualizado_em))}</td>
-      </tr>
-    `).join("");
+    enviadosContasCache = await apiFetch(`/api/prontuarios?${params.toString()}`);
+    renderizarEnviadosContas(1);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="6" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
+}
+
+function renderizarEnviadosContas(pagina) {
+  const tbody = document.getElementById("tbody-enviados-contas");
+  const { itens, pagina: paginaAtual, totalPaginas } = paginar(enviadosContasCache, pagina);
+  enviadosContasPaginaAtual = paginaAtual;
+  atualizarControlesPaginacao("enviados-contas", paginaAtual, totalPaginas);
+  definirContadorAba("enviados-contas", enviadosContasCache.length);
+
+  if (!itens.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="vazio-estado">Nenhum prontuário enviado para Contas Médicas ainda.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = itens.map((p) => `
+    <tr>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
+      <td>${esc(p.paciente_nome)}</td>
+      <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${badgeDestino(p.destino)}</td>
+      <td>${p.pendencias_abertas > 0
+          ? `<span class="badge badge-pendencia">${esc(p.pendencias_abertas)} aberta(s)</span>`
+          : `<span class="badge badge-ok">Sem pendência</span>`}</td>
+      <td>${esc(formatarData(p.atualizado_em))}</td>
+    </tr>
+  `).join("");
 }

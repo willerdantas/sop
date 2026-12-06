@@ -51,165 +51,203 @@
   </div>
 </div>
 
-<div class="card-branco">
-  <div class="flex-entre">
-    <h3>Altas</h3>
-    <div class="flex-entre" style="gap:16px;">
-      <span class="texto-suave" id="contador-altas">Carregando...</span>
-      <div class="acoes-linha">
-        <button class="btn btn-outline btn-sm" type="button" onclick="exportarAltasPDF()">PDF</button>
-        <button class="btn btn-outline btn-sm" type="button" onclick="exportarAltasExcel()">Excel</button>
+<div class="abas-navegacao">
+  <button type="button" class="aba-botao ativa" data-aba="altas">Altas <span class="aba-contador" id="contador-aba-altas">0</span></button>
+  <button type="button" class="aba-botao" data-aba="devolvidos">Prontuários Devolvidos <span class="aba-contador" id="contador-aba-devolvidos">0</span></button>
+  <button type="button" class="aba-botao" data-aba="sop">Prontuários no SOP <span class="aba-contador" id="contador-aba-sop">0</span></button>
+  <button type="button" class="aba-botao" data-aba="enviados-unidade">Enviados para a Unidade <span class="aba-contador" id="contador-aba-enviados-unidade">0</span></button>
+  <button type="button" class="aba-botao" data-aba="enviados-contas">Enviados para Contas Médicas <span class="aba-contador" id="contador-aba-enviados-contas">0</span></button>
+</div>
+
+<div class="aba-painel" data-aba="altas">
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Altas</h3>
+      <div class="flex-entre" style="gap:16px;">
+        <span class="texto-suave" id="contador-altas">Carregando...</span>
+        <div class="acoes-linha">
+          <button class="btn btn-outline btn-sm" type="button" onclick="exportarAltasPDF()">PDF</button>
+          <button class="btn btn-outline btn-sm" type="button" onclick="exportarAltasExcel()">Excel</button>
+        </div>
       </div>
     </div>
-  </div>
-  <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
-    Altas recebidas do sistema hospitalar (Residência, Outro hospital ou Óbito) ainda não registradas no fluxo.
-  </p>
-  <div class="campo" style="max-width:260px; margin-bottom:16px;">
-    <label>Filtrar por Prazo</label>
-    <select id="filtro-prazo-altas">
-      <option value="">Todos</option>
-      <option value="30">Até 30 dias</option>
-      <option value="60">Até 60 dias</option>
-      <option value="80">Até 80 dias</option>
-      <option value="90">Até 90 dias</option>
-      <option value="90+">Acima de 90 dias</option>
-    </select>
-  </div>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Internação</th>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade</th>
-          <th>Internação</th>
-          <th>Alta</th>
-          <th>Destino</th>
-          <th>Motivo Alta</th>
-          <th>Tempo</th>
-          <th>Dias desde Alta</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-altas">
-        <tr><td colspan="11" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
-  </div>
-  <div class="flex-entre mt-16" id="paginacao-altas" style="display:none;">
-    <button class="btn btn-outline btn-sm" id="btn-altas-anterior" type="button">Anterior</button>
-    <span class="texto-suave" id="altas-pagina-info">Página 1 de 1</span>
-    <button class="btn btn-outline btn-sm" id="btn-altas-proxima" type="button">Próxima</button>
-  </div>
-</div>
-
-<div class="card-branco">
-  <div class="flex-entre">
-    <h3>Prontuários Devolvidos (<span id="total-devolvidos">0</span>)</h3>
-    {{ exportar.botoes('tbody-devolvidos', 'Prontuários Devolvidos', 'prontuarios_devolvidos') }}
-  </div>
-  <p class="texto-suave">Devolvidos pela Unidade ou por Contas Médicas. Confirme o recebimento para o prontuário voltar à lista do SOP.</p>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Devolvido por</th>
-          <th>Unidade</th>
-          <th>Destino</th>
-          <th>Dias desde Alta</th>
-          <th>Pendências</th>
-          <th>Devolvido em</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-devolvidos">
-        <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+    <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
+      Altas recebidas do sistema hospitalar (Residência, Outro hospital ou Óbito) ainda não registradas no fluxo.
+    </p>
+    <div class="campo" style="max-width:260px; margin-bottom:16px;">
+      <label>Filtrar por Prazo</label>
+      <select id="filtro-prazo-altas">
+        <option value="">Todos</option>
+        <option value="30">Até 30 dias</option>
+        <option value="60">Até 60 dias</option>
+        <option value="80">Até 80 dias</option>
+        <option value="90">Até 90 dias</option>
+        <option value="90+">Acima de 90 dias</option>
+      </select>
+    </div>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Internação</th>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade</th>
+            <th>Internação</th>
+            <th>Alta</th>
+            <th>Destino</th>
+            <th>Motivo Alta</th>
+            <th>Tempo</th>
+            <th>Dias desde Alta</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-altas">
+          <tr><td colspan="11" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-altas" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-altas-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="altas-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-altas-proxima" type="button">Próxima</button>
+    </div>
   </div>
 </div>
 
-<div class="card-branco">
-  <div class="flex-entre">
-    <h3>Prontuários no SOP</h3>
-    {{ exportar.botoes('tbody-sop', 'Prontuários no SOP', 'prontuarios_no_sop') }}
-  </div>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade de Origem</th>
-          <th>Destino</th>
-          <th>Prioridade</th>
-          <th>Localização Física</th>
-          <th>Pendências</th>
-          <th>Atualizado em</th>
-          <th>Tempo no SOP</th>
-          <th>Dias desde Alta</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-sop">
-        <tr><td colspan="11" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
-  </div>
-</div>
-
-<div class="card-branco">
-  <div class="flex-entre">
-    <h3>Prontuários Enviados para a Unidade</h3>
-    {{ exportar.botoes('tbody-enviados-unidade', 'Prontuários Enviados para a Unidade', 'enviados_unidade') }}
-  </div>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade</th>
-          <th>Destino</th>
-          <th>Dias desde Alta</th>
-          <th>Tempo na Unidade</th>
-          <th>Recebimento</th>
-          <th>Pendências</th>
-          <th>Enviado em</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-enviados-unidade">
-        <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+<div class="aba-painel" data-aba="devolvidos" style="display:none;">
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Prontuários Devolvidos</h3>
+      {{ exportar.botoes('tbody-devolvidos', 'Prontuários Devolvidos', 'prontuarios_devolvidos') }}
+    </div>
+    <p class="texto-suave">Devolvidos pela Unidade ou por Contas Médicas. Confirme o recebimento para o prontuário voltar à lista do SOP.</p>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Devolvido por</th>
+            <th>Unidade</th>
+            <th>Destino</th>
+            <th>Dias desde Alta</th>
+            <th>Pendências</th>
+            <th>Devolvido em</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-devolvidos">
+          <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-devolvidos" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-devolvidos-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="devolvidos-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-devolvidos-proxima" type="button">Próxima</button>
+    </div>
   </div>
 </div>
 
-<div class="card-branco">
-  <div class="flex-entre">
-    <h3>Prontuários Enviados para Contas Médicas</h3>
-    {{ exportar.botoes('tbody-enviados-contas', 'Prontuários Enviados para Contas Médicas', 'enviados_contas_medicas') }}
+<div class="aba-painel" data-aba="sop" style="display:none;">
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Prontuários no SOP</h3>
+      {{ exportar.botoes('tbody-sop', 'Prontuários no SOP', 'prontuarios_no_sop') }}
+    </div>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade de Origem</th>
+            <th>Destino</th>
+            <th>Prioridade</th>
+            <th>Localização Física</th>
+            <th>Pendências</th>
+            <th>Atualizado em</th>
+            <th>Tempo no SOP</th>
+            <th>Dias desde Alta</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-sop">
+          <tr><td colspan="11" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-sop" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-sop-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="sop-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-sop-proxima" type="button">Próxima</button>
+    </div>
   </div>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Nº Prontuário</th>
-          <th>Paciente</th>
-          <th>Unidade de Origem</th>
-          <th>Destino</th>
-          <th>Pendências</th>
-          <th>Enviado em</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-enviados-contas">
-        <tr><td colspan="6" class="vazio-estado">Carregando...</td></tr>
-      </tbody>
-    </table>
+</div>
+
+<div class="aba-painel" data-aba="enviados-unidade" style="display:none;">
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Prontuários Enviados para a Unidade</h3>
+      {{ exportar.botoes('tbody-enviados-unidade', 'Prontuários Enviados para a Unidade', 'enviados_unidade') }}
+    </div>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade</th>
+            <th>Destino</th>
+            <th>Dias desde Alta</th>
+            <th>Tempo na Unidade</th>
+            <th>Recebimento</th>
+            <th>Pendências</th>
+            <th>Enviado em</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-enviados-unidade">
+          <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-enviados-unidade" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-enviados-unidade-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="enviados-unidade-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-enviados-unidade-proxima" type="button">Próxima</button>
+    </div>
+  </div>
+</div>
+
+<div class="aba-painel" data-aba="enviados-contas" style="display:none;">
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Prontuários Enviados para Contas Médicas</h3>
+      {{ exportar.botoes('tbody-enviados-contas', 'Prontuários Enviados para Contas Médicas', 'enviados_contas_medicas') }}
+    </div>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade de Origem</th>
+            <th>Destino</th>
+            <th>Pendências</th>
+            <th>Enviado em</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-enviados-contas">
+          <tr><td colspan="6" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-enviados-contas" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-enviados-contas-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="enviados-contas-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-enviados-contas-proxima" type="button">Próxima</button>
+    </div>
   </div>
 </div>
 
