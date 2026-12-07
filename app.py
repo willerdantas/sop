@@ -1130,15 +1130,12 @@ def listar_aih_internacao(isn_internacao):
 
 
 # Campos da anamnese em t_admissao: (nome no resultado, colunas candidatas).
-# Queixa principal e HDA sao dsc_qp e dsc_hda; o nome da coluna de
-# antecedentes patologicos pregressos nao foi confirmado - usa a primeira
-# destas que existir (nenhuma: o campo aparece como "-").
+# Queixa principal = dsc_qp, HDA = dsc_hda, antecedentes patologicos
+# pregressos = dsc_pp. Coluna ausente: o campo aparece como "-".
 ANAMNESE_AIH_COLUNAS = (
     ("anamnese_qp", ("dsc_qp",)),
     ("anamnese_hda", ("dsc_hda",)),
-    ("anamnese_antecedentes", ("dsc_app", "dsc_hpp", "dsc_antecedentes_patologicos",
-                               "dsc_antecedente_patologico", "dsc_patologicos_pregressos",
-                               "dsc_antecedentes")),
+    ("anamnese_antecedentes", ("dsc_pp",)),
 )
 
 
