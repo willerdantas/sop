@@ -77,7 +77,7 @@ function renderizarEnviadosNac(pagina) {
 
   tbody.innerHTML = itens.map((p) => `
     <tr>
-      <td>${esc(p.integra_isn_internacao_leito || "-")}</td>
+      <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
@@ -116,7 +116,7 @@ function renderizarTabelaNac(pagina) {
 
   tbody.innerHTML = itens.map((p) => `
     <tr>
-      <td>${esc(p.integra_isn_internacao_leito || "-")}</td>
+      <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>

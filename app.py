@@ -82,7 +82,7 @@ STATUS_LABEL = {
 # Altas (sistema hospitalar ISIVITA): isn_destino em t_destino -
 # 1 = Residencia, 3 = Outro hospital, 4 = Obito.
 ALTAS_DESTINOS_VALIDOS = (1, 3, 4)
-ALTAS_DATA_INICIO = "2026-11-01"
+ALTAS_DATA_INICIO = "2026-12-01"
 
 # Valores aceitos nos campos de escolha (validados em toda gravacao).
 PRIORIDADES = ("normal", "urgente")
@@ -323,6 +323,40 @@ def anexar_internacao_total(linhas):
         entrada = r.get("internacao_inicio") or r.get("data_internacao")
         alta = r.get("data_alta")
         r["internacao_total_dias"] = (alta - entrada).days if (alta and entrada) else None
+    return linhas
+
+
+def isn_internacao_por_leito(isns_internacao_leito):
+    """{isn_internacao_leito: isn_internacao}: resolve o numero real da
+    internacao (t_internacao) a partir do leito gravado no prontuario
+    (integra_isn_internacao_leito e o ID de UM segmento de leito/clinica,
+    diferente do isn_internacao mostrado na busca de "Novo Prontuario" -
+    nao usar um no lugar do outro). Consulta em lote."""
+    isns = sorted({int(i) for i in isns_internacao_leito if i})
+    if not isns:
+        return {}
+    rows = db.query_integra(
+        "SELECT isn_internacao_leito, isn_internacao FROM t_internacao_leito WHERE isn_internacao_leito = ANY(%s)",
+        (isns,)
+    )
+    return {int(r["isn_internacao_leito"]): r["isn_internacao"] for r in rows}
+
+
+def anexar_isn_internacao(linhas):
+    """Preenche 'isn_internacao' (numero real da internacao, ver
+    isn_internacao_por_leito) nos prontuarios. Nunca derruba a lista: se a
+    consulta ao sistema hospitalar falhar, o campo fica ausente."""
+    try:
+        mapa = isn_internacao_por_leito(
+            r["integra_isn_internacao_leito"] for r in linhas if r.get("integra_isn_internacao_leito")
+        )
+    except psycopg2.Error as exc:
+        db.descartar_transacao()
+        print(f"[aviso] numero da internacao nao obtido: {exc}".strip())
+        mapa = {}
+    for r in linhas:
+        isn = r.get("integra_isn_internacao_leito")
+        r["isn_internacao"] = mapa.get(int(isn)) if isn else None
     return linhas
 
 
@@ -2403,12 +2437,13 @@ def register_routes(app):
                               AND m.origem != 'auditoria'
                             ORDER BY m.data_movimentacao DESC LIMIT 1) = %s"""
             params.append(session.get("usuario_id"))
-        sql += " ORDER BY p.atualizado_em DESC LIMIT 300"
+        sql += " ORDER BY p.atualizado_em DESC"
 
         rows = db.query(sql, params)
         anexar_unidade_nome(rows)
         anexar_internacao_total(rows)
         anexar_clinicas_especiais(rows)
+        anexar_isn_internacao(rows)
 
         agora = agora_local()
         for row in rows:

@@ -144,6 +144,8 @@ function renderizarAba(aba, pagina) {
   const tbody = document.getElementById(`tbody-${aba}`);
   if (!tbody) return;
   const lista = CM_CACHE[aba] || [];
+  // Quem tem mais dias desde a alta (mais tempo esperando) aparece primeiro.
+  lista.sort((a, b) => (b.dias_desde_alta ?? -1) - (a.dias_desde_alta ?? -1));
   const { itens, pagina: paginaAtual, totalPaginas } = paginar(lista, pagina);
   CM_PAGINAS[aba] = paginaAtual;
   atualizarControlesPaginacao(aba, paginaAtual, totalPaginas);
@@ -157,14 +159,14 @@ function renderizarAba(aba, pagina) {
 }
 
 const CM_COLSPAN = {
-  "aguardando": 8,
-  "devolvido-nac": 8,
-  "contas": 9,
-  "faturamento": 9,
-  "auditoria": 9,
-  "faturados": 7,
-  "nao-faturado": 7,
-  "arquivado": 8,
+  "aguardando": 11,
+  "devolvido-nac": 11,
+  "contas": 12,
+  "faturamento": 12,
+  "auditoria": 12,
+  "faturados": 10,
+  "nao-faturado": 10,
+  "arquivado": 11,
 };
 
 const CM_MENSAGEM_VAZIO = {
@@ -181,9 +183,12 @@ const CM_MENSAGEM_VAZIO = {
 const CM_LINHA = {
   "aguardando": (p) => `
     <tr>
+      <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${esc(formatarDataSimples(p.data_internacao))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${badgePendencias(p)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
@@ -195,9 +200,12 @@ const CM_LINHA = {
   `,
   "devolvido-nac": (p) => `
     <tr>
+      <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${esc(formatarDataSimples(p.data_internacao))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${badgePendencias(p)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
@@ -209,9 +217,12 @@ const CM_LINHA = {
   `,
   "contas": (p) => `
     <tr>
+      <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${esc(formatarDataSimples(p.data_internacao))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${badgePendencias(p)}</td>
       <td>${esc(formatarData(p.recebido_contas_medicas_em))}</td>
@@ -224,9 +235,12 @@ const CM_LINHA = {
   `,
   "faturamento": (p) => `
     <tr>
+      <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${esc(formatarDataSimples(p.data_internacao))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${badgePendencias(p)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
@@ -245,9 +259,12 @@ const CM_LINHA = {
   `,
   "auditoria": (p) => `
     <tr>
+      <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${esc(formatarDataSimples(p.data_internacao))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td>${esc(p.auditoria_analisado_em ? formatarData(p.auditoria_analisado_em) : "-")}</td>
@@ -263,9 +280,12 @@ const CM_LINHA = {
   `,
   "faturados": (p) => `
     <tr>
+      <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${esc(formatarDataSimples(p.data_internacao))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td>${esc(p.finalizado_usuario_nome || "-")}</td>
@@ -278,9 +298,12 @@ const CM_LINHA = {
   `,
   "nao-faturado": (p) => `
     <tr>
+      <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${esc(formatarDataSimples(p.data_internacao))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td>${esc(p.nao_faturado_usuario_nome || "-")}</td>
@@ -293,9 +316,12 @@ const CM_LINHA = {
   `,
   "arquivado": (p) => `
     <tr>
+      <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${esc(formatarDataSimples(p.data_internacao))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td>${esc(p.nac_usuario_nome || "-")}</td>
