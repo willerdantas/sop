@@ -731,13 +731,26 @@ def listar_evolucoes_internacao(isn_internacao, somente_concluidas=False):
     conclusao_sql = psql.SQL("ev.dat_conclusao" if tem_conclusao else "NULL")
     filtro_conclusao = psql.SQL(" AND ev.dat_conclusao IS NOT NULL"
                                 if (somente_concluidas and tem_conclusao) else "")
-    col_prof = _primeira_coluna("t_internacao_evolucao",
-                                ("isn_profissional", "isn_usuario", "isn_usuario_cadastro"))
-    if col_prof:
+    # O autor pode estar em colunas diferentes conforme a evolucao (ex.:
+    # isn_profissional vazio e isn_usuario_cadastro preenchido): usa a
+    # primeira dessas colunas, por prioridade, que aponte para um
+    # profissional existente em t_profissional.
+    cols_prof = [c for c in ("isn_profissional", "isn_usuario", "isn_usuario_cadastro",
+                             "isn_profissional_conclusao", "isn_usuario_conclusao") if c in colunas]
+    if cols_prof:
+        refs = [psql.SQL("ev.{}").format(psql.Identifier(c)) for c in cols_prof]
+        prioridade = psql.SQL(" ").join(
+            [psql.SQL("WHEN {} THEN {}").format(ref, psql.Literal(i)) for i, ref in enumerate(refs)])
         prof_join = psql.SQL(
-            """LEFT JOIN t_profissional prof ON prof.isn_usuario = ev.{}
+            """LEFT JOIN LATERAL (
+            SELECT p.dsc_usuario, p.num_conselho, p.isn_conselho
+            FROM t_profissional p
+            WHERE p.isn_usuario IN ({refs})
+            ORDER BY CASE p.isn_usuario {prioridade} END
+            LIMIT 1
+        ) prof ON TRUE
         LEFT JOIN t_conselho cprof ON cprof.isn_conselho = prof.isn_conselho"""
-        ).format(psql.Identifier(col_prof))
+        ).format(refs=psql.SQL(", ").join(refs), prioridade=prioridade)
         prof_campos = psql.SQL("""TRIM(prof.dsc_usuario) AS profissional_nome,
                TRIM(prof.num_conselho::text) AS profissional_num_conselho,
                TRIM(cprof.cod_conselho::text) AS profissional_conselho""")
@@ -747,11 +760,22 @@ def listar_evolucoes_internacao(isn_internacao, somente_concluidas=False):
                NULL AS profissional_conselho""")
     consulta = psql.SQL("""
         SELECT {id_sql} AS isn_evolucao, ev.dat_cadastro, {conclusao_sql} AS dat_conclusao,
-               {prof_campos}, il.isn_clinica, c.dsc_clinica
+               {prof_campos}, COALESCE(il.isn_clinica, ilp.isn_clinica) AS isn_clinica, c.dsc_clinica
         FROM t_internacao_evolucao ev
         {prof_join}
         LEFT JOIN t_internacao_leito il ON il.isn_internacao_leito = ev.isn_internacao_leito
-        LEFT JOIN t_clinica c ON c.isn_clinica = il.isn_clinica
+        -- Sem leito na evolucao (ou leito sem clinica): usa o leito da mesma
+        -- internacao em que o paciente estava na data da evolucao.
+        LEFT JOIN LATERAL (
+            SELECT il2.isn_clinica
+            FROM t_internacao_leito il2
+            WHERE il2.isn_internacao = ev.isn_internacao
+              AND il2.isn_clinica IS NOT NULL
+              AND il2.dat_internacao <= ev.dat_cadastro::date
+            ORDER BY il2.dat_internacao DESC, il2.isn_internacao_leito DESC
+            LIMIT 1
+        ) ilp ON il.isn_clinica IS NULL
+        LEFT JOIN t_clinica c ON c.isn_clinica = COALESCE(il.isn_clinica, ilp.isn_clinica)
         WHERE ev.isn_internacao = %s{filtro_conclusao}
         ORDER BY ev.dat_cadastro DESC
         LIMIT 1000""").format(id_sql=id_sql, conclusao_sql=conclusao_sql, prof_campos=prof_campos,
