@@ -598,7 +598,7 @@ function carregarEvolucoesPendencia(prontuarioId) {
   return carregarListaPendencia(
     "select-evolucao-pendencia", "evolucoes",
     `/api/prontuarios/${encodeURIComponent(prontuarioId)}/evolucoes`,
-    "Nenhuma evolução nesta internação",
+    "Nenhuma evolução concluída nesta internação",
     (ev) => [formatarData(ev.dat_cadastro),
              profissionalComConselho(ev.profissional_nome, ev.profissional_conselho, ev.profissional_num_conselho),
              ev.dsc_clinica].filter(Boolean).join(" · "));
@@ -691,6 +691,41 @@ function configurarToggleItensPrescricao() {
       const linhaItens = linha.nextElementSibling;
       if (!linhaItens || !linhaItens.classList.contains("linha-itens-prescricao")) return;
       linhaItens.style.display = linhaItens.style.display === "none" ? "" : "none";
+    });
+  });
+  configurarToggleTextoEvolucao();
+}
+
+/** Clicar numa linha de evolucao mostra/esconde o texto da evolucao. O
+ * texto so e buscado no servidor na primeira vez que a linha e aberta
+ * (pode ser grande); depois fica guardado na propria linha. */
+function configurarToggleTextoEvolucao() {
+  document.querySelectorAll(".linha-evolucao").forEach((linha) => {
+    linha.addEventListener("click", async () => {
+      const linhaTexto = linha.nextElementSibling;
+      if (!linhaTexto || !linhaTexto.classList.contains("linha-texto-evolucao")) return;
+      const abrir = linhaTexto.style.display === "none";
+      linhaTexto.style.display = abrir ? "" : "none";
+      if (!abrir || linha.dataset.carregado === "1" || linha.dataset.carregando === "1") return;
+
+      const caixa = linhaTexto.querySelector(".texto-evolucao");
+      const isn = linha.dataset.isnEvolucao;
+      if (!isn) {
+        caixa.textContent = "Texto indisponível para esta evolução.";
+        return;
+      }
+      linha.dataset.carregando = "1";
+      caixa.textContent = "Carregando...";
+      try {
+        const r = await apiFetch(
+          `/api/prontuarios/${encodeURIComponent(linha.dataset.prontuarioId)}/evolucoes/${encodeURIComponent(isn)}/texto`);
+        caixa.textContent = (r.texto || "").trim() || "Evolução sem texto.";
+        linha.dataset.carregado = "1";
+      } catch (e) {
+        caixa.textContent = `Erro ao carregar: ${e.message}`;
+      } finally {
+        delete linha.dataset.carregando;
+      }
     });
   });
 }

@@ -706,11 +706,31 @@ def resumir_prescricao_por_palavra_chave(prescricoes):
     return sorted(grupos.values(), key=lambda r: r["palavra"])
 
 
-def listar_evolucoes_internacao(isn_internacao):
+def _coluna_id_evolucao():
+    return _primeira_coluna("t_internacao_evolucao", ("isn_internacao_evolucao", "isn_evolucao"))
+
+
+def _coluna_texto_evolucao():
+    return _primeira_coluna("t_internacao_evolucao",
+                            ("dsc_evolucao", "txt_evolucao", "dsc_texto", "txt_texto", "dsc_descricao"),
+                            prefixo="dsc_")
+
+
+def listar_evolucoes_internacao(isn_internacao, somente_concluidas=False):
     """Evolucoes (t_internacao_evolucao) da internacao, com o profissional
-    (nome, conselho e numero), a data (dat_cadastro) e a clinica do leito."""
+    (nome, conselho e numero), a data (dat_cadastro), a conclusao
+    (dat_conclusao) e a clinica do leito. O texto da evolucao NAO vem aqui
+    (pode ser grande): e buscado so quando o usuario abre a evolucao (ver
+    texto_evolucao). somente_concluidas: so as com dat_conclusao preenchida."""
     if not isn_internacao:
         return []
+    colunas = colunas_integra("t_internacao_evolucao")
+    col_id = _coluna_id_evolucao()
+    id_sql = (psql.SQL("ev.{}").format(psql.Identifier(col_id)) if col_id else psql.SQL("NULL"))
+    tem_conclusao = "dat_conclusao" in colunas
+    conclusao_sql = psql.SQL("ev.dat_conclusao" if tem_conclusao else "NULL")
+    filtro_conclusao = psql.SQL(" AND ev.dat_conclusao IS NOT NULL"
+                                if (somente_concluidas and tem_conclusao) else "")
     col_prof = _primeira_coluna("t_internacao_evolucao",
                                 ("isn_profissional", "isn_usuario", "isn_usuario_cadastro"))
     if col_prof:
@@ -726,18 +746,41 @@ def listar_evolucoes_internacao(isn_internacao):
         prof_campos = psql.SQL("""NULL AS profissional_nome, NULL AS profissional_num_conselho,
                NULL AS profissional_conselho""")
     consulta = psql.SQL("""
-        SELECT ev.dat_cadastro, {prof_campos}, il.isn_clinica, c.dsc_clinica
+        SELECT {id_sql} AS isn_evolucao, ev.dat_cadastro, {conclusao_sql} AS dat_conclusao,
+               {prof_campos}, il.isn_clinica, c.dsc_clinica
         FROM t_internacao_evolucao ev
         {prof_join}
         LEFT JOIN t_internacao_leito il ON il.isn_internacao_leito = ev.isn_internacao_leito
         LEFT JOIN t_clinica c ON c.isn_clinica = il.isn_clinica
-        WHERE ev.isn_internacao = %s
+        WHERE ev.isn_internacao = %s{filtro_conclusao}
         ORDER BY ev.dat_cadastro DESC
-        LIMIT 1000""").format(prof_campos=prof_campos, prof_join=prof_join)
+        LIMIT 1000""").format(id_sql=id_sql, conclusao_sql=conclusao_sql, prof_campos=prof_campos,
+                              prof_join=prof_join, filtro_conclusao=filtro_conclusao)
     rows = db.query_integra(consulta, (isn_internacao,))
     for r in rows:
         r["isn_clinica"] = int(r["isn_clinica"]) if r["isn_clinica"] is not None else None
+        r["isn_evolucao"] = int(r["isn_evolucao"]) if r["isn_evolucao"] is not None else None
     return rows
+
+
+def texto_evolucao(isn_internacao, isn_evolucao):
+    """Texto (descricao) de UMA evolucao, so se ela for da internacao
+    informada (o usuario so ve evolucoes dos prontuarios a que tem acesso).
+    None se nao encontrada; "" se a tabela nao tiver coluna de texto."""
+    col_id = _coluna_id_evolucao()
+    if not isn_internacao or not col_id:
+        return None
+    col_texto = _coluna_texto_evolucao()
+    texto_sql = (psql.SQL("ev.{}::text").format(psql.Identifier(col_texto)) if col_texto
+                 else psql.SQL("''"))
+    consulta = psql.SQL("""
+        SELECT {texto} AS texto FROM t_internacao_evolucao ev
+        WHERE ev.{id} = %s AND ev.isn_internacao = %s
+        LIMIT 1""").format(texto=texto_sql, id=psql.Identifier(col_id))
+    linha = db.query_integra(consulta, (isn_evolucao, isn_internacao), fetchone=True)
+    if not linha:
+        return None
+    return linha["texto"] or ""
 
 
 def listar_unidades_locais_opcoes():
@@ -1628,6 +1671,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_confirmar_recebimento_sop": ("sop",),
     "api_prescricoes_prontuario": ("sop", "contas_medicas"),
     "api_evolucoes_prontuario": ("sop", "contas_medicas"),
+    "api_texto_evolucao": ("sop", "contas_medicas"),
     "api_exames_pendencia_prontuario": ("sop", "contas_medicas"),
     "api_confirmar_recebimento_prontuario": ("contas_medicas",),
     "api_editar_localizacao_fisica": ("sop", "contas_medicas", "nac"),
@@ -2080,6 +2124,14 @@ def register_routes(app):
         except ERROS_INTEGRA_LENTO as exc:
             print(f"[aviso] prescricoes indisponiveis (consulta lenta): {exc}".strip())
             prescricoes = []
+        try:
+            evolucoes = listar_evolucoes_internacao(isn_internacao)
+        except ERROS_TABELA_OPCIONAL as exc:
+            print(f"[aviso] evolucoes indisponiveis: {exc.pgerror or exc}".strip())
+            evolucoes = []
+        except ERROS_INTEGRA_LENTO as exc:
+            print(f"[aviso] evolucoes indisponiveis (consulta lenta): {exc}".strip())
+            evolucoes = []
         procedimentos = db.query(
             """SELECT pp.id, pp.quantidade, pp.criado_em, pp.competencia,
                       ps.codigo, ps.descricao,
@@ -2125,13 +2177,14 @@ def register_routes(app):
             historico_leitos=(historico_leitos_dividido, "dat_internacao"),
             exames=(exames, "dat_solicitacao"),
             prescricoes=(prescricoes, "dat_prescricao"),
+            evolucoes=(evolucoes, "dat_cadastro"),
         )
         chaves_existentes = {comp["chave"] for comp in competencias}
         for chave in procedimentos_por_competencia:
             if chave not in chaves_existentes:
                 competencias.append({
                     "chave": chave, "competencia": rotulo_de_chave_competencia(chave),
-                    "historico_leitos": [], "exames": [], "prescricoes": [],
+                    "historico_leitos": [], "exames": [], "prescricoes": [], "evolucoes": [],
                 })
         competencias.sort(key=lambda c: c["chave"], reverse=True)
 
@@ -2174,7 +2227,8 @@ def register_routes(app):
             prontuario=prontuario, tipos=tipos, profissionais=profissionais,
             isn_internacao=isn_internacao, historico_leitos=historico_leitos,
             exames=exames, resumo_exames=resumo_exames,
-            prescricoes=prescricoes, procedimentos=procedimentos, competencias=competencias,
+            prescricoes=prescricoes, evolucoes=evolucoes,
+            procedimentos=procedimentos, competencias=competencias,
             dat_nascimento=dados_paciente["dat_nascimento"], idade=idade,
             dsc_mae=dados_paciente["dsc_mae"], num_cpf=dados_paciente["num_cpf"],
             num_cns=dados_paciente["num_cns"], cids=cids,
@@ -2891,18 +2945,38 @@ def register_routes(app):
     @app.route("/api/prontuarios/<int:prontuario_id>/evolucoes", methods=["GET"])
     @login_required
     def api_evolucoes_prontuario(prontuario_id):
-        """Evolucoes da internacao do prontuario, para preencher o registro
-        de pendencia (ver listar_evolucoes_internacao)."""
+        """Evolucoes CONCLUIDAS (dat_conclusao preenchida) da internacao do
+        prontuario, para preencher o registro de pendencia (ver
+        listar_evolucoes_internacao)."""
         atual, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
         isn_internacao, _ = historico_internacao(atual.get("integra_isn_internacao_leito"))
         try:
-            return jsonify(listar_evolucoes_internacao(isn_internacao))
+            return jsonify(listar_evolucoes_internacao(isn_internacao, somente_concluidas=True))
         except ERROS_TABELA_OPCIONAL as exc:
             return resposta_tabela_indisponivel("Evolucoes", exc)
         except ERROS_INTEGRA_LENTO as exc:
             return resposta_consulta_lenta("Evolucoes", exc)
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/evolucoes/<int:isn_evolucao>/texto", methods=["GET"])
+    @login_required
+    def api_texto_evolucao(prontuario_id, isn_evolucao):
+        """Texto de uma evolucao, buscado so quando o usuario abre a evolucao
+        na secao Evolucoes da analise (SOP e Contas Medicas)."""
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        isn_internacao, _ = historico_internacao(atual.get("integra_isn_internacao_leito"))
+        try:
+            texto = texto_evolucao(isn_internacao, isn_evolucao)
+        except ERROS_TABELA_OPCIONAL as exc:
+            return resposta_tabela_indisponivel("Evolucao", exc)
+        except ERROS_INTEGRA_LENTO as exc:
+            return resposta_consulta_lenta("Evolucao", exc)
+        if texto is None:
+            return jsonify({"erro": "Evolução não encontrada nesta internação."}), 404
+        return jsonify({"texto": texto})
 
     @app.route("/api/prontuarios/<int:prontuario_id>/exames-pendencia", methods=["GET"])
     @login_required

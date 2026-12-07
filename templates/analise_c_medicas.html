@@ -490,6 +490,39 @@
       </details>
 
       <details class="secao-recolhivel" style="margin-bottom:10px;">
+        <summary><strong>Evoluções</strong> &middot; {{ comp.evolucoes | length }} evolução(ões)</summary>
+        <div class="tabela-wrap" style="margin-top:12px;">
+          <table class="tabela-padrao">
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Conclusão</th>
+                <th>Clínica</th>
+                <th>Profissional</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for ev in comp.evolucoes %}
+              <tr class="linha-clicavel linha-evolucao" data-prontuario-id="{{ prontuario.id }}"
+                  data-isn-evolucao="{{ ev.isn_evolucao if ev.isn_evolucao is not none else '' }}"
+                  title="Clique para ver o texto desta evolução">
+                <td>{{ ev.dat_cadastro | data_br }}</td>
+                <td>{{ ev.dat_conclusao | data_br if ev.dat_conclusao else "Não concluída" }}</td>
+                <td>{{ ev.dsc_clinica or "-" }}</td>
+                <td>{{ ev.profissional_nome | profissional_br(ev.profissional_conselho, ev.profissional_num_conselho) }}</td>
+              </tr>
+              <tr class="linha-texto-evolucao" style="display:none;">
+                <td colspan="4" style="background:#F7F9FA;"><div class="texto-evolucao" style="white-space:pre-wrap;"></div></td>
+              </tr>
+              {% else %}
+              <tr><td colspan="4" class="vazio-estado">Nenhuma evolução encontrada nesta competência.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <details class="secao-recolhivel" style="margin-bottom:10px;">
         <summary><strong>Procedimentos</strong> &middot; {{ comp.procedimentos | length }} procedimento(s)</summary>
         <div style="margin-top:12px;">
           {% if prontuario.status_atual not in ('finalizado', 'nac') %}
