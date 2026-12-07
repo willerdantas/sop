@@ -15,6 +15,7 @@ Execute com:
     flask --app app run --debug
 """
 import calendar
+import html
 import time
 import os
 import re
@@ -804,7 +805,35 @@ def texto_evolucao(isn_internacao, isn_evolucao):
     linha = db.query_integra(consulta, (isn_evolucao, isn_internacao), fetchone=True)
     if not linha:
         return None
-    return linha["texto"] or ""
+    return html_para_texto(linha["texto"])
+
+
+_RE_QUEBRA_HTML = re.compile(r"<\s*br\s*/?\s*>|<\s*/\s*(p|div|li|tr|h[1-6])\s*>", re.IGNORECASE)
+_RE_ITEM_HTML = re.compile(r"<\s*li\b[^>]*>", re.IGNORECASE)
+_RE_TAG_HTML = re.compile(r"<[^>]+>")
+_RE_BLOCO_INVISIVEL = re.compile(r"<\s*(script|style)\b.*?<\s*/\s*\1\s*>", re.IGNORECASE | re.DOTALL)
+
+
+def html_para_texto(valor):
+    """Texto puro a partir do HTML gravado pelo editor do sistema hospitalar
+    (evolucoes): <br>/<p> viram quebra de linha, as demais tags somem e as
+    entidades (&Ccedil;, &nbsp;, &gt; ...) viram os caracteres. Linhas em
+    branco repetidas viram uma so. Texto sem HTML passa inalterado."""
+    if not valor:
+        return ""
+    texto = _RE_BLOCO_INVISIVEL.sub("", str(valor))
+    texto = _RE_ITEM_HTML.sub("- ", texto)
+    texto = _RE_QUEBRA_HTML.sub("\n", texto)
+    texto = _RE_TAG_HTML.sub("", texto)
+    # entidades so depois de tirar as tags: "&lt;3S" e texto, nao tag
+    texto = html.unescape(texto).replace("\xa0", " ").replace("\r\n", "\n")
+    linhas = [ln.rstrip() for ln in texto.split("\n")]
+    limpo, vazias = [], 0
+    for ln in linhas:
+        vazias = vazias + 1 if not ln.strip() else 0
+        if vazias <= 1:
+            limpo.append(ln)
+    return "\n".join(limpo).strip()
 
 
 def listar_unidades_locais_opcoes():
