@@ -138,19 +138,31 @@
             {% set linhas_cid_aih = aih | selectattr("cod_cid10") | list %}
             {% if linhas_cid_aih %}
             {% for l in linhas_cid_aih %}
-            <tr>
+            <tr class="linha-clicavel linha-aih" title="Clique para ver a anamnese">
               <td>{{ primeira_aih.dat_admissao | data_br }}</td>
               <td>{{ primeira_aih.profissional_nome | profissional_br(primeira_aih.profissional_conselho, primeira_aih.profissional_num_conselho) }}</td>
               <td>{{ l.cod_cid10 or "-" }} {{ l.dsc_cid10 or "" }}{% if l.primario == "S" %} <span class="badge badge-ok">Principal</span>{% endif %}</td>
             </tr>
             {% endfor %}
             {% else %}
-            <tr>
+            <tr class="linha-clicavel linha-aih" title="Clique para ver a anamnese">
               <td>{{ primeira_aih.dat_admissao | data_br }}</td>
               <td>{{ primeira_aih.profissional_nome | profissional_br(primeira_aih.profissional_conselho, primeira_aih.profissional_num_conselho) }}</td>
               <td>-</td>
             </tr>
             {% endif %}
+            <tr class="linha-anamnese-aih" style="display:none;">
+              <td colspan="3" style="background:#F7F9FA;">
+                <h4 style="margin:0 0 8px;">ANAMNESE</h4>
+                <p style="margin:0;"><strong>Queixa Principal</strong></p>
+                <div style="white-space:pre-wrap; margin-bottom:10px;">{{ primeira_aih.anamnese_qp or "-" }}</div>
+                <p style="margin:0;"><strong>HDA</strong></p>
+                <div style="white-space:pre-wrap; margin-bottom:10px;">{{ primeira_aih.anamnese_hda or "-" }}</div>
+                <h4 style="margin:12px 0 8px;">ANTECEDENTES</h4>
+                <p style="margin:0;"><strong>Patológicos Pregressos</strong></p>
+                <div style="white-space:pre-wrap;">{{ primeira_aih.anamnese_antecedentes or "-" }}</div>
+              </td>
+            </tr>
           {% else %}
           <tr><td colspan="3" class="vazio-estado">Nenhuma AIH encontrada para esta internação.</td></tr>
           {% endif %}

@@ -10,7 +10,20 @@ document.addEventListener("DOMContentLoaded", () => {
   initPageTransition();
   initUserMenu();
   initModals();
+  initToggleAnamneseAih();
 });
+
+/** AIH (analises SOP, Contas Medicas e Unidade): clicar em qualquer linha
+ * da AIH mostra/esconde a anamnese (renderizada pelo servidor, escondida). */
+function initToggleAnamneseAih() {
+  document.querySelectorAll(".linha-aih").forEach((linha) => {
+    linha.addEventListener("click", () => {
+      const anamnese = linha.parentElement.querySelector(".linha-anamnese-aih");
+      if (!anamnese) return;
+      anamnese.style.display = anamnese.style.display === "none" ? "" : "none";
+    });
+  });
+}
 
 /* ---------------------------------------------------------
  * MODAIS GENERICOS

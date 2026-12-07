@@ -1098,23 +1098,48 @@ def montar_lista_cids(isn_internacao, prontuario_id):
 
 def listar_aih_internacao(isn_internacao):
     """AIH da internacao (t_admissao): data da admissao, profissional (nome,
-    conselho e numero) e os CIDs associados (um registro por CID)."""
+    conselho e numero) e os CIDs associados (um registro por CID). Tambem a
+    anamnese (queixa principal, HDA e antecedentes patologicos pregressos),
+    ja como texto limpo (ver html_para_texto) - exibida so ao clicar na AIH."""
     if not isn_internacao:
         return []
-    return db.query_integra(
+    campos_anamnese = []
+    for apelido, candidatas in ANAMNESE_AIH_COLUNAS:
+        col = _primeira_coluna("t_admissao", candidatas)
+        campos_anamnese.append(
+            psql.SQL("a.{}::text AS {}").format(psql.Identifier(col), psql.Identifier(apelido)) if col
+            else psql.SQL("NULL::text AS {}").format(psql.Identifier(apelido)))
+    consulta = psql.SQL(
         """SELECT a.isn_admissao, a.dat_admissao, a.primario,
                   c.cod_cid10, c.dsc_cid10,
                   TRIM(prof.dsc_usuario) AS profissional_nome,
                   TRIM(prof.num_conselho::text) AS profissional_num_conselho,
-                  TRIM(cp.cod_conselho::text) AS profissional_conselho
+                  TRIM(cp.cod_conselho::text) AS profissional_conselho,
+                  {anamnese}
            FROM t_admissao a
            LEFT JOIN t_cid10 c ON c.isn_cid10 = a.isn_cid10
            LEFT JOIN t_profissional prof ON prof.isn_usuario = a.isn_profissional
            LEFT JOIN t_conselho cp ON cp.isn_conselho = prof.isn_conselho
            WHERE a.isn_internacao = %s
-           ORDER BY a.primario DESC""",
-        (isn_internacao,)
-    )
+           ORDER BY a.primario DESC""").format(anamnese=psql.SQL(", ").join(campos_anamnese))
+    rows = db.query_integra(consulta, (isn_internacao,))
+    for r in rows:
+        for apelido, _ in ANAMNESE_AIH_COLUNAS:
+            r[apelido] = html_para_texto(r.get(apelido))
+    return rows
+
+
+# Campos da anamnese em t_admissao: (nome no resultado, colunas candidatas).
+# Queixa principal e HDA sao dsc_qp e dsc_hda; o nome da coluna de
+# antecedentes patologicos pregressos nao foi confirmado - usa a primeira
+# destas que existir (nenhuma: o campo aparece como "-").
+ANAMNESE_AIH_COLUNAS = (
+    ("anamnese_qp", ("dsc_qp",)),
+    ("anamnese_hda", ("dsc_hda",)),
+    ("anamnese_antecedentes", ("dsc_app", "dsc_hpp", "dsc_antecedentes_patologicos",
+                               "dsc_antecedente_patologico", "dsc_patologicos_pregressos",
+                               "dsc_antecedentes")),
+)
 
 
 def listar_relatorio_alta_internacao(isn_internacao):
