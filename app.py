@@ -1818,7 +1818,7 @@ def sessoes_efetivas_permitidas(sessoes_configuradas):
 # Endpoints de referencia (somente leitura, sem dado sensivel por registro)
 # liberados para qualquer usuario autenticado, independente das paginas do perfil.
 ENDPOINTS_SEMPRE_PERMITIDOS = {
-    "index", "login", "logout", "static",
+    "index", "login", "logout", "static", "definir_senha",
     "api_unidades", "api_listar_unidades_locais", "api_tipos_pendencia",
 }
 
@@ -2021,6 +2021,16 @@ def register_routes(app):
                     "SELECT * FROM usuarios WHERE login = %s AND ativo = TRUE",
                     (login_usuario,), fetchone=True
                 )
+            if usuario and not usuario["senha_hash"]:
+                # Senha em branco (primeiro acesso ou resetada pelo admin):
+                # o usuario define a senha antes de entrar.
+                seguranca.limpar_falhas_login(login_usuario)
+                session.clear()
+                session["definir_senha_usuario_id"] = usuario["id"]
+                session["definir_senha_versao"] = usuario.get("sessao_versao", 0)
+                session["definir_senha_next"] = destino_interno(request.args.get("next"))
+                return redirect(url_for("definir_senha"))
+
             senha_ok = check_password_hash(usuario["senha_hash"] if usuario else hash_falso, senha)
 
             if usuario and senha_ok:
@@ -2029,38 +2039,80 @@ def register_routes(app):
                     # Hash antigo/mais fraco: regrava com o algoritmo atual.
                     db.execute("UPDATE usuarios SET senha_hash = %s WHERE id = %s",
                                (generate_password_hash(senha), usuario["id"]))
-                session.clear()  # nova sessao: evita fixacao de sessao
-                session.permanent = True
-                session["usuario_id"] = usuario["id"]
-                session["sessao_versao"] = usuario.get("sessao_versao", 0)
-                session["nome"] = usuario["nome"]
-                session["perfil"] = usuario["perfil"]
-                session["unidade_ids"] = unidades_do_usuario(usuario["id"])
-                session["paginas_permitidas"] = (
-                    [] if usuario["perfil"] == "admin" else paginas_do_perfil(usuario["perfil"])
-                )
-                session["sessoes_permitidas"] = (
-                    [] if usuario["perfil"] == "admin" else sessoes_do_perfil(usuario["perfil"])
-                )
-                db.execute(
-                    "UPDATE usuarios SET ultimo_login = NOW() WHERE id = %s",
-                    (usuario["id"],)
-                )
-                if usuario["perfil"] == "admin":
-                    paginas_do_usuario = [chave for chave, _ in PAGINAS_SELECIONAVEIS]
-                else:
-                    paginas_do_usuario = session["paginas_permitidas"]
-                tela_inicial = usuario.get("tela_inicial") or "dashboard"
-                if tela_inicial not in paginas_do_usuario:
-                    tela_inicial = primeira_pagina_permitida(paginas_do_usuario)
-                destino_padrao = url_for(tela_inicial or "dashboard")
-                destino = destino_interno(request.args.get("next")) or destino_padrao
-                return redirect(destino)
+                return iniciar_sessao_usuario(usuario, request.args.get("next"))
 
             seguranca.registrar_falha_login(login_usuario)
             flash("Login ou senha invalidos.", "erro")
 
         return render_template("login.html")
+
+    def iniciar_sessao_usuario(usuario, proximo=None):
+        """Abre a sessao do usuario (senha ja conferida) e redireciona para a
+        tela inicial dele (ou para "proximo", se for um destino interno)."""
+        session.clear()  # nova sessao: evita fixacao de sessao
+        session.permanent = True
+        session["usuario_id"] = usuario["id"]
+        session["sessao_versao"] = usuario.get("sessao_versao", 0)
+        session["nome"] = usuario["nome"]
+        session["perfil"] = usuario["perfil"]
+        session["unidade_ids"] = unidades_do_usuario(usuario["id"])
+        session["paginas_permitidas"] = (
+            [] if usuario["perfil"] == "admin" else paginas_do_perfil(usuario["perfil"])
+        )
+        session["sessoes_permitidas"] = (
+            [] if usuario["perfil"] == "admin" else sessoes_do_perfil(usuario["perfil"])
+        )
+        db.execute(
+            "UPDATE usuarios SET ultimo_login = NOW() WHERE id = %s",
+            (usuario["id"],)
+        )
+        if usuario["perfil"] == "admin":
+            paginas_do_usuario = [chave for chave, _ in PAGINAS_SELECIONAVEIS]
+        else:
+            paginas_do_usuario = session["paginas_permitidas"]
+        tela_inicial = usuario.get("tela_inicial") or "dashboard"
+        if tela_inicial not in paginas_do_usuario:
+            tela_inicial = primeira_pagina_permitida(paginas_do_usuario)
+        destino_padrao = url_for(tela_inicial or "dashboard")
+        return redirect(destino_interno(proximo) or destino_padrao)
+
+    @app.route("/definir-senha", methods=["GET", "POST"])
+    def definir_senha():
+        """Primeiro acesso / senha resetada: o usuario cria a propria senha.
+        So chega aqui quem informou no login um usuario ativo com a senha em
+        branco; a senha so e gravada se ela ainda estiver em branco."""
+        usuario_id = session.get("definir_senha_usuario_id")
+        if not usuario_id:
+            return redirect(url_for("login"))
+        usuario = db.query("SELECT id, nome, login FROM usuarios WHERE id = %s", (usuario_id,), fetchone=True)
+        if not usuario:
+            session.clear()
+            return redirect(url_for("login"))
+
+        if request.method == "POST":
+            senha = request.form.get("senha", "")
+            try:
+                senha = v.senha(senha)
+            except v.EntradaInvalida as exc:
+                flash(str(exc).capitalize() + ".", "erro")
+                return render_template("definir_senha.html", usuario=usuario), 400
+            if senha != request.form.get("confirmacao", ""):
+                flash("As senhas não conferem.", "erro")
+                return render_template("definir_senha.html", usuario=usuario), 400
+            atualizado = db.execute(
+                """UPDATE usuarios SET senha_hash = %s, sessao_versao = sessao_versao + 1
+                   WHERE id = %s AND ativo = TRUE AND COALESCE(senha_hash, '') = ''
+                     AND sessao_versao = %s
+                   RETURNING *""",
+                (generate_password_hash(senha), usuario_id, session.get("definir_senha_versao", 0))
+            )
+            if not atualizado:
+                session.clear()
+                flash("Não foi possível definir a senha. Entre novamente.", "erro")
+                return redirect(url_for("login"))
+            return iniciar_sessao_usuario(atualizado, session.get("definir_senha_next"))
+
+        return render_template("definir_senha.html", usuario=usuario)
 
     @app.route("/logout")
     def logout():
@@ -3919,7 +3971,8 @@ def register_routes(app):
     def api_listar_usuarios():
         rows = db.query(
             """SELECT u.id, u.nome, u.login, u.email, u.perfil, u.ativo, u.criado_em, u.ultimo_login,
-                      u.tela_inicial,
+                      u.tela_inicial, u.integra_usuario,
+                      COALESCE(u.senha_hash, '') = '' AS senha_pendente,
                       COALESCE(array_agg(uu.unidade_id) FILTER (WHERE uu.unidade_id IS NOT NULL), '{}')
                           AS unidade_ids
                FROM usuarios u
@@ -3957,7 +4010,9 @@ def register_routes(app):
         data = v.corpo_json()
         campos = campos_usuario(data)
         login_novo = v.login(data.get("login"))
-        senha_hash = generate_password_hash(v.senha(data.get("senha")))
+        # Senha em branco: o usuario define a propria senha no primeiro acesso.
+        senha_informada = v.senha(data.get("senha"), obrigatoria=False)
+        senha_hash = generate_password_hash(senha_informada) if senha_informada else None
         try:
             novo = db.execute(
                 """INSERT INTO usuarios (nome, login, email, senha_hash, perfil, tela_inicial)
@@ -3980,18 +4035,28 @@ def register_routes(app):
         campos = campos_usuario(data)
         ativo = v.booleano(data.get("ativo"), "ativo", True)
         nova_senha = v.senha(data.get("senha"), obrigatoria=False)
+        # Resetar senha: deixa a senha em branco; o usuario cria uma nova no
+        # proximo acesso.
+        resetar_senha = v.booleano(data.get("resetar_senha"), "resetar senha", False)
 
         atual = db.query("SELECT perfil, ativo FROM usuarios WHERE id = %s", (usuario_id,), fetchone=True)
         if not atual:
             return jsonify({"erro": "usuario nao encontrado"}), 404
         if usuario_id == session.get("usuario_id") and (not ativo or campos["perfil"] != "admin"):
             return jsonify({"erro": "voce nao pode inativar nem tirar o perfil admin do seu proprio usuario"}), 400
+        if resetar_senha and usuario_id == session.get("usuario_id"):
+            return jsonify({"erro": "voce nao pode resetar a sua propria senha - informe uma nova senha"}), 400
+        if resetar_senha and nova_senha:
+            return jsonify({"erro": "informe uma nova senha ou marque resetar senha, nao os dois"}), 400
 
         if nova_senha:
             db.execute("UPDATE usuarios SET senha_hash = %s WHERE id = %s",
                        (generate_password_hash(nova_senha), usuario_id))
+        elif resetar_senha:
+            db.execute("UPDATE usuarios SET senha_hash = NULL WHERE id = %s", (usuario_id,))
         # Senha, perfil ou status mudaram: encerra as sessoes abertas desse usuario.
-        encerrar_sessoes = bool(nova_senha) or campos["perfil"] != atual["perfil"] or ativo != atual["ativo"]
+        encerrar_sessoes = (bool(nova_senha) or resetar_senha or campos["perfil"] != atual["perfil"]
+                            or ativo != atual["ativo"])
         atualizado = db.execute(
             """UPDATE usuarios SET nome=%s, email=%s, perfil=%s, ativo=%s, tela_inicial=%s,
                       sessao_versao = sessao_versao + %s
@@ -4023,6 +4088,89 @@ def register_routes(app):
     def api_ativar_usuario(usuario_id):
         db.execute("UPDATE usuarios SET ativo = TRUE WHERE id = %s", (usuario_id,))
         return jsonify({"ok": True})
+
+    @app.route("/api/usuarios/importar-sistema-hospitalar", methods=["POST"])
+    @login_required
+    @perfil_required("admin")
+    def api_importar_usuarios_integra():
+        """Traz os usuarios de public.usuario do sistema hospitalar:
+        identificacao = login, nome = nome de exibicao, usuario = chave que
+        marca o usuario como importado (usuarios.integra_usuario).
+        Novos entram INATIVOS e com a senha em branco: o admin associa o
+        perfil/unidades e ativa; no primeiro acesso o usuario cria a senha.
+        Ja importados: atualiza nome e login (se o login novo estiver livre)."""
+        try:
+            origem = db.query_integra(
+                """SELECT usuario::text AS usuario, identificacao::text AS identificacao,
+                          nome::text AS nome
+                   FROM public.usuario
+                   ORDER BY usuario"""
+            )
+        except ERROS_TABELA_OPCIONAL as exc:
+            return resposta_tabela_indisponivel("usuarios do sistema hospitalar (public.usuario)", exc)
+        except ERROS_INTEGRA_LENTO as exc:
+            return resposta_consulta_lenta("usuarios do sistema hospitalar", exc)
+
+        ignorados = []
+        chaves, logins_vistos, linhas = set(), set(), []
+        for row in origem:
+            chave = (row["usuario"] or "").strip()
+            login_hosp = (row["identificacao"] or "").strip()
+            nome = re.sub(r"\s+", " ", (row["nome"] or "").strip())[:150] or login_hosp
+            if not chave or not login_hosp:
+                continue
+            if len(chave) > 60 or len(login_hosp) > 60:
+                ignorados.append(login_hosp[:60])
+                continue
+            if chave in chaves or login_hosp in logins_vistos:
+                ignorados.append(login_hosp)  # duplicado no sistema hospitalar
+                continue
+            chaves.add(chave)
+            logins_vistos.add(login_hosp)
+            linhas.append((chave, login_hosp, nome))
+
+        params = ([c for c, _, _ in linhas], [l for _, l, _ in linhas], [n for _, _, n in linhas])
+        dados = """WITH d(usuario, login, nome) AS (
+                       SELECT * FROM unnest(%s::text[], %s::text[], %s::text[]))"""
+        conn = db.get_conn()
+        try:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(dados + """
+                    UPDATE usuarios u SET nome = d.nome
+                    FROM d WHERE u.integra_usuario = d.usuario AND u.nome IS DISTINCT FROM d.nome
+                    RETURNING u.id""", params)
+                atualizados = {r["id"] for r in cur.fetchall()}
+                # Login mudou no sistema hospitalar: acompanha, se estiver livre.
+                cur.execute(dados + """
+                    UPDATE usuarios u SET login = d.login, sessao_versao = u.sessao_versao + 1
+                    FROM d WHERE u.integra_usuario = d.usuario AND u.login <> d.login
+                      AND NOT EXISTS (SELECT 1 FROM usuarios o WHERE o.login = d.login)
+                    RETURNING u.id""", params)
+                atualizados |= {r["id"] for r in cur.fetchall()}
+                cur.execute(dados + """
+                    INSERT INTO usuarios (nome, login, senha_hash, perfil, ativo, integra_usuario)
+                    SELECT d.nome, d.login, NULL, 'operador', FALSE, d.usuario FROM d
+                    WHERE NOT EXISTS (SELECT 1 FROM usuarios u WHERE u.integra_usuario = d.usuario)
+                    ON CONFLICT (login) DO NOTHING
+                    RETURNING id""", params)
+                novos = len(cur.fetchall())
+                # Login ja usado por um usuario criado no SOP: nao importa.
+                cur.execute(dados + """
+                    SELECT d.login FROM d
+                    WHERE NOT EXISTS (SELECT 1 FROM usuarios u WHERE u.integra_usuario = d.usuario)
+                    ORDER BY d.login""", params)
+                conflitos = [r["login"] for r in cur.fetchall()]
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        return jsonify({
+            "total_sistema_hospitalar": len(origem),
+            "novos": novos,
+            "atualizados": len(atualizados),
+            "conflitos": conflitos,
+            "ignorados": ignorados,
+        })
 
     # -----------------------------------------------------------
     # API - PERFIS (controle de acesso por pagina)

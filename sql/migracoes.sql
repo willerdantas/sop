@@ -127,3 +127,14 @@ CREATE TABLE IF NOT EXISTS prontuario_cid (
     atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
     PRIMARY KEY (prontuario_id, tipo)
 );
+
+-- ---------------------------------------------------------
+-- Usuarios importados do sistema hospitalar (public.usuario):
+-- integra_usuario guarda o campo "usuario" de la; NULL = usuario criado
+-- no proprio SOP. senha_hash NULL = senha em branco (primeiro acesso ou
+-- senha resetada pelo admin): o usuario define a senha ao entrar.
+-- ---------------------------------------------------------
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS integra_usuario VARCHAR(60);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_usuarios_integra_usuario
+    ON usuarios(integra_usuario) WHERE integra_usuario IS NOT NULL;
+ALTER TABLE usuarios ALTER COLUMN senha_hash DROP NOT NULL;

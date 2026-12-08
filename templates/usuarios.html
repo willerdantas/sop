@@ -7,9 +7,15 @@
 {% block conteudo %}
 <div class="flex-entre mb-16">
   <p class="texto-suave">Perfis: <strong>admin</strong> (acesso total), <strong>sop</strong>, <strong>contas_medicas</strong>, <strong>operador</strong>.</p>
-  <button class="btn btn-laranja" id="btn-novo-usuario" type="button">
-    {{ icons.icone('plus') }} Novo Usuário
-  </button>
+  <div class="acoes-linha">
+    <button class="btn btn-outline" id="btn-importar-usuarios" type="button"
+            title="Traz os usuários do sistema hospitalar. Os novos entram inativos: associe o perfil e ative.">
+      Importar do sistema hospitalar
+    </button>
+    <button class="btn btn-laranja" id="btn-novo-usuario" type="button">
+      {{ icons.icone('plus') }} Novo Usuário
+    </button>
+  </div>
 </div>
 
 <div class="card-branco">
@@ -20,6 +26,7 @@
         <tr>
           <th>Nome</th>
           <th>Login</th>
+          <th>Origem</th>
           <th>E-mail</th>
           <th>Perfil</th>
           <th>Unidade</th>
@@ -29,7 +36,7 @@
         </tr>
       </thead>
       <tbody id="tbody-usuarios">
-        <tr><td colspan="8" class="vazio-estado">Carregando...</td></tr>
+        <tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>
       </tbody>
     </table>
   </div>
@@ -55,8 +62,13 @@
           <input type="email" name="email">
         </div>
         <div class="campo">
-          <label>Senha <span id="rotulo-senha-obrig">*</span></label>
-          <input type="password" name="senha" id="input-senha-usuario" placeholder="Mínimo 6 caracteres">
+          <label>Senha <span id="rotulo-senha-obrig"></span></label>
+          <input type="password" name="senha" id="input-senha-usuario" autocomplete="new-password"
+                 placeholder="Em branco: o usuário cria no primeiro acesso">
+          <label id="campo-resetar-senha" style="display:none; align-items:center; gap:8px; font-weight:400; font-size:13.5px; margin-top:6px;">
+            <input type="checkbox" name="resetar_senha" value="1" style="width:auto;">
+            Resetar senha (fica em branco; o usuário cria uma nova no próximo acesso)
+          </label>
         </div>
         <div class="campo">
           <label>Perfil *</label>
