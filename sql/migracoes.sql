@@ -129,12 +129,26 @@ CREATE TABLE IF NOT EXISTS prontuario_cid (
 );
 
 -- ---------------------------------------------------------
--- Usuarios importados do sistema hospitalar (public.usuario):
--- integra_usuario guarda o campo "usuario" de la; NULL = usuario criado
--- no proprio SOP. senha_hash NULL = senha em branco (primeiro acesso ou
--- senha resetada pelo admin): o usuario define a senha ao entrar.
+-- Usuarios importados do sistema hospitalar (tabela configurada em
+-- Configuracao do Banco; padrao public.usuario): usuario_importado guarda
+-- o campo "usuario" de la; NULL = usuario criado no proprio SOP.
+-- senha_hash NULL = senha em branco (primeiro acesso ou senha resetada
+-- pelo admin): o usuario define a senha ao entrar.
+-- (integra_usuario era o nome provisorio da coluna: renomeada.)
 -- ---------------------------------------------------------
-ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS integra_usuario VARCHAR(60);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_usuarios_integra_usuario
-    ON usuarios(integra_usuario) WHERE integra_usuario IS NOT NULL;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = current_schema() AND table_name = 'usuarios'
+                 AND column_name = 'integra_usuario')
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = current_schema() AND table_name = 'usuarios'
+                         AND column_name = 'usuario_importado') THEN
+        ALTER TABLE usuarios RENAME COLUMN integra_usuario TO usuario_importado;
+    END IF;
+END $$;
+DROP INDEX IF EXISTS uq_usuarios_integra_usuario;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS usuario_importado VARCHAR(60);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_usuarios_usuario_importado
+    ON usuarios(usuario_importado) WHERE usuario_importado IS NOT NULL;
 ALTER TABLE usuarios ALTER COLUMN senha_hash DROP NOT NULL;

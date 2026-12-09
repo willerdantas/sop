@@ -1,6 +1,13 @@
 /**
  * usuarios.js - Criacao e gestao de usuarios do sistema
+ *
+ * Novo usuario = busca de um usuario especifico no sistema hospitalar:
+ * nome e login (identificacao) vem de la; o admin escolhe perfil,
+ * unidades e tela inicial. A senha fica em branco e o usuario a cria no
+ * primeiro acesso.
  */
+
+let resultadosBuscaIntegra = [];
 
 document.addEventListener("DOMContentLoaded", () => {
   carregar();
@@ -9,13 +16,33 @@ document.addEventListener("DOMContentLoaded", () => {
     const form = document.getElementById("form-usuario");
     form.reset();
     form.querySelector('[name="id"]').value = "";
-    document.getElementById("input-senha-usuario").required = false;
-    document.getElementById("input-senha-usuario").placeholder = "Em branco: o usuário cria no primeiro acesso";
-    document.getElementById("rotulo-senha-obrig").textContent = "";
-    document.getElementById("campo-resetar-senha").style.display = "none";
+    form.querySelector('[name="usuario_importado"]').value = "";
+    document.getElementById("bloco-busca-usuario-integra").style.display = "";
+    document.getElementById("input-busca-usuario-integra").value = "";
+    resultadosBuscaIntegra = [];
+    mensagemBusca("Busque o usuário a ser importado.");
     document.getElementById("input-login-usuario").disabled = false;
+    document.getElementById("campo-resetar-senha").style.display = "none";
+    definirModoNovoUsuario("importado");
     document.getElementById("titulo-modal-usuario").textContent = "Novo Usuário";
     abrirModal("modal-usuario");
+    document.getElementById("input-busca-usuario-integra").focus();
+  });
+
+  document.getElementById("btn-buscar-usuario-integra").addEventListener("click", buscarUsuarioIntegra);
+  document.getElementById("btn-usuario-interno").addEventListener("click", () => {
+    definirModoNovoUsuario("interno");
+    document.getElementById("input-nome-usuario").focus();
+  });
+  document.getElementById("input-busca-usuario-integra").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      buscarUsuarioIntegra();
+    }
+  });
+  document.getElementById("tbody-busca-usuario-integra").addEventListener("click", (ev) => {
+    const botao = ev.target.closest("[data-indice]");
+    if (botao) selecionarUsuarioIntegra(resultadosBuscaIntegra[Number(botao.dataset.indice)]);
   });
 
   document.getElementById("form-usuario").addEventListener("submit", async (ev) => {
@@ -28,17 +55,31 @@ document.addEventListener("DOMContentLoaded", () => {
     dados.ativo = true;
     dados.unidade_ids = Array.from(form.querySelectorAll('input[name="unidade_ids"]:checked')).map((el) => Number(el.value));
     if (!dados.tela_inicial) dados.tela_inicial = null;
-    if (!dados.senha) delete dados.senha;
-    dados.resetar_senha = Boolean(id) && form.querySelector('[name="resetar_senha"]').checked;
-    if (dados.resetar_senha && dados.senha) {
-      alert("Informe uma nova senha ou marque \"Resetar senha\", não os dois.");
-      return;
-    }
 
     try {
       if (id) {
+        delete dados.usuario_importado;
+        if (!dados.senha) delete dados.senha;
+        dados.resetar_senha = form.querySelector('[name="resetar_senha"]').checked;
+        if (dados.resetar_senha && dados.senha) {
+          alert("Informe uma nova senha ou marque \"Resetar senha\", não os dois.");
+          return;
+        }
         await apiFetch(`/api/usuarios/${id}`, { method: "PUT", body: JSON.stringify(dados) });
       } else {
+        delete dados.resetar_senha;
+        if (modoNovoUsuario === "interno") {
+          // Usuario interno: nao consta no sistema hospitalar.
+          delete dados.usuario_importado;
+          if (!dados.senha) delete dados.senha;
+        } else {
+          if (!dados.usuario_importado) {
+            alert("Busque e selecione o usuário do sistema hospitalar a ser importado, "
+              + "ou clique em \"Criar usuário interno\" se ele não constar lá.");
+            return;
+          }
+          delete dados.senha;
+        }
         await apiFetch("/api/usuarios", { method: "POST", body: JSON.stringify(dados) });
       }
       fecharModal("modal-usuario");
@@ -47,36 +88,105 @@ document.addEventListener("DOMContentLoaded", () => {
       alert(e.message);
     }
   });
-
-  document.getElementById("btn-importar-usuarios").addEventListener("click", importarUsuarios);
 });
 
-async function importarUsuarios() {
-  if (!confirm("Importar os usuários do sistema hospitalar?\n\n"
-    + "Os novos entram inativos e com a senha em branco: associe o perfil e ative cada um. "
-    + "No primeiro acesso o usuário cria a própria senha.")) return;
-  const botao = document.getElementById("btn-importar-usuarios");
+function mensagemBusca(texto) {
+  const tbody = document.getElementById("tbody-busca-usuario-integra");
+  tbody.innerHTML = "";
+  const tr = document.createElement("tr");
+  const td = document.createElement("td");
+  td.colSpan = 3;
+  td.className = "vazio-estado";
+  td.textContent = texto;
+  tr.appendChild(td);
+  tbody.appendChild(tr);
+}
+
+async function buscarUsuarioIntegra() {
+  const termo = document.getElementById("input-busca-usuario-integra").value.trim();
+  if (termo.length < 3) {
+    mensagemBusca("Digite pelo menos 3 letras do login ou do nome.");
+    return;
+  }
+  const botao = document.getElementById("btn-buscar-usuario-integra");
   botao.disabled = true;
+  mensagemBusca("Buscando...");
   try {
-    const r = await apiFetch("/api/usuarios/importar-sistema-hospitalar", { method: "POST" });
-    let msg = `Usuários no sistema hospitalar: ${r.total_sistema_hospitalar}\n`
-      + `Novos importados (inativos): ${r.novos}\n`
-      + `Atualizados: ${r.atualizados}`;
-    if (r.conflitos.length) {
-      msg += `\n\nNão importados - login já usado por um usuário criado no SOP (${r.conflitos.length}):\n`
-        + r.conflitos.slice(0, 20).join(", ") + (r.conflitos.length > 20 ? ", ..." : "");
+    resultadosBuscaIntegra = await apiFetch(`/api/usuarios/sistema-hospitalar?q=${encodeURIComponent(termo)}`);
+    if (!resultadosBuscaIntegra.length) {
+      mensagemBusca("Nenhum usuário encontrado no sistema hospitalar. Se ele não constar lá, crie um usuário interno.");
+      return;
     }
-    if (r.ignorados.length) {
-      msg += `\n\nIgnorados - duplicados ou longos demais (${r.ignorados.length}):\n`
-        + r.ignorados.slice(0, 20).join(", ") + (r.ignorados.length > 20 ? ", ..." : "");
-    }
-    alert(msg);
-    carregar();
+    const tbody = document.getElementById("tbody-busca-usuario-integra");
+    tbody.innerHTML = "";
+    resultadosBuscaIntegra.forEach((r, indice) => {
+      const tr = document.createElement("tr");
+      const tdNome = document.createElement("td");
+      tdNome.textContent = r.nome || "-";
+      const tdLogin = document.createElement("td");
+      tdLogin.textContent = r.identificacao || "-";
+      const tdAcao = document.createElement("td");
+      if (r.situacao === "importado") {
+        tdAcao.textContent = "Já cadastrado";
+      } else if (r.situacao === "login_em_uso") {
+        tdAcao.textContent = "Login já usado no SOP";
+      } else {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn btn-outline btn-sm";
+        b.textContent = "Selecionar";
+        b.dataset.indice = String(indice);
+        tdAcao.appendChild(b);
+      }
+      tr.append(tdNome, tdLogin, tdAcao);
+      tbody.appendChild(tr);
+    });
   } catch (e) {
-    alert("Erro ao importar: " + e.message);
+    mensagemBusca("Erro na busca: " + e.message);
   } finally {
     botao.disabled = false;
   }
+}
+
+/**
+ * "importado": nome/login vem do usuario selecionado na busca (travados),
+ * sem senha (criada no primeiro acesso).
+ * "interno": usuario que nao consta no sistema hospitalar - nome, login e
+ * senha (opcional) digitados; usuario_importado fica vazio.
+ */
+let modoNovoUsuario = "importado";
+
+function definirModoNovoUsuario(modo) {
+  modoNovoUsuario = modo;
+  const interno = modo === "interno";
+  const form = document.getElementById("form-usuario");
+  form.querySelector('[name="usuario_importado"]').value = "";
+  const nome = document.getElementById("input-nome-usuario");
+  const login = document.getElementById("input-login-usuario");
+  nome.value = "";
+  login.value = "";
+  nome.readOnly = !interno;
+  login.readOnly = !interno;
+  nome.placeholder = interno ? "" : "Selecione um usuário na busca";
+  login.placeholder = interno ? "letras, números, ponto, hífen, _ ou @" : "Selecione um usuário na busca";
+  const senha = document.getElementById("input-senha-usuario");
+  senha.value = "";
+  senha.placeholder = "Em branco: o usuário cria no primeiro acesso";
+  document.getElementById("campo-senha-usuario").style.display = interno ? "" : "none";
+  document.getElementById("info-tipo-novo-usuario").textContent = interno
+    ? "Usuário interno (não consta no sistema hospitalar)."
+    : "Selecione um usuário do sistema hospitalar.";
+}
+
+function selecionarUsuarioIntegra(r) {
+  if (!r) return;
+  definirModoNovoUsuario("importado");
+  document.getElementById("info-tipo-novo-usuario").textContent = "Usuário do sistema hospitalar selecionado.";
+  const form = document.getElementById("form-usuario");
+  form.querySelector('[name="usuario_importado"]').value = r.usuario;
+  document.getElementById("input-nome-usuario").value = r.nome || r.identificacao;
+  document.getElementById("input-login-usuario").value = r.identificacao;
+  form.querySelector('[name="perfil"]').focus();
 }
 
 async function carregar() {
@@ -91,8 +201,8 @@ async function carregar() {
       <tr>
         <td><strong>${esc(u.nome)}</strong></td>
         <td>${esc(u.login)}</td>
-        <td>${u.integra_usuario
-          ? `<span class="badge" title="Usuário ${esc(u.integra_usuario)} do sistema hospitalar">Sistema hospitalar</span>`
+        <td>${u.usuario_importado
+          ? `<span class="badge" title="Usuário ${esc(u.usuario_importado)} do sistema hospitalar">Sistema hospitalar</span>`
           : "SOP"}</td>
         <td>${esc(u.email || "-")}</td>
         <td>${esc(rotuloPerfil(u.perfil))}</td>
@@ -124,6 +234,7 @@ function rotuloPerfil(perfil) {
 function editarUsuario(usuario) {
   const form = document.getElementById("form-usuario");
   form.querySelector('[name="id"]').value = usuario.id;
+  form.querySelector('[name="usuario_importado"]').value = "";
   form.querySelector('[name="nome"]').value = usuario.nome || "";
   form.querySelector('[name="login"]').value = usuario.login || "";
   form.querySelector('[name="email"]').value = usuario.email || "";
@@ -134,6 +245,10 @@ function editarUsuario(usuario) {
     el.checked = unidadeIds.includes(el.value);
   });
 
+  document.getElementById("bloco-busca-usuario-integra").style.display = "none";
+  document.getElementById("input-nome-usuario").readOnly = false;
+  document.getElementById("input-nome-usuario").placeholder = "";
+  document.getElementById("campo-senha-usuario").style.display = "";
   document.getElementById("input-senha-usuario").value = "";
   document.getElementById("input-senha-usuario").required = false;
   document.getElementById("input-senha-usuario").placeholder = "Deixe em branco para manter a atual";

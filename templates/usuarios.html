@@ -7,15 +7,9 @@
 {% block conteudo %}
 <div class="flex-entre mb-16">
   <p class="texto-suave">Perfis: <strong>admin</strong> (acesso total), <strong>sop</strong>, <strong>contas_medicas</strong>, <strong>operador</strong>.</p>
-  <div class="acoes-linha">
-    <button class="btn btn-outline" id="btn-importar-usuarios" type="button"
-            title="Traz os usuários do sistema hospitalar. Os novos entram inativos: associe o perfil e ative.">
-      Importar do sistema hospitalar
-    </button>
-    <button class="btn btn-laranja" id="btn-novo-usuario" type="button">
-      {{ icons.icone('plus') }} Novo Usuário
-    </button>
-  </div>
+  <button class="btn btn-laranja" id="btn-novo-usuario" type="button">
+    {{ icons.icone('plus') }} Novo Usuário
+  </button>
 </div>
 
 <div class="card-branco">
@@ -46,12 +40,37 @@
   <div class="modal-caixa">
     <button class="modal-fechar" data-fechar-modal="modal-usuario">{{ icons.icone('x') }}</button>
     <h3 id="titulo-modal-usuario">Novo Usuário</h3>
+    <div id="bloco-busca-usuario-integra" class="mb-16">
+      <div class="campo">
+        <label for="input-busca-usuario-integra">Buscar usuário no sistema hospitalar</label>
+        <div style="display:flex; gap:8px;">
+          <input type="text" id="input-busca-usuario-integra" placeholder="Login (identificação) ou nome - mínimo 3 letras"
+                 autocomplete="off">
+          <button type="button" class="btn btn-primario" id="btn-buscar-usuario-integra" style="width:auto;">Buscar</button>
+        </div>
+      </div>
+      <div class="tabela-wrap">
+        <table class="tabela-padrao">
+          <thead><tr><th>Nome</th><th>Login</th><th></th></tr></thead>
+          <tbody id="tbody-busca-usuario-integra">
+            <tr><td colspan="3" class="vazio-estado">Busque o usuário a ser importado.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="flex-entre" style="margin-top:8px; gap:12px;">
+        <span class="texto-suave" id="info-tipo-novo-usuario">Selecione um usuário do sistema hospitalar.</span>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-usuario-interno" style="width:auto;">
+          Não consta no sistema hospitalar? Criar usuário interno
+        </button>
+      </div>
+    </div>
     <form id="form-usuario">
       <input type="hidden" name="id">
+      <input type="hidden" name="usuario_importado">
       <div class="form-grid">
         <div class="campo">
           <label>Nome completo *</label>
-          <input type="text" name="nome" required>
+          <input type="text" name="nome" required id="input-nome-usuario">
         </div>
         <div class="campo">
           <label>Login de acesso *</label>
@@ -61,7 +80,7 @@
           <label>E-mail</label>
           <input type="email" name="email">
         </div>
-        <div class="campo">
+        <div class="campo" id="campo-senha-usuario">
           <label>Senha <span id="rotulo-senha-obrig"></span></label>
           <input type="password" name="senha" id="input-senha-usuario" autocomplete="new-password"
                  placeholder="Em branco: o usuário cria no primeiro acesso">

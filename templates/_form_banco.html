@@ -73,6 +73,20 @@
                    pattern="[A-Za-z_][A-Za-z0-9_]*"
                    title="Letras, números e _ (sem começar por número)">
           </div>
+          <div class="campo">
+            <label for="integra_usuarios_schema">Schema da tabela de usuários a importar</label>
+            <input type="text" id="integra_usuarios_schema" name="integra_usuarios_schema" required
+                   value="{{ d.usuarios_schema }}" placeholder="public"
+                   pattern="[A-Za-z_][A-Za-z0-9_]*"
+                   title="Letras, números e _ (sem começar por número)">
+          </div>
+          <div class="campo">
+            <label for="integra_usuarios_tabela">Tabela de usuários a importar</label>
+            <input type="text" id="integra_usuarios_tabela" name="integra_usuarios_tabela" required
+                   value="{{ d.usuarios_tabela }}" placeholder="usuario"
+                   pattern="[A-Za-z_][A-Za-z0-9_]*"
+                   title="Colunas usadas: usuario, identificacao e nome">
+          </div>
         {% endif %}
       </fieldset>
     {% endfor %}

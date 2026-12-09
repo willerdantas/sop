@@ -202,6 +202,39 @@ def verificar_schema_integra(dsn, schema):
     return None
 
 
+COLUNAS_USUARIOS_INTEGRA = ("usuario", "identificacao", "nome")
+
+
+def verificar_tabela_usuarios_integra(dsn, schema, tabela):
+    """Confere se a tabela de usuarios a importar existe no banco do sistema
+    hospitalar e tem as colunas usuario, identificacao e nome. Devolve None
+    se ok, senao a mensagem (aviso: a tabela so e usada na tela Usuarios)."""
+    try:
+        conn = psycopg2.connect(dsn, connect_timeout=CONNECT_TIMEOUT)
+    except (psycopg2.Error, UnicodeDecodeError) as exc:
+        return _mensagem_erro(exc)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """SELECT a.attname FROM pg_attribute a
+                   JOIN pg_class c ON c.oid = a.attrelid
+                   JOIN pg_namespace n ON n.oid = c.relnamespace
+                   WHERE n.nspname = %s AND c.relname = %s AND a.attnum > 0 AND NOT a.attisdropped""",
+                (schema, tabela),
+            )
+            colunas = {linha[0] for linha in cur.fetchall()}
+    except (psycopg2.Error, UnicodeDecodeError) as exc:
+        return _mensagem_erro(exc)
+    finally:
+        conn.close()
+    if not colunas:
+        return f'A tabela de usuários "{schema}.{tabela}" não existe neste banco.'
+    faltando = [c for c in COLUNAS_USUARIOS_INTEGRA if c not in colunas]
+    if faltando:
+        return f'A tabela de usuários "{schema}.{tabela}" não tem as colunas: {", ".join(faltando)}.'
+    return None
+
+
 def _criar_pool(dsn, maxconn, rotulo, **kwargs):
     try:
         return psycopg2.pool.ThreadedConnectionPool(

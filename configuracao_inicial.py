@@ -28,7 +28,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 import db
 import seguranca
-from config import SCHEMA_VALIDO, ler_integra_schema, ler_urls_banco
+from config import SCHEMA_VALIDO, ler_integra_schema, ler_urls_banco, ler_usuarios_integra
 from crypto_utils import cifrar
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -40,7 +40,7 @@ SCHEMA_PATH = os.path.join(BASE_DIR, "sql", "schema.sql")
 CHAVE_HASH_SENHA = "SETUP_ADMIN_SENHA_HASH"
 CHAVES_MONITORADAS = (
     "DATABASE_URL", "INTEGRA_DATABASE_URL", "INTEGRA_SCHEMA", "ENCRYPTION_KEY",
-    CHAVE_HASH_SENHA,
+    "INTEGRA_USUARIOS_SCHEMA", "INTEGRA_USUARIOS_TABELA", CHAVE_HASH_SENHA,
 )
 SENHA_TAMANHO_MINIMO = 8
 CAMPOS_CONEXAO = ("host", "porta", "banco", "usuario", "senha")
@@ -255,6 +255,9 @@ def banco():
         campos = {"principal": _campos_do_form("principal"),
                   "integra": _campos_do_form("integra")}
         campos["integra"]["schema"] = request.form.get("integra_schema", "").strip()
+        # Tabela de usuarios do sistema hospitalar importaveis na tela Usuarios.
+        campos["integra"]["usuarios_schema"] = request.form.get("integra_usuarios_schema", "").strip()
+        campos["integra"]["usuarios_tabela"] = request.form.get("integra_usuarios_tabela", "").strip()
         mesmo_servidor = bool(request.form.get("integra_mesmo_servidor"))
         # Senha em branco = manter a atual (se servidor/porta/usuario nao mudaram).
         _completar_senha(campos["principal"], url_atual)
@@ -266,6 +269,7 @@ def banco():
 
         urls = {}
         acoes = []
+        aviso_usuarios = None
         for nome, dados in campos.items():
             erro = _validar_campos(dados)
             if erro is None:
@@ -276,6 +280,10 @@ def banco():
                 else:
                     # Conecta e confere o schema dos dados de pacientes.
                     erro = db.verificar_schema_integra(urls[nome], dados["schema"])
+                    if erro is None:
+                        # So avisa: a tabela de usuarios e usada apenas na tela Usuarios.
+                        aviso_usuarios = db.verificar_tabela_usuarios_integra(
+                            urls[nome], dados["usuarios_schema"], dados["usuarios_tabela"])
             if erro:
                 erros[nome] = erro
 
@@ -286,6 +294,8 @@ def banco():
                 "DATABASE_URL": cifrar(urls["principal"]),
                 "INTEGRA_DATABASE_URL": cifrar(urls["integra"]),
                 "INTEGRA_SCHEMA": campos["integra"]["schema"],
+                "INTEGRA_USUARIOS_SCHEMA": campos["integra"]["usuarios_schema"],
+                "INTEGRA_USUARIOS_TABELA": campos["integra"]["usuarios_tabela"],
             })
             if _conectar_bancos():
                 feito = f" ({', '.join(acoes)})" if acoes else ""
@@ -293,14 +303,19 @@ def banco():
                     # Banco principal novo: os usuarios podem ser outros.
                     session.clear()
                     flash(f"Banco de dados configurado{feito}. Entre com seu usuário do sistema.", "sucesso")
+                    if aviso_usuarios:
+                        flash(f"Atenção: {aviso_usuarios} A busca de usuários a importar não vai funcionar.", "erro")
                     return redirect(url_for("login"))
                 flash(f"Configuração do banco salva{feito}.", "sucesso")
+                if aviso_usuarios:
+                    flash(f"Atenção: {aviso_usuarios} A busca de usuários a importar não vai funcionar.", "erro")
                 return redirect(url_for("configuracao.banco"))
             erros["principal"] = _estado["erro"]
     else:
         campos = {"principal": _campos_da_url(url_atual),
                   "integra": _campos_da_url(url_integra_atual)}
         campos["integra"]["schema"] = ler_integra_schema()
+        campos["integra"]["usuarios_schema"], campos["integra"]["usuarios_tabela"] = ler_usuarios_integra()
         mesmo_servidor = all(
             campos["principal"][c] == campos["integra"][c] for c in ("host", "porta", "usuario")
         )
@@ -411,6 +426,14 @@ def _validar_campos(dados):
             return "Preencha: schema dos dados de pacientes."
         if not SCHEMA_VALIDO.match(dados["schema"]):
             return "Schema inválido: use apenas letras, números e _ (sem começar por número)."
+    for chave, rotulo in (("usuarios_schema", "schema da tabela de usuários"),
+                          ("usuarios_tabela", "tabela de usuários")):
+        if chave in dados:
+            if not dados[chave]:
+                return f"Preencha: {rotulo}."
+            if not SCHEMA_VALIDO.match(dados[chave]):
+                return (f"Nome inválido em {rotulo}: use apenas letras, números e _ "
+                        "(sem começar por número).")
     return None
 
 

@@ -55,7 +55,7 @@ import configuracao_inicial
 import db
 import seguranca
 import validacao as v
-from config import Config
+from config import Config, ler_usuarios_integra
 from crypto_utils import cifrar_campo, decifrar_campos
 
 FLUXO_ORDEM = [
@@ -1924,6 +1924,47 @@ def obter_prontuario_autorizado(prontuario_id):
     if not prontuario_da_unidade_do_usuario(row):
         return None, (jsonify({"erro": "sem permissao para acessar este prontuario"}), 403)
     return row, None
+
+
+def _tabela_usuarios_integra():
+    """Identificador schema.tabela dos usuarios do sistema hospitalar
+    (Configuracao do Banco; padrao public.usuario)."""
+    schema, tabela = ler_usuarios_integra()
+    return psql.Identifier(schema, tabela)
+
+
+def _usuario_integra_normalizado(row):
+    """usuario/identificacao/nome limpos; None se nao serve como login."""
+    chave = (row.get("usuario") or "").strip()
+    login_hosp = (row.get("identificacao") or "").strip()
+    if not chave or not login_hosp or len(chave) > 60 or len(login_hosp) > 60:
+        return None
+    nome = re.sub(r"\s+", " ", (row.get("nome") or "").strip())[:150] or login_hosp
+    return {"usuario": chave, "identificacao": login_hosp, "nome": nome}
+
+
+_SELECT_USUARIO_INTEGRA = """SELECT usuario::text AS usuario, identificacao::text AS identificacao,
+                                    nome::text AS nome FROM {tabela} """
+
+
+def buscar_usuarios_integra(termo, limite=20):
+    """Usuarios do sistema hospitalar cujo login (identificacao) ou nome
+    contem o termo (sem diferenciar maiusculas)."""
+    padrao = "%" + re.sub(r"([\\%_])", r"\\\1", termo) + "%"
+    consulta = psql.SQL(_SELECT_USUARIO_INTEGRA + """
+        WHERE identificacao::text ILIKE %s OR nome::text ILIKE %s
+        ORDER BY nome, identificacao LIMIT %s""").format(tabela=_tabela_usuarios_integra())
+    linhas = db.query_integra(consulta, (padrao, padrao, limite))
+    return [u for u in map(_usuario_integra_normalizado, linhas) if u]
+
+
+def usuario_integra_por_chave(chave):
+    """Um usuario do sistema hospitalar pelo campo "usuario" (None se nao
+    existir ou nao servir como login)."""
+    consulta = psql.SQL(_SELECT_USUARIO_INTEGRA + "WHERE usuario::text = %s LIMIT 1").format(
+        tabela=_tabela_usuarios_integra())
+    row = db.query_integra(consulta, (chave,), fetchone=True)
+    return _usuario_integra_normalizado(row) if row else None
 
 
 def register_routes(app):
@@ -3971,7 +4012,7 @@ def register_routes(app):
     def api_listar_usuarios():
         rows = db.query(
             """SELECT u.id, u.nome, u.login, u.email, u.perfil, u.ativo, u.criado_em, u.ultimo_login,
-                      u.tela_inicial, u.integra_usuario,
+                      u.tela_inicial, u.usuario_importado,
                       COALESCE(u.senha_hash, '') = '' AS senha_pendente,
                       COALESCE(array_agg(uu.unidade_id) FILTER (WHERE uu.unidade_id IS NOT NULL), '{}')
                           AS unidade_ids
@@ -4003,27 +4044,82 @@ def register_routes(app):
             "unidade_ids": v.lista_inteiros(data.get("unidade_ids"), "unidades"),
         }
 
+    @app.route("/api/usuarios/sistema-hospitalar", methods=["GET"])
+    @login_required
+    @perfil_required("admin")
+    def api_buscar_usuarios_integra():
+        """Busca usuarios do sistema hospitalar (tabela configurada em
+        Configuracao do Banco) por login (identificacao) ou nome, para o
+        admin escolher qual importar. situacao: "importado" (ja existe no
+        SOP), "login_em_uso" (login usado por outro usuario do SOP) ou null."""
+        termo = request.args.get("q", "").strip()[:100]
+        if len(termo) < 3:
+            return jsonify({"erro": "digite pelo menos 3 letras do login ou do nome"}), 400
+        try:
+            encontrados = buscar_usuarios_integra(termo)
+        except ERROS_TABELA_OPCIONAL as exc:
+            return resposta_tabela_indisponivel("tabela de usuarios do sistema hospitalar", exc)
+        except ERROS_INTEGRA_LENTO as exc:
+            return resposta_consulta_lenta("usuarios do sistema hospitalar", exc)
+        if encontrados:
+            existentes = db.query(
+                """SELECT usuario_importado, login FROM usuarios
+                   WHERE usuario_importado = ANY(%s) OR login = ANY(%s)""",
+                ([u["usuario"] for u in encontrados], [u["identificacao"] for u in encontrados])
+            )
+            importados = {e["usuario_importado"] for e in existentes if e["usuario_importado"]}
+            logins = {e["login"] for e in existentes}
+            for u in encontrados:
+                u["situacao"] = ("importado" if u["usuario"] in importados
+                                 else "login_em_uso" if u["identificacao"] in logins else None)
+        return jsonify(encontrados)
+
     @app.route("/api/usuarios", methods=["POST"])
     @login_required
     @perfil_required("admin")
     def api_criar_usuario():
+        """Novo usuario.
+        - Com usuario_importado: usuario do sistema hospitalar - nome -> nome,
+          identificacao -> login, usuario -> usuario_importado (lidos de novo
+          no sistema hospitalar, nao do navegador). Senha em branco.
+        - Sem usuario_importado: usuario interno (nao consta na tabela de
+          usuarios do sistema hospitalar) - nome/login/senha do formulario.
+        Senha em branco: o usuario cria a propria senha no primeiro acesso.
+        usuario_importado e opcional, mas nunca se repete (indice unico)."""
         data = v.corpo_json()
-        campos = campos_usuario(data)
-        login_novo = v.login(data.get("login"))
-        # Senha em branco: o usuario define a propria senha no primeiro acesso.
-        senha_informada = v.senha(data.get("senha"), obrigatoria=False)
-        senha_hash = generate_password_hash(senha_informada) if senha_informada else None
+        chave = v.texto(data.get("usuario_importado"), "usuario do sistema hospitalar", 60)
+        if chave:
+            try:
+                origem = usuario_integra_por_chave(chave)
+            except ERROS_TABELA_OPCIONAL as exc:
+                return resposta_tabela_indisponivel("tabela de usuarios do sistema hospitalar", exc)
+            except ERROS_INTEGRA_LENTO as exc:
+                return resposta_consulta_lenta("usuarios do sistema hospitalar", exc)
+            if not origem:
+                return jsonify({"erro": "usuario nao encontrado no sistema hospitalar"}), 404
+            if db.query("SELECT 1 FROM usuarios WHERE usuario_importado = %s", (chave,), fetchone=True):
+                return jsonify({"erro": "este usuario do sistema hospitalar ja foi importado"}), 409
+            campos = campos_usuario(dict(data, nome=origem["nome"]))
+            login_novo, senha_hash = origem["identificacao"], None
+        else:
+            chave = None
+            campos = campos_usuario(data)
+            login_novo = v.login(data.get("login"))
+            senha_informada = v.senha(data.get("senha"), obrigatoria=False)
+            senha_hash = generate_password_hash(senha_informada) if senha_informada else None
         try:
             novo = db.execute(
-                """INSERT INTO usuarios (nome, login, email, senha_hash, perfil, tela_inicial)
-                   VALUES (%s,%s,%s,%s,%s,%s)
-                   RETURNING id, nome, login, email, perfil, ativo, tela_inicial""",
+                """INSERT INTO usuarios (nome, login, email, senha_hash, perfil, tela_inicial, usuario_importado)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s)
+                   RETURNING id, nome, login, email, perfil, ativo, tela_inicial, usuario_importado""",
                 (campos["nome"], login_novo, campos["email"], senha_hash,
-                 campos["perfil"], campos["tela_inicial"])
+                 campos["perfil"], campos["tela_inicial"], chave)
             )
-        except psycopg2.errors.UniqueViolation:
+        except psycopg2.errors.UniqueViolation as exc:
             db.get_conn().rollback()
-            return jsonify({"erro": "ja existe um usuario com esse login"}), 409
+            if exc.diag.constraint_name == "uq_usuarios_usuario_importado":
+                return jsonify({"erro": "este usuario do sistema hospitalar ja foi importado"}), 409
+            return jsonify({"erro": f"ja existe um usuario com o login {login_novo}"}), 409
         salvar_unidades_usuario(novo["id"], campos["unidade_ids"])
         return jsonify(decifrar_campos(novo, "email")), 201
 
@@ -4088,89 +4184,6 @@ def register_routes(app):
     def api_ativar_usuario(usuario_id):
         db.execute("UPDATE usuarios SET ativo = TRUE WHERE id = %s", (usuario_id,))
         return jsonify({"ok": True})
-
-    @app.route("/api/usuarios/importar-sistema-hospitalar", methods=["POST"])
-    @login_required
-    @perfil_required("admin")
-    def api_importar_usuarios_integra():
-        """Traz os usuarios de public.usuario do sistema hospitalar:
-        identificacao = login, nome = nome de exibicao, usuario = chave que
-        marca o usuario como importado (usuarios.integra_usuario).
-        Novos entram INATIVOS e com a senha em branco: o admin associa o
-        perfil/unidades e ativa; no primeiro acesso o usuario cria a senha.
-        Ja importados: atualiza nome e login (se o login novo estiver livre)."""
-        try:
-            origem = db.query_integra(
-                """SELECT usuario::text AS usuario, identificacao::text AS identificacao,
-                          nome::text AS nome
-                   FROM public.usuario
-                   ORDER BY usuario"""
-            )
-        except ERROS_TABELA_OPCIONAL as exc:
-            return resposta_tabela_indisponivel("usuarios do sistema hospitalar (public.usuario)", exc)
-        except ERROS_INTEGRA_LENTO as exc:
-            return resposta_consulta_lenta("usuarios do sistema hospitalar", exc)
-
-        ignorados = []
-        chaves, logins_vistos, linhas = set(), set(), []
-        for row in origem:
-            chave = (row["usuario"] or "").strip()
-            login_hosp = (row["identificacao"] or "").strip()
-            nome = re.sub(r"\s+", " ", (row["nome"] or "").strip())[:150] or login_hosp
-            if not chave or not login_hosp:
-                continue
-            if len(chave) > 60 or len(login_hosp) > 60:
-                ignorados.append(login_hosp[:60])
-                continue
-            if chave in chaves or login_hosp in logins_vistos:
-                ignorados.append(login_hosp)  # duplicado no sistema hospitalar
-                continue
-            chaves.add(chave)
-            logins_vistos.add(login_hosp)
-            linhas.append((chave, login_hosp, nome))
-
-        params = ([c for c, _, _ in linhas], [l for _, l, _ in linhas], [n for _, _, n in linhas])
-        dados = """WITH d(usuario, login, nome) AS (
-                       SELECT * FROM unnest(%s::text[], %s::text[], %s::text[]))"""
-        conn = db.get_conn()
-        try:
-            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-                cur.execute(dados + """
-                    UPDATE usuarios u SET nome = d.nome
-                    FROM d WHERE u.integra_usuario = d.usuario AND u.nome IS DISTINCT FROM d.nome
-                    RETURNING u.id""", params)
-                atualizados = {r["id"] for r in cur.fetchall()}
-                # Login mudou no sistema hospitalar: acompanha, se estiver livre.
-                cur.execute(dados + """
-                    UPDATE usuarios u SET login = d.login, sessao_versao = u.sessao_versao + 1
-                    FROM d WHERE u.integra_usuario = d.usuario AND u.login <> d.login
-                      AND NOT EXISTS (SELECT 1 FROM usuarios o WHERE o.login = d.login)
-                    RETURNING u.id""", params)
-                atualizados |= {r["id"] for r in cur.fetchall()}
-                cur.execute(dados + """
-                    INSERT INTO usuarios (nome, login, senha_hash, perfil, ativo, integra_usuario)
-                    SELECT d.nome, d.login, NULL, 'operador', FALSE, d.usuario FROM d
-                    WHERE NOT EXISTS (SELECT 1 FROM usuarios u WHERE u.integra_usuario = d.usuario)
-                    ON CONFLICT (login) DO NOTHING
-                    RETURNING id""", params)
-                novos = len(cur.fetchall())
-                # Login ja usado por um usuario criado no SOP: nao importa.
-                cur.execute(dados + """
-                    SELECT d.login FROM d
-                    WHERE NOT EXISTS (SELECT 1 FROM usuarios u WHERE u.integra_usuario = d.usuario)
-                    ORDER BY d.login""", params)
-                conflitos = [r["login"] for r in cur.fetchall()]
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        return jsonify({
-            "total_sistema_hospitalar": len(origem),
-            "novos": novos,
-            "atualizados": len(atualizados),
-            "conflitos": conflitos,
-            "ignorados": ignorados,
-        })
 
     # -----------------------------------------------------------
     # API - PERFIS (controle de acesso por pagina)

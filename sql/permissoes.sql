@@ -72,7 +72,8 @@ GRANT SELECT ON
     integra_local.t_internacao_evolucao
 TO sop_leitura;
 
--- Usuarios do sistema hospitalar (importacao na tela Usuarios): so as
+-- Usuarios do sistema hospitalar (busca/importacao na tela Usuarios; ajuste
+-- schema.tabela se mudar em Configuracao do Banco - padrao public.usuario): so as
 -- colunas usadas, para nao expor dados de senha do sistema hospitalar.
 GRANT USAGE ON SCHEMA public TO sop_leitura;
 GRANT SELECT (usuario, identificacao, nome) ON public.usuario TO sop_leitura;

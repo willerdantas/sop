@@ -59,6 +59,19 @@ def ler_integra_schema():
     return os.environ.get("INTEGRA_SCHEMA", "").strip() or INTEGRA_SCHEMA_PADRAO
 
 
+USUARIOS_INTEGRA_SCHEMA_PADRAO = "public"
+USUARIOS_INTEGRA_TABELA_PADRAO = "usuario"
+
+
+def ler_usuarios_integra():
+    """(schema, tabela) dos usuarios do sistema hospitalar que podem ser
+    importados na tela Usuarios (colunas usuario, identificacao e nome).
+    Configurado em "Configuracao do Banco"."""
+    schema = os.environ.get("INTEGRA_USUARIOS_SCHEMA", "").strip() or USUARIOS_INTEGRA_SCHEMA_PADRAO
+    tabela = os.environ.get("INTEGRA_USUARIOS_TABELA", "").strip() or USUARIOS_INTEGRA_TABELA_PADRAO
+    return schema, tabela
+
+
 def ler_urls_banco():
     """(DATABASE_URL, INTEGRA_DATABASE_URL) ja decifradas, lidas do ambiente
     no momento da chamada (o modo de configuracao pode altera-las em execucao)."""
