@@ -1329,27 +1329,60 @@ def isns_exames_relatorio():
     return {int(r["isn_exame"]) for r in db.query("SELECT isn_exame FROM exame_relatorio")}
 
 
-def exames_para_relatorio(exames, resumo_exames, marcados):
-    """Filtra os exames (lista cheia e resumo por classificacao) que vao para
-    o relatorio. Com exames marcados na tela Exames, saem so eles; sem
-    nenhum marcado, vale a regra antiga (todos menos laboratorio), para o
-    relatorio nao ficar vazio antes de alguem configurar a tela."""
-    if not marcados:
-        return (
-            [ex for ex in exames
-             if not (ex.get("classificacao") and "laborat" in ex["classificacao"].lower())],
-            [r for r in resumo_exames if not (r.get("nome") and "laborat" in r["nome"].lower())],
-        )
-    def marcado(ex):
-        isn = ex.get("isn_exame")
-        return isn is not None and int(isn) in marcados
+def exames_para_resumo(exames, marcados):
+    """Exames do historico que entram no Resumo de Exames: so os marcados na
+    tela Exames e sem data de cancelamento (o historico continua mostrando
+    todos, inclusive os cancelados)."""
+    return [
+        ex for ex in exames
+        if not ex.get("dat_cancelamento")
+        and ex.get("isn_exame") is not None and int(ex["isn_exame"]) in marcados
+    ]
 
+
+def exames_para_relatorio(exames, resumo_exames, marcados):
+    """Exames que vao para o relatorio: o historico so com os marcados e nao
+    cancelados (ver exames_para_resumo) e o resumo (que ja sai so com eles)
+    sem os exames zerados; classificacao que fica sem exame some."""
     resumo = []
     for grupo in resumo_exames:
-        itens = [ex for ex in grupo["exames"] if marcado(ex)]
+        itens = [ex for ex in grupo["exames"] if (ex.get("quantidade") or 0) > 0]
         if itens:
             resumo.append({**grupo, "exames": itens, "quantidade": sum(ex["quantidade"] for ex in itens)})
-    return [ex for ex in exames if marcado(ex)], resumo
+    return exames_para_resumo(exames, marcados), resumo
+
+
+def exames_inseridos_resumo(prontuario_id, exames_por_competencia, marcados):
+    """{competencia: [exame]} com os exames inseridos manualmente no Resumo de
+    Exames (botao "Inserir Exame") que ainda estao marcados na tela Exames e
+    nao aparecem no historico (ja filtrado) daquela competencia. Cada exame
+    vem no mesmo formato do historico (isn_exame, dsc_exame, classificacao),
+    com inserido=True; a quantidade vem do ajuste salvo."""
+    linhas = db.query(
+        """SELECT competencia, isn_exame FROM prontuario_competencia_exame_quantidade
+           WHERE prontuario_id = %s AND inserido = TRUE""",
+        (prontuario_id,)
+    )
+    linhas = [l for l in linhas if int(l["isn_exame"]) in marcados]
+    if not linhas:
+        return {}
+    isns = sorted({int(l["isn_exame"]) for l in linhas})
+    nomes = {int(r["isn_exame"]): r["dsc_exame"] for r in db.query_integra(
+        "SELECT isn_exame, TRIM(dsc_exame) AS dsc_exame FROM t_exame WHERE isn_exame = ANY(%s)", (isns,))}
+    classificacoes = mapa_classificacao_exames(isns)
+    resultado = {}
+    for l in linhas:
+        isn = int(l["isn_exame"])
+        ja_no_historico = any(
+            ex.get("isn_exame") is not None and int(ex["isn_exame"]) == isn
+            for ex in exames_por_competencia.get(l["competencia"], []))
+        if ja_no_historico:
+            continue
+        resultado.setdefault(l["competencia"], []).append({
+            "isn_exame": isn, "dsc_exame": nomes.get(isn) or f"Exame {isn}",
+            "classificacao": classificacoes.get(isn), "inserido": True,
+        })
+    return resultado
 
 
 def resumir_exames_por_classificacao(exames, overrides=None):
@@ -1367,7 +1400,8 @@ def resumir_exames_por_classificacao(exames, overrides=None):
         isn_exame = ex.get("isn_exame")
         chave = isn_exame if isn_exame is not None else nome_exame
         contagem_exames = grupos.setdefault(classificacao, {})
-        linha = contagem_exames.setdefault(chave, {"isn_exame": isn_exame, "nome": nome_exame, "quantidade": 0})
+        linha = contagem_exames.setdefault(chave, {"isn_exame": isn_exame, "nome": nome_exame, "quantidade": 0,
+                                                   "inserido": bool(ex.get("inserido"))})
         linha["quantidade"] += 1
 
     resultado = []
@@ -1863,6 +1897,9 @@ ENDPOINT_PARA_PAGINAS = {
     "api_editar_localizacao_fisica": ("sop", "contas_medicas", "nac"),
     "api_editar_valores_faturamento": ("contas_medicas",),
     "api_editar_quantidade_exame_resumo": ("contas_medicas",),
+    "api_listar_exames_marcados": ("contas_medicas", "exames"),
+    "api_inserir_exame_resumo": ("contas_medicas",),
+    "api_remover_exame_inserido_resumo": ("contas_medicas",),
     "api_editar_quantidade_prescricao_resumo": ("contas_medicas",),
     "api_buscar_cid10": ("contas_medicas",),
     "api_editar_cid_prontuario": ("contas_medicas",),
@@ -2429,7 +2466,8 @@ def register_routes(app):
         for ex in exames:
             isn = ex.get("isn_exame")
             ex["classificacao"] = mapa_classif_exames.get(int(isn)) if isn is not None else None
-        return {"exames": exames, "resumo_exames": resumir_exames_por_classificacao(exames)}
+        return {"exames": exames, "resumo_exames": resumir_exames_por_classificacao(
+            exames_para_resumo(exames, isns_exames_relatorio()))}
 
     def _ctx_prescricoes(isn_internacao):
         try:
@@ -2510,9 +2548,16 @@ def register_routes(app):
                 })
         competencias.sort(key=lambda c: c["chave"], reverse=True)
 
+        # Resumo de Exames: so marcados na tela Exames e nao cancelados, mais
+        # os inseridos manualmente (botao "Inserir Exame") naquela competencia.
+        exames_marcados = isns_exames_relatorio()
+        exames_resumo = {comp["chave"]: exames_para_resumo(comp["exames"], exames_marcados)
+                         for comp in competencias}
+        inseridos = exames_inseridos_resumo(prontuario_id, exames_resumo, exames_marcados)
         for comp in competencias:
             comp["resumo_exames"] = resumir_exames_por_classificacao(
-                comp["exames"], mapa_quantidade_exames_salvos.get(comp["chave"], {})
+                exames_resumo[comp["chave"]] + inseridos.get(comp["chave"], []),
+                mapa_quantidade_exames_salvos.get(comp["chave"], {})
             )
             comp["procedimentos"] = procedimentos_por_competencia.get(comp["chave"], [])
             resumo_prescricao = resumir_prescricao_por_palavra_chave(comp["prescricoes"])
@@ -2695,8 +2740,8 @@ def register_routes(app):
         para uma ou mais competencias, uma abaixo da outra. modo "completo"
         mostra Histórico de Exames e Prescrições; modo "resumo" mostra, no
         lugar delas, Resumo de Exames e Resumo de Prescrição - os demais
-        elementos sao sempre os mesmos. Os exames sao os marcados na tela
-        Exames (ou, sem nenhum marcado, todos menos laboratorio)."""
+        elementos sao sempre os mesmos. Os exames sao so os marcados na tela
+        Exames, sem os cancelados e (no resumo) sem os zerados."""
         exames_marcados = isns_exames_relatorio()
         return render_template(
             "relatorio_competencia.html",
@@ -2705,7 +2750,6 @@ def register_routes(app):
             dat_nascimento=contexto["dat_nascimento"], idade=contexto["idade"],
             dsc_mae=contexto["dsc_mae"], num_cpf=contexto["num_cpf"], num_cns=contexto["num_cns"],
             competencias=[_enriquecer_competencia_relatorio(c, exames_marcados) for c in competencias],
-            exames_por_selecao=bool(exames_marcados),
             modo=modo, gerado_em=agora_local(),
         )
 
@@ -2882,6 +2926,77 @@ def register_routes(app):
             db.execute("DELETE FROM exame_relatorio WHERE isn_exame = ANY(%s::bigint[])", (isns,))
         total = db.query("SELECT COUNT(*) AS total FROM exame_relatorio", fetchone=True)["total"]
         return jsonify({"ok": True, "total_marcados": total})
+
+    @app.route("/api/exames/marcados", methods=["GET"])
+    @login_required
+    def api_listar_exames_marcados():
+        """Exames marcados na tela Exames (os unicos que podem entrar no
+        Resumo de Exames), para o botao "Inserir Exame" da analise de Contas
+        Medicas. O filtro de busca e feito no navegador."""
+        isns = sorted(isns_exames_relatorio())
+        if not isns:
+            return jsonify([])
+        try:
+            exames_integra = db.query_integra(
+                """SELECT isn_exame, TRIM(dsc_exame) AS dsc_exame FROM t_exame
+                   WHERE isn_exame = ANY(%s) ORDER BY TRIM(dsc_exame), isn_exame""",
+                (isns,)
+            )
+        except ERROS_TABELA_OPCIONAL as exc:
+            return resposta_tabela_indisponivel("exames", exc)
+        except ERROS_INTEGRA_LENTO as exc:
+            return resposta_consulta_lenta("exames", exc)
+        classificacoes = mapa_classificacao_exames(isns)
+        return jsonify([
+            {"isn_exame": int(ex["isn_exame"]), "dsc_exame": ex["dsc_exame"],
+             "classificacao": classificacoes.get(int(ex["isn_exame"]))}
+            for ex in exames_integra
+        ])
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/exames-inseridos/<competencia>", methods=["POST"])
+    @login_required
+    def api_inserir_exame_resumo(prontuario_id, competencia):
+        """Insere manualmente um exame (marcado na tela Exames) no Resumo de
+        Exames da competencia: {"isn_exame": int, "quantidade": int}. Se o
+        exame ja tinha um ajuste de quantidade, ele e substituido."""
+        if not COMPETENCIA_VALIDA.match(competencia):
+            return jsonify({"erro": "competencia invalida"}), 400
+        data = v.corpo_json()
+        isn_exame = v.inteiro(data.get("isn_exame"), "isn_exame", obrigatorio=True, minimo=1)
+        quantidade = v.inteiro(data.get("quantidade"), "quantidade", minimo=1, maximo=3650, padrao=1)
+        _, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        if isn_exame not in isns_exames_relatorio():
+            return jsonify({"erro": "exame nao esta marcado na tela Exames do Relatorio"}), 400
+        db.execute(
+            """INSERT INTO prontuario_competencia_exame_quantidade
+                   (prontuario_id, competencia, isn_exame, quantidade, inserido, inserido_por)
+               VALUES (%s,%s,%s,%s,TRUE,%s)
+               ON CONFLICT (prontuario_id, competencia, isn_exame) DO UPDATE SET
+                   quantidade = EXCLUDED.quantidade, inserido = TRUE,
+                   inserido_por = EXCLUDED.inserido_por, atualizado_em = NOW()""",
+            (prontuario_id, competencia, isn_exame, quantidade, session["usuario_id"])
+        )
+        return jsonify({"ok": True}), 201
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/exames-inseridos/<competencia>/<int:isn_exame>",
+               methods=["DELETE"])
+    @login_required
+    def api_remover_exame_inserido_resumo(prontuario_id, competencia, isn_exame):
+        """Remove um exame inserido manualmente no Resumo de Exames (so os
+        inseridos; ajustes de exames do historico ficam)."""
+        if not COMPETENCIA_VALIDA.match(competencia):
+            return jsonify({"erro": "competencia invalida"}), 400
+        _, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        db.execute(
+            """DELETE FROM prontuario_competencia_exame_quantidade
+               WHERE prontuario_id = %s AND competencia = %s AND isn_exame = %s AND inserido = TRUE""",
+            (prontuario_id, competencia, isn_exame)
+        )
+        return jsonify({"ok": True})
 
     # -----------------------------------------------------------
     # API - PRONTUARIOS / FLUXO

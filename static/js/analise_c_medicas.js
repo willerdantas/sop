@@ -18,6 +18,7 @@ document.addEventListener("DOMContentLoaded", () => {
   configurarFiltroHistoricoExames();
   configurarEdicaoCid();
   configurarEdicaoLocalizacaoFisica();
+  configurarInserirExameResumo();
 
   const btnNovaPendencia = document.getElementById("btn-nova-pendencia");
   if (btnNovaPendencia) {
@@ -310,6 +311,130 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 });
+
+/**
+ * Botao "Inserir Exame" do Resumo de Exames (um por competencia): abre um
+ * modal com os exames marcados na tela Exames do Relatorio, filtrados no
+ * navegador a cada tecla (nome, codigo ou classificacao, sem acento), menos
+ * os que ja estao no resumo daquela competencia.
+ */
+const INSERIR_EXAME = { lista: null, competencia: null, selecionado: null };
+
+function normalizarBuscaExame(texto) {
+  return String(texto || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+function renderizarResultadosExameResumo() {
+  const resultados = document.getElementById("resultados-exame-resumo");
+  if (!INSERIR_EXAME.lista) {
+    resultados.innerHTML = "<div>Carregando exames...</div>";
+    return;
+  }
+  const container = document.getElementById(`resumo-exames-${INSERIR_EXAME.competencia}`);
+  const jaNoResumo = new Set(
+    [...(container ? container.querySelectorAll(".input-quantidade-exame") : [])].map((i) => i.dataset.isnExame));
+  const termos = normalizarBuscaExame(document.getElementById("input-busca-exame-resumo").value)
+    .split(/\s+/).filter(Boolean);
+  const disponiveis = INSERIR_EXAME.lista.filter((ex) => !jaNoResumo.has(String(ex.isn_exame)));
+  const filtrados = disponiveis.filter((ex) => termos.every((t) => ex._busca.includes(t)));
+  if (!INSERIR_EXAME.lista.length) {
+    resultados.innerHTML = "<div>Nenhum exame marcado na tela Exames do Relatório.</div>";
+    return;
+  }
+  if (!filtrados.length) {
+    resultados.innerHTML = `<div>${disponiveis.length ? "Nenhum exame encontrado." : "Todos os exames marcados já estão neste resumo."}</div>`;
+    return;
+  }
+  resultados.innerHTML = filtrados.slice(0, 100).map((ex) => `
+    <div class="item-resultado-exame-resumo${INSERIR_EXAME.selecionado === ex.isn_exame ? " selecionado" : ""}"
+         data-isn-exame="${esc(ex.isn_exame)}"
+         style="padding:6px 0; cursor:pointer; border-bottom:1px solid var(--cor-borda);">
+      <strong>${esc(ex.isn_exame)}</strong> · ${esc(ex.dsc_exame || "Sem nome")}
+      <span class="texto-suave"> · ${esc(ex.classificacao || "Sem classificação")}</span>
+    </div>`).join("")
+    + (filtrados.length > 100 ? `<div>Mais ${filtrados.length - 100} exame(s): refine a busca.</div>` : "");
+}
+
+function configurarInserirExameResumo() {
+  const form = document.getElementById("form-inserir-exame-resumo");
+  if (!form) return;
+  const inputBusca = document.getElementById("input-busca-exame-resumo");
+
+  document.addEventListener("click", async (ev) => {
+    const btnInserir = ev.target.closest(".btn-inserir-exame-resumo");
+    if (btnInserir) {
+      form.reset();
+      INSERIR_EXAME.competencia = btnInserir.dataset.competencia;
+      INSERIR_EXAME.selecionado = null;
+      document.getElementById("input-competencia-exame-resumo").value = INSERIR_EXAME.competencia;
+      document.getElementById("texto-competencia-exame-resumo").textContent = btnInserir.dataset.competenciaRotulo;
+      abrirModal("modal-inserir-exame-resumo");
+      renderizarResultadosExameResumo();
+      if (!INSERIR_EXAME.lista) {
+        try {
+          const lista = await apiFetch("/api/exames/marcados");
+          INSERIR_EXAME.lista = lista.map((ex) => ({
+            ...ex, _busca: normalizarBuscaExame(`${ex.isn_exame} ${ex.dsc_exame} ${ex.classificacao || ""}`),
+          }));
+          renderizarResultadosExameResumo();
+        } catch (e) {
+          document.getElementById("resultados-exame-resumo").innerHTML =
+            `<div>Erro ao carregar exames: ${esc(e.message)}</div>`;
+        }
+      }
+      inputBusca.focus();
+      return;
+    }
+
+    const item = ev.target.closest(".item-resultado-exame-resumo");
+    if (item) {
+      INSERIR_EXAME.selecionado = Number(item.dataset.isnExame);
+      const ex = INSERIR_EXAME.lista.find((e) => e.isn_exame === INSERIR_EXAME.selecionado);
+      inputBusca.value = ex ? `${ex.isn_exame} - ${ex.dsc_exame}` : "";
+      document.getElementById("resultados-exame-resumo").innerHTML = "";
+      return;
+    }
+
+    const btnRemover = ev.target.closest(".btn-remover-exame-inserido");
+    if (btnRemover) {
+      if (!confirm("Remover este exame inserido do Resumo de Exames?")) return;
+      try {
+        await apiFetch(
+          `/api/prontuarios/${PRONTUARIO_ID}/exames-inseridos/${btnRemover.dataset.competencia}/${btnRemover.dataset.isnExame}`,
+          { method: "DELETE" });
+        window.location.reload();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+  });
+
+  inputBusca.addEventListener("input", () => {
+    INSERIR_EXAME.selecionado = null;
+    renderizarResultadosExameResumo();
+  });
+
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!INSERIR_EXAME.selecionado) {
+      alert("Selecione um exame na lista de resultados.");
+      return;
+    }
+    try {
+      await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/exames-inseridos/${INSERIR_EXAME.competencia}`, {
+        method: "POST",
+        body: JSON.stringify({
+          isn_exame: INSERIR_EXAME.selecionado,
+          quantidade: document.getElementById("input-quantidade-exame-resumo").value || 1,
+        }),
+      });
+      // O resumo e renderizado no servidor: recarrega para o exame aparecer.
+      window.location.reload();
+    } catch (e) {
+      alert(e.message);
+    }
+  });
+}
 
 function selecionarProcedimento(id, codigo, descricao) {
   procedimentoSelecionadoId = id;

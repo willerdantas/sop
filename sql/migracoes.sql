@@ -199,9 +199,8 @@ ON CONFLICT DO NOTHING;
 
 -- ---------------------------------------------------------
 -- EXAMES DO RELATORIO: exames (isn_exame de t_exame no sistema hospitalar)
--- marcados na tela Exames para sair no relatorio/resumo de Contas Medicas.
--- Sem nenhuma linha aqui o relatorio usa a regra antiga (todos os exames
--- menos laboratorio) - ver exames_para_relatorio em app.py.
+-- marcados na tela Exames: so eles entram no Resumo de Exames e nos
+-- relatorios de Contas Medicas - ver exames_para_resumo em app.py.
 -- ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS exame_relatorio (
     isn_exame   BIGINT PRIMARY KEY,
@@ -218,3 +217,11 @@ FROM perfil_paginas pp
 WHERE pp.pagina = 'contas_medicas'
   AND NOT EXISTS (SELECT 1 FROM perfil_paginas WHERE pagina = 'exames')
 ON CONFLICT DO NOTHING;
+
+-- Exames inseridos manualmente no Resumo de Exames (botao "Inserir Exame"
+-- da analise de Contas Medicas): ficam na mesma tabela dos ajustes de
+-- quantidade, marcados com inserido = TRUE.
+ALTER TABLE prontuario_competencia_exame_quantidade
+    ADD COLUMN IF NOT EXISTS inserido BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE prontuario_competencia_exame_quantidade
+    ADD COLUMN IF NOT EXISTS inserido_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL;

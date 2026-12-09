@@ -76,6 +76,9 @@ CREATE TABLE IF NOT EXISTS prontuario_competencia_exame_quantidade (
     competencia     VARCHAR(7) NOT NULL,
     isn_exame       BIGINT NOT NULL,
     quantidade      INTEGER NOT NULL DEFAULT 0,
+    -- TRUE = exame inserido manualmente no Resumo de Exames ("Inserir Exame")
+    inserido        BOOLEAN NOT NULL DEFAULT FALSE,
+    inserido_por    INTEGER,
     atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
     PRIMARY KEY (prontuario_id, competencia, isn_exame)
 );
@@ -428,9 +431,8 @@ CREATE TABLE IF NOT EXISTS exame_classificacao (
 
 -- ---------------------------------------------------------
 -- EXAMES DO RELATORIO: exames (isn_exame de t_exame no sistema hospitalar)
--- marcados na tela Exames para sair no relatorio/resumo de Contas Medicas.
--- Sem nenhuma linha aqui o relatorio usa a regra antiga (todos os exames
--- menos laboratorio) - ver exames_para_relatorio em app.py.
+-- marcados na tela Exames: so eles entram no Resumo de Exames e nos
+-- relatorios de Contas Medicas - ver exames_para_resumo em app.py.
 -- ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS exame_relatorio (
     isn_exame   BIGINT PRIMARY KEY,

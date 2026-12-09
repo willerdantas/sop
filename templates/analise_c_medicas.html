@@ -349,6 +349,12 @@
       <details class="secao-recolhivel" style="margin-bottom:10px;">
         <summary><strong>Resumo de Exames</strong> &middot; {{ comp.resumo_exames | length }} classificação(ões)</summary>
         <div style="margin-top:12px; padding-left:8px;" id="resumo-exames-{{ comp.chave }}">
+          {% if prontuario.status_atual not in ('finalizado', 'nac') %}
+          <button class="btn btn-laranja btn-sm btn-inserir-exame-resumo" style="margin-bottom:12px;"
+                  data-competencia="{{ comp.chave }}" data-competencia-rotulo="{{ comp.competencia }}" type="button">
+            {{ icons.icone('plus') }} Inserir Exame
+          </button>
+          {% endif %}
           {% for r in comp.resumo_exames %}
           <details class="secao-recolhivel" style="margin-bottom:10px;">
             <summary><strong>{{ r.nome }}</strong> &middot; {{ r.quantidade }} exame(s)</summary>
@@ -363,7 +369,16 @@
                 <tbody>
                   {% for ex in r.exames %}
                   <tr>
-                    <td>{{ ex.nome }}</td>
+                    <td>
+                      {{ ex.nome }}
+                      {% if ex.inserido %}
+                      <span class="badge badge-exame-inserido" title="Inserido manualmente no resumo">Inserido</span>
+                      {% if prontuario.status_atual not in ('finalizado', 'nac') %}
+                      <button type="button" class="btn btn-ghost btn-sm btn-remover-exame-inserido"
+                              data-competencia="{{ comp.chave }}" data-isn-exame="{{ ex.isn_exame }}">Remover</button>
+                      {% endif %}
+                      {% endif %}
+                    </td>
                     <td>
                       {% if ex.isn_exame is not none %}
                       <input type="number" min="0" class="input-quantidade-exame"
@@ -379,9 +394,10 @@
             </div>
           </details>
           {% else %}
-          <p class="vazio-estado">Nenhum exame encontrado nesta competência.</p>
+          <p class="vazio-estado">Nenhum exame marcado (e não cancelado) nesta competência.</p>
           {% endfor %}
           {% if comp.resumo_exames %}
+          <p class="texto-suave" style="margin:4px 0 10px;">Exames com quantidade 0 não saem nos relatórios.</p>
           <button type="button" class="btn btn-primario btn-salvar-quantidade-exames" data-competencia="{{ comp.chave }}">
             Salvar Quantidades
           </button>
@@ -622,6 +638,33 @@
       <div class="form-acoes">
         <button type="button" class="btn btn-ghost" data-fechar-modal="modal-editar-cid">Cancelar</button>
         <button type="submit" class="btn btn-primario">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal inserir exame no Resumo de Exames -->
+<div class="modal-fundo" id="modal-inserir-exame-resumo">
+  <div class="modal-caixa">
+    <button class="modal-fechar" data-fechar-modal="modal-inserir-exame-resumo">{{ icons.icone('x') }}</button>
+    <h3>Inserir Exame no Resumo</h3>
+    <p class="texto-suave">Competência: <strong id="texto-competencia-exame-resumo">-</strong></p>
+    <form id="form-inserir-exame-resumo">
+      <input type="hidden" id="input-competencia-exame-resumo">
+      <div class="form-grid">
+        <div class="campo" style="grid-column: 1 / -1;">
+          <label>Exame * <span class="texto-suave">(só os marcados em Exames do Relatório)</span></label>
+          <input type="text" id="input-busca-exame-resumo" placeholder="Digite o nome, código ou classificação" autocomplete="off">
+          <div id="resultados-exame-resumo" class="texto-suave" style="margin-top:6px; max-height:220px; overflow-y:auto;"></div>
+        </div>
+        <div class="campo">
+          <label>Quantidade</label>
+          <input type="number" id="input-quantidade-exame-resumo" min="1" max="3650" value="1">
+        </div>
+      </div>
+      <div class="form-acoes">
+        <button type="button" class="btn btn-ghost" data-fechar-modal="modal-inserir-exame-resumo">Cancelar</button>
+        <button type="submit" class="btn btn-primario">Inserir</button>
       </div>
     </form>
   </div>

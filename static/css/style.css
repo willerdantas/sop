@@ -1103,4 +1103,10 @@ table.tabela-padrao tbody tr.linha-setor-atual { font-weight: 600; }
   background: #FFF6E5; border: 1px solid #F2C94C; color: #5A4500; font-size: 14px;
 }
 table.tabela-padrao tbody tr.exame-no-relatorio { background: rgba(46,125,50,0.06); }
-table.tabela-padrao tbody tr td input[data-isn-exame] { width: 18px; height: 18px; cursor: pointer; }
+table.tabela-padrao tbody tr td input[type="checkbox"][data-isn-exame] { width: 18px; height: 18px; cursor: pointer; }
+
+/* Resumo de Exames (Contas Medicas): exame inserido manualmente. */
+.badge-exame-inserido { background: rgba(239,108,0,0.12); color: #b45309; margin-left: 6px; }
+.btn-remover-exame-inserido { margin-left: 6px; }
+.item-resultado-exame-resumo:hover,
+.item-resultado-exame-resumo.selecionado { background: rgba(0,0,0,0.04); }
