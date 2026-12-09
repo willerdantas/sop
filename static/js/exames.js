@@ -2,7 +2,7 @@
  * exames.js - tela "Exames do Relatório".
  * Carrega uma vez todos os exames de t_exame (/api/exames) e filtra no
  * navegador a cada tecla (nome, codigo ou classificacao, sem diferenciar
- * acento/maiuscula). Cada caixa marca/desmarca o exame para o relatorio de
+ * acento/maiuscula), alem dos filtros de classificacao e situacao. Cada caixa marca/desmarca o exame para o relatorio de
  * Contas Medicas (/api/exames/relatorio).
  */
 
@@ -14,6 +14,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("filtro-busca-exame").addEventListener("input", () => aplicarFiltroExames());
   document.getElementById("filtro-situacao-exame").addEventListener("change", () => aplicarFiltroExames());
+  document.getElementById("filtro-classificacao-exame").addEventListener("change", () => aplicarFiltroExames());
   document.getElementById("btn-exames-anterior").addEventListener("click", () => renderizarExames(EXAMES.pagina - 1));
   document.getElementById("btn-exames-proxima").addEventListener("click", () => renderizarExames(EXAMES.pagina + 1));
   document.getElementById("btn-marcar-exibidos").addEventListener("click", () => marcarExibidos(true));
@@ -38,6 +39,7 @@ async function carregarExames() {
       ...ex,
       _busca: normalizarExame(`${ex.isn_exame} ${ex.dsc_exame} ${ex.classificacao || ""}`),
     }));
+    preencherFiltroClassificacao();
     aplicarFiltroExames();
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="5" class="vazio-estado">Erro ao carregar os exames: ${esc(e.message)}</td></tr>`;
@@ -45,12 +47,39 @@ async function carregarExames() {
   }
 }
 
+/** Valor do filtro para exames sem classificacao (nao colide com nomes reais). */
+const SEM_CLASSIFICACAO = "__sem_classificacao__";
+
+/** Opcoes do filtro de classificacao: as classificacoes presentes na lista,
+ *  em ordem alfabetica, com a quantidade de exames de cada uma. */
+function preencherFiltroClassificacao() {
+  const select = document.getElementById("filtro-classificacao-exame");
+  const contagem = new Map();
+  EXAMES.todos.forEach((ex) => {
+    const chave = ex.classificacao || SEM_CLASSIFICACAO;
+    contagem.set(chave, (contagem.get(chave) || 0) + 1);
+  });
+  const nomes = [...contagem.keys()].filter((c) => c !== SEM_CLASSIFICACAO)
+    .sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const opcoes = nomes.map((c) => `<option value="${esc(c)}">${esc(c)} (${contagem.get(c)})</option>`);
+  if (contagem.has(SEM_CLASSIFICACAO)) {
+    opcoes.push(`<option value="${SEM_CLASSIFICACAO}">Sem classificação (${contagem.get(SEM_CLASSIFICACAO)})</option>`);
+  }
+  select.innerHTML = `<option value="">Todas</option>${opcoes.join("")}`;
+}
+
 function aplicarFiltroExames() {
   const termos = normalizarExame(document.getElementById("filtro-busca-exame").value).split(/\s+/).filter(Boolean);
   const situacao = document.getElementById("filtro-situacao-exame").value;
+  const classificacao = document.getElementById("filtro-classificacao-exame").value;
   EXAMES.filtrados = EXAMES.todos.filter((ex) => {
     if (situacao === "marcados" && !ex.no_relatorio) return false;
     if (situacao === "nao-marcados" && ex.no_relatorio) return false;
+    if (classificacao === SEM_CLASSIFICACAO) {
+      if (ex.classificacao) return false;
+    } else if (classificacao && ex.classificacao !== classificacao) {
+      return false;
+    }
     // Todas as palavras digitadas precisam aparecer (em qualquer ordem).
     return termos.every((t) => ex._busca.includes(t));
   });
