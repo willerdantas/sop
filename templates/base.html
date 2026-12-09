@@ -100,6 +100,11 @@
         {{ icons.icone('search') }} <span>Clínicas</span>
       </a>
       {% endif %}
+      {% if 'exames' in paginas_permitidas %}
+      <a class="sidebar-item {{ 'ativo' if active_page=='exames' }}" href="{{ url_for('exames') }}" data-nav>
+        {{ icons.icone('file-check') }} <span>Exames do Relatório</span>
+      </a>
+      {% endif %}
       {% if 'prescricoes' in paginas_permitidas %}
       <a class="sidebar-item {{ 'ativo' if active_page=='prescricoes' }}" href="{{ url_for('prescricoes') }}" data-nav>
         {{ icons.icone('file-check') }} <span>Prescrições</span>

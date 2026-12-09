@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+{% block titulo %}Exames do Relatório{% endblock %}
+{% block titulo_pagina %}Exames do Relatório{% endblock %}
+{% block subtitulo_pagina %}Marque os exames que saem no relatório e no resumo de Contas Médicas{% endblock %}
+
+{% block conteudo %}
+<div class="painel-filtros">
+  <div class="campo" style="flex:2; min-width:260px;">
+    <label for="filtro-busca-exame">Buscar exame</label>
+    <input type="search" id="filtro-busca-exame" placeholder="Digite o nome, o código ou a classificação" autocomplete="off">
+  </div>
+  <div class="campo">
+    <label for="filtro-situacao-exame">Mostrar</label>
+    <select id="filtro-situacao-exame">
+      <option value="">Todos</option>
+      <option value="marcados">Só os marcados</option>
+      <option value="nao-marcados">Só os não marcados</option>
+    </select>
+  </div>
+  <div class="kpi-destaque">
+    <div class="kpi-label">MARCADOS PARA O RELATÓRIO</div>
+    <div class="kpi-valor" id="kpi-exames-marcados">--</div>
+  </div>
+</div>
+
+<div class="aviso-exames-relatorio" id="aviso-nenhum-marcado" style="display:none;">
+  Nenhum exame marcado ainda: enquanto isso, o relatório continua saindo com todos os exames, exceto os de laboratório.
+  Ao marcar o primeiro exame, o relatório passa a mostrar só os exames marcados.
+</div>
+
+<div class="card-branco">
+  <div class="flex-entre">
+    <h3>Exames do sistema hospitalar</h3>
+    <div class="flex-entre" style="gap:12px;">
+      <span class="texto-suave" id="contador-exames">Carregando...</span>
+      <div class="acoes-linha">
+        <button class="btn btn-outline btn-sm" id="btn-marcar-exibidos" type="button" disabled>Marcar os exibidos</button>
+        <button class="btn btn-outline btn-sm" id="btn-desmarcar-exibidos" type="button" disabled>Desmarcar os exibidos</button>
+      </div>
+    </div>
+  </div>
+  <div class="tabela-wrap">
+    <table class="tabela-padrao">
+      <thead>
+        <tr>
+          <th style="width:110px;">No relatório</th>
+          <th>Código</th>
+          <th>Exame</th>
+          <th>Classificação</th>
+          <th>Marcado por</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-exames">
+        <tr><td colspan="5" class="vazio-estado">Carregando...</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="flex-entre mt-16" id="paginacao-exames" style="display:none;">
+    <button class="btn btn-outline btn-sm" id="btn-exames-anterior" type="button">Anterior</button>
+    <span class="texto-suave" id="exames-pagina-info">Página 1 de 1</span>
+    <button class="btn btn-outline btn-sm" id="btn-exames-proxima" type="button">Próxima</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+  const USUARIO_NOME_EXAMES = {{ (usuario_nome or "") | tojson }};
+</script>
+<script src="{{ url_for('static', filename='js/exames.js') }}"></script>
+{% endblock %}

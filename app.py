@@ -1323,6 +1323,35 @@ def mapa_classificacao_exames(isns_exame):
     return {int(r["isn_exame"]): r["nome"] for r in rows}
 
 
+def isns_exames_relatorio():
+    """isn_exame dos exames marcados na tela Exames para sair no relatorio
+    de Contas Medicas (conjunto vazio = nenhum marcado ainda)."""
+    return {int(r["isn_exame"]) for r in db.query("SELECT isn_exame FROM exame_relatorio")}
+
+
+def exames_para_relatorio(exames, resumo_exames, marcados):
+    """Filtra os exames (lista cheia e resumo por classificacao) que vao para
+    o relatorio. Com exames marcados na tela Exames, saem so eles; sem
+    nenhum marcado, vale a regra antiga (todos menos laboratorio), para o
+    relatorio nao ficar vazio antes de alguem configurar a tela."""
+    if not marcados:
+        return (
+            [ex for ex in exames
+             if not (ex.get("classificacao") and "laborat" in ex["classificacao"].lower())],
+            [r for r in resumo_exames if not (r.get("nome") and "laborat" in r["nome"].lower())],
+        )
+    def marcado(ex):
+        isn = ex.get("isn_exame")
+        return isn is not None and int(isn) in marcados
+
+    resumo = []
+    for grupo in resumo_exames:
+        itens = [ex for ex in grupo["exames"] if marcado(ex)]
+        if itens:
+            resumo.append({**grupo, "exames": itens, "quantidade": sum(ex["quantidade"] for ex in itens)})
+    return [ex for ex in exames if marcado(ex)], resumo
+
+
 def resumir_exames_por_classificacao(exames, overrides=None):
     """Agrupa a lista de exames (ja com 'classificacao' anexada por quem
     chamou, ver mapa_classificacao_exames) pela classificacao. Dentro de
@@ -1775,6 +1804,7 @@ PAGINAS_SELECIONAVEIS = [
     ("sop", "SOP"),
     ("contas_medicas", "Contas Médicas"),
     ("localizacao_prontuario", "Localização de Prontuário"),
+    ("exames", "Exames do Relatório"),
     ("nac", "NAC"),
     ("pendencias", "Pendências"),
     ("painel", "Painel Tempo Real"),
@@ -1794,6 +1824,9 @@ ENDPOINT_PARA_PAGINAS = {
     "sop": ("sop",),
     "contas_medicas": ("contas_medicas",),
     "localizacao_prontuario": ("localizacao_prontuario",),
+    "exames": ("exames",),
+    "api_listar_exames": ("exames",),
+    "api_marcar_exames_relatorio": ("exames",),
     "nac": ("nac",),
     "pendencias": ("pendencias",),
     "painel": ("painel",),
@@ -2639,18 +2672,13 @@ def register_routes(app):
         resposta.headers["Cache-Control"] = "no-store"
         return resposta
 
-    def _enriquecer_competencia_relatorio(comp):
+    def _enriquecer_competencia_relatorio(comp, exames_marcados):
         """Acrescenta a uma competencia (ver montar_contexto_analise) os
-        campos extras usados so no relatorio: exames sem laboratorio (cheios
-        e resumidos) e prescricoes com apenas os itens de faturamento."""
-        exames_sem_laboratorio = [
-            ex for ex in comp["exames"]
-            if not (ex.get("classificacao") and "laborat" in ex["classificacao"].lower())
-        ]
-        resumo_exames_sem_laboratorio = [
-            r for r in comp["resumo_exames"]
-            if not (r.get("nome") and "laborat" in r["nome"].lower())
-        ]
+        campos extras usados so no relatorio: exames que vao para o
+        relatorio (cheios e resumidos - ver exames_para_relatorio) e
+        prescricoes com apenas os itens de faturamento."""
+        exames_sem_laboratorio, resumo_exames_sem_laboratorio = exames_para_relatorio(
+            comp["exames"], comp["resumo_exames"], exames_marcados)
         prescricoes_faturamento = []
         for p in comp["prescricoes"]:
             itens_faturamento = [item for item in p["itens"] if item["faturamento"]]
@@ -2666,15 +2694,18 @@ def register_routes(app):
         """Renderiza o relatorio/resumo (ver templates/relatorio_competencia.html)
         para uma ou mais competencias, uma abaixo da outra. modo "completo"
         mostra Histórico de Exames e Prescrições; modo "resumo" mostra, no
-        lugar delas, Resumo de Exames (sem laboratório) e Resumo de
-        Prescrição - os demais elementos sao sempre os mesmos."""
+        lugar delas, Resumo de Exames e Resumo de Prescrição - os demais
+        elementos sao sempre os mesmos. Os exames sao os marcados na tela
+        Exames (ou, sem nenhum marcado, todos menos laboratorio)."""
+        exames_marcados = isns_exames_relatorio()
         return render_template(
             "relatorio_competencia.html",
             prontuario=contexto["prontuario"], cids=contexto["cids"],
             aih=contexto["aih"], relatorio_alta=contexto["relatorio_alta"],
             dat_nascimento=contexto["dat_nascimento"], idade=contexto["idade"],
             dsc_mae=contexto["dsc_mae"], num_cpf=contexto["num_cpf"], num_cns=contexto["num_cns"],
-            competencias=[_enriquecer_competencia_relatorio(c) for c in competencias],
+            competencias=[_enriquecer_competencia_relatorio(c, exames_marcados) for c in competencias],
+            exames_por_selecao=bool(exames_marcados),
             modo=modo, gerado_em=agora_local(),
         )
 
@@ -2777,6 +2808,80 @@ def register_routes(app):
     @login_required
     def prescricoes():
         return render_template("prescricoes.html", active_page="prescricoes")
+
+    @app.route("/exames")
+    @login_required
+    def exames():
+        """Marca quais exames (t_exame do sistema hospitalar) saem no
+        relatorio/resumo de Contas Medicas - ver exames_para_relatorio."""
+        return render_template("exames.html", active_page="exames")
+
+    @app.route("/api/exames", methods=["GET"])
+    @login_required
+    def api_listar_exames():
+        """Todos os exames de t_exame, com a marcacao do relatorio e a
+        classificacao (rotulo informativo). O filtro de busca e feito no
+        navegador, a cada tecla, sobre esta lista."""
+        try:
+            exames_integra = db.query_integra(
+                """SELECT isn_exame, TRIM(dsc_exame) AS dsc_exame
+                   FROM t_exame ORDER BY TRIM(dsc_exame), isn_exame"""
+            )
+        except ERROS_TABELA_OPCIONAL as exc:
+            return resposta_tabela_indisponivel("exames", exc)
+        except ERROS_INTEGRA_LENTO as exc:
+            return resposta_consulta_lenta("exames", exc)
+        marcados = {
+            int(r["isn_exame"]): r for r in db.query(
+                """SELECT er.isn_exame, er.marcado_em, u.nome AS marcado_por_nome
+                   FROM exame_relatorio er LEFT JOIN usuarios u ON u.id = er.marcado_por""")
+        }
+        classificacoes = mapa_classificacao_exames(ex["isn_exame"] for ex in exames_integra)
+        resultado = []
+        for ex in exames_integra:
+            isn = int(ex["isn_exame"])
+            marca = marcados.get(isn)
+            resultado.append({
+                "isn_exame": isn,
+                "dsc_exame": ex["dsc_exame"],
+                "classificacao": classificacoes.get(isn),
+                "no_relatorio": marca is not None,
+                "marcado_em": marca["marcado_em"] if marca else None,
+                "marcado_por_nome": marca["marcado_por_nome"] if marca else None,
+            })
+        return jsonify(resultado)
+
+    @app.route("/api/exames/relatorio", methods=["POST"])
+    @login_required
+    def api_marcar_exames_relatorio():
+        """Marca (ou desmarca) um ou varios exames para o relatorio:
+        {"isn_exames": [..], "no_relatorio": true|false}."""
+        data = v.corpo_json()
+        isns = v.lista_inteiros(data.get("isn_exames"), "isn_exames", maximo_itens=20000)
+        no_relatorio = v.booleano(data.get("no_relatorio"), "no_relatorio", None)
+        if not isns or no_relatorio is None:
+            return jsonify({"erro": "informe isn_exames e no_relatorio"}), 400
+        if no_relatorio:
+            try:
+                existentes = {int(r["isn_exame"]) for r in db.query_integra(
+                    "SELECT isn_exame FROM t_exame WHERE isn_exame = ANY(%s)", (isns,))}
+            except ERROS_TABELA_OPCIONAL as exc:
+                return resposta_tabela_indisponivel("exames", exc)
+            except ERROS_INTEGRA_LENTO as exc:
+                return resposta_consulta_lenta("exames", exc)
+            desconhecidos = sorted(set(isns) - existentes)
+            if desconhecidos:
+                return jsonify({"erro": f"exame(s) inexistente(s) no sistema hospitalar: {desconhecidos[:10]}"}), 400
+            db.execute(
+                """INSERT INTO exame_relatorio (isn_exame, marcado_por)
+                   SELECT unnest(%s::bigint[]), %s
+                   ON CONFLICT (isn_exame) DO NOTHING""",
+                (isns, session["usuario_id"])
+            )
+        else:
+            db.execute("DELETE FROM exame_relatorio WHERE isn_exame = ANY(%s::bigint[])", (isns,))
+        total = db.query("SELECT COUNT(*) AS total FROM exame_relatorio", fetchone=True)["total"]
+        return jsonify({"ok": True, "total_marcados": total})
 
     # -----------------------------------------------------------
     # API - PRONTUARIOS / FLUXO

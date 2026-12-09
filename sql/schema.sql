@@ -427,6 +427,18 @@ CREATE TABLE IF NOT EXISTS exame_classificacao (
 );
 
 -- ---------------------------------------------------------
+-- EXAMES DO RELATORIO: exames (isn_exame de t_exame no sistema hospitalar)
+-- marcados na tela Exames para sair no relatorio/resumo de Contas Medicas.
+-- Sem nenhuma linha aqui o relatorio usa a regra antiga (todos os exames
+-- menos laboratorio) - ver exames_para_relatorio em app.py.
+-- ---------------------------------------------------------
+CREATE TABLE IF NOT EXISTS exame_relatorio (
+    isn_exame   BIGINT PRIMARY KEY,
+    marcado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    marcado_em  TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------
 -- Trigger simples para atualizar atualizado_em em prontuarios
 -- ---------------------------------------------------------
 CREATE OR REPLACE FUNCTION trg_set_atualizado_em()

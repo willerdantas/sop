@@ -196,3 +196,25 @@ FROM perfil_paginas pp
 WHERE pp.pagina IN ('sop', 'contas_medicas')
   AND NOT EXISTS (SELECT 1 FROM perfil_paginas WHERE pagina = 'localizacao_prontuario')
 ON CONFLICT DO NOTHING;
+
+-- ---------------------------------------------------------
+-- EXAMES DO RELATORIO: exames (isn_exame de t_exame no sistema hospitalar)
+-- marcados na tela Exames para sair no relatorio/resumo de Contas Medicas.
+-- Sem nenhuma linha aqui o relatorio usa a regra antiga (todos os exames
+-- menos laboratorio) - ver exames_para_relatorio em app.py.
+-- ---------------------------------------------------------
+CREATE TABLE IF NOT EXISTS exame_relatorio (
+    isn_exame   BIGINT PRIMARY KEY,
+    marcado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    marcado_em  TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+-- Pagina "Exames do Relatorio": liberada de inicio para os perfis que ja
+-- acessam Contas Medicas (donos do relatorio). So roda enquanto nenhum
+-- perfil tem a pagina - depois quem decide e a tela Perfis.
+INSERT INTO perfil_paginas (perfil_id, pagina)
+SELECT DISTINCT pp.perfil_id, 'exames'
+FROM perfil_paginas pp
+WHERE pp.pagina = 'contas_medicas'
+  AND NOT EXISTS (SELECT 1 FROM perfil_paginas WHERE pagina = 'exames')
+ON CONFLICT DO NOTHING;

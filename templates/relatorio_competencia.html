@@ -198,7 +198,7 @@
 </div>
 
 {% if modo == "resumo" %}
-<h2>Resumo de Exames (exceto laboratório)</h2>
+<h2>Resumo de Exames{% if not exames_por_selecao %} (exceto laboratório){% endif %}</h2>
 <table>
   <thead>
     <tr><th>Classificação</th><th>Exame</th><th>Quantidade</th></tr>
@@ -213,7 +213,7 @@
     </tr>
     {% endfor %}
     {% else %}
-    <tr><td colspan="3" class="vazio">Nenhum exame (fora laboratório) nesta competência.</td></tr>
+    <tr><td colspan="3" class="vazio">{% if exames_por_selecao %}Nenhum exame marcado para o relatório nesta competência.{% else %}Nenhum exame (fora laboratório) nesta competência.{% endif %}</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -236,7 +236,7 @@
   </tbody>
 </table>
 {% else %}
-<h2>Histórico de Exames (exceto laboratório)</h2>
+<h2>Histórico de Exames{% if not exames_por_selecao %} (exceto laboratório){% endif %}</h2>
 <table>
   <thead>
     <tr>
@@ -256,7 +256,7 @@
       <td>{{ ex.dat_realizacao | data_br }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="7" class="vazio">Nenhum exame (fora laboratório) nesta competência.</td></tr>
+    <tr><td colspan="7" class="vazio">{% if exames_por_selecao %}Nenhum exame marcado para o relatório nesta competência.{% else %}Nenhum exame (fora laboratório) nesta competência.{% endif %}</td></tr>
     {% endfor %}
   </tbody>
 </table>
