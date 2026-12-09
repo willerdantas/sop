@@ -9,9 +9,11 @@ redirecionam para /configuracao, onde:
    usuario e obrigado a criar uma. Como nao ha banco, o hash da senha
    fica no .env (SETUP_ADMIN_SENHA_HASH).
 2. Nas vezes seguintes, essa senha e pedida para entrar.
-3. Na pagina de configuracao do banco, as conexoes sao testadas e, se
-   funcionarem, gravadas CIFRADAS no .env (DATABASE_URL e
-   INTEGRA_DATABASE_URL). A app passa a usar o banco na hora, sem reiniciar.
+3. Na pagina de configuracao do banco ha quatro conexoes (principal,
+   pacientes, usuarios importados e procedimentos), cada uma com seu botao
+   "Testar conexao" (nao grava nada). "Salvar" e separado: grava tudo
+   CIFRADO no .env e tenta conectar; a app passa a usar o banco na hora,
+   sem reiniciar (se a conexao falhar, continua com a anterior).
 
 Com varios processos (ex: gunicorn -w 4), cada processo percebe a mudanca
 no .env na proxima requisicao e reconecta sozinho.
@@ -28,7 +30,10 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 import db
 import seguranca
-from config import SCHEMA_VALIDO, ler_integra_schema, ler_urls_banco, ler_usuarios_integra
+from config import (
+    SCHEMA_VALIDO, ler_integra_schema, ler_principal_schema, ler_procedimentos_schema,
+    ler_url_procedimentos, ler_url_usuarios, ler_urls_banco, ler_usuarios_integra,
+)
 from crypto_utils import cifrar
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -39,11 +44,30 @@ ENV_PATH = os.path.join(BASE_DIR, _ARQUIVO_ENV)
 SCHEMA_PATH = os.path.join(BASE_DIR, "sql", "schema.sql")
 CHAVE_HASH_SENHA = "SETUP_ADMIN_SENHA_HASH"
 CHAVES_MONITORADAS = (
-    "DATABASE_URL", "INTEGRA_DATABASE_URL", "INTEGRA_SCHEMA", "ENCRYPTION_KEY",
-    "INTEGRA_USUARIOS_SCHEMA", "INTEGRA_USUARIOS_TABELA", CHAVE_HASH_SENHA,
+    "DATABASE_URL", "DATABASE_SCHEMA", "INTEGRA_DATABASE_URL", "INTEGRA_SCHEMA", "ENCRYPTION_KEY",
+    "USUARIOS_DATABASE_URL", "INTEGRA_USUARIOS_SCHEMA", "INTEGRA_USUARIOS_TABELA",
+    "PROCEDIMENTOS_DATABASE_URL", "PROCEDIMENTOS_SCHEMA", CHAVE_HASH_SENHA,
 )
 SENHA_TAMANHO_MINIMO = 8
-CAMPOS_CONEXAO = ("host", "porta", "banco", "usuario", "senha")
+CAMPOS_CONEXAO = ("host", "porta", "banco", "schema", "usuario", "senha")
+
+# As quatro conexoes da tela Configuracao do Banco:
+# (grupo, titulo, dica, chave da URL no .env, chave do schema no .env)
+GRUPOS_BANCO = (
+    ("principal", "Banco principal (SOP)",
+     "Banco do próprio sistema de prontuários. Se o banco ou o schema não existirem, são criados com as tabelas ao salvar.",
+     "DATABASE_URL", "DATABASE_SCHEMA"),
+    ("integra", "Banco de pacientes (ISIVITA)",
+     "Sistema hospitalar: unidades, internações, altas, exames e pacientes. Somente leitura.",
+     "INTEGRA_DATABASE_URL", "INTEGRA_SCHEMA"),
+    ("usuarios", "Banco de usuários importados",
+     "Usuários do sistema hospitalar que podem ser importados na tela Usuários (colunas usuario, identificacao e nome). Somente leitura.",
+     "USUARIOS_DATABASE_URL", "INTEGRA_USUARIOS_SCHEMA"),
+    ("procedimentos", "Banco de procedimentos",
+     "Banco dos procedimentos (SIGTAP).",
+     "PROCEDIMENTOS_DATABASE_URL", "PROCEDIMENTOS_SCHEMA"),
+)
+NOMES_GRUPOS = tuple(g[0] for g in GRUPOS_BANCO)
 
 bp = Blueprint("configuracao", __name__, url_prefix="/configuracao")
 
@@ -79,14 +103,16 @@ def _conectar_bancos():
     configuracao conforme o resultado. Devolve True se conectou."""
     urls = ler_urls_banco()
     schema = ler_integra_schema()
-    _estado["urls_tentadas"] = (urls, schema)
-    # Cria o banco principal e/ou as tabelas, se faltarem. Se falhar, o
-    # substituir_pools abaixo reporta o erro de conexao.
-    _, acoes = db.preparar_banco(urls[0], SCHEMA_PATH)
+    schema_principal = ler_principal_schema()
+    _estado["urls_tentadas"] = _configuracao_conexoes()
+    db.definir_banco_usuarios(ler_url_usuarios())
+    # Cria o banco principal (e o schema) e/ou as tabelas, se faltarem. Se
+    # falhar, o substituir_pools abaixo reporta o erro de conexao.
+    _, acoes = db.preparar_banco(urls[0], SCHEMA_PATH, schema_principal)
     if acoes:
         print(f"[info] banco principal: {', '.join(acoes)}")
     try:
-        db.substituir_pools(*urls, schema)
+        db.substituir_pools(*urls, schema, schema_principal)
     except db.BancoIndisponivel as exc:
         # So entra em modo de configuracao se nao houver conexao funcionando
         # (numa reconfiguracao pelo admin, os pools anteriores continuam valendo).
@@ -102,6 +128,11 @@ def _conectar_bancos():
         with app.app_context():
             _estado["ao_conectar"]()
     return True
+
+
+def _configuracao_conexoes():
+    """O que, mudando, exige reconectar (comparado em _sincronizar_com_env)."""
+    return (ler_urls_banco(), ler_integra_schema(), ler_principal_schema(), ler_url_usuarios())
 
 
 def _ler_env_monitorado():
@@ -121,7 +152,7 @@ def _sincronizar_com_env():
     for chave, valor in atual.items():
         if valor is not None:
             os.environ[chave] = valor
-    if (ler_urls_banco(), ler_integra_schema()) != _estado["urls_tentadas"]:
+    if _configuracao_conexoes() != _estado["urls_tentadas"]:
         _conectar_bancos()
 
 
@@ -233,98 +264,133 @@ def sair():
     return redirect(url_for("configuracao.inicio"))
 
 
-@bp.route("/banco", methods=["GET", "POST"])
-def banco():
-    """Configuracao do banco. Acessivel:
-    - em modo de configuracao (banco indisponivel): pelo admin de configuracao;
-    - com o sistema funcionando: pelo usuario logado com perfil "admin"
-      (item "Configuração do Banco" no menu lateral)."""
-    modo_setup = _estado["ativo"]
-    if modo_setup:
-        if not _sessao_admin_configuracao():
-            return redirect(url_for("configuracao.inicio"))
-    elif not session.get("usuario_id"):
-        return redirect(url_for("login", next=request.path))
-    elif session.get("perfil") != "admin":
+def _sem_acesso_banco(json=False):
+    """None se o usuario pode configurar o banco; senao a resposta. Pode:
+    - em modo de configuracao (banco indisponivel): o admin de configuracao;
+    - com o sistema funcionando: o usuario logado com perfil "admin"."""
+    if _estado["ativo"]:
+        if _sessao_admin_configuracao():
+            return None
+        return (jsonify({"erro": "sessao expirada"}), 401) if json else redirect(url_for("configuracao.inicio"))
+    if not session.get("usuario_id"):
+        return (jsonify({"erro": "sessao expirada"}), 401) if json else redirect(url_for("login", next=request.path))
+    if session.get("perfil") != "admin":
+        if json:
+            return jsonify({"erro": "sem permissao"}), 403
         flash("Voce nao tem permissao para acessar esta pagina.", "erro")
         return redirect(url_for("dashboard"))
+    return None
 
-    url_atual, url_integra_atual = ler_urls_banco()
+
+def _conexoes_atuais():
+    """{grupo: (url, schema)} da configuracao em uso."""
+    url_principal, url_integra = ler_urls_banco()
+    return {
+        "principal": (url_principal, ler_principal_schema()),
+        "integra": (url_integra, ler_integra_schema()),
+        "usuarios": (ler_url_usuarios(), ler_usuarios_integra()[0]),
+        "procedimentos": (ler_url_procedimentos(), ler_procedimentos_schema()),
+    }
+
+
+def _campos_do_grupo(grupo, atuais):
+    """Campos de um grupo vindos do formulario, com a senha atual
+    reaproveitada se veio em branco (ver _completar_senha)."""
+    dados = _campos_do_form(grupo)
+    if grupo == "usuarios":
+        dados["tabela"] = request.form.get("usuarios_tabela", "").strip()
+    _completar_senha(dados, atuais[grupo][0])
+    return dados
+
+
+def _testar_grupo(grupo, dados):
+    """Testa a conexao de um grupo SEM gravar nem criar nada. Devolve
+    (ok, mensagem)."""
+    erro = _validar_campos(dados)
+    if erro:
+        return False, erro
+    url = _montar_url(dados)
+    if grupo == "principal":
+        erro, aviso = db.diagnosticar_banco_principal(url, dados["schema"])
+        if erro:
+            return False, erro
+        return True, aviso or "Conexão OK: banco, schema e tabelas do sistema encontrados."
+    if grupo == "integra":
+        erro = db.verificar_schema_integra(url, dados["schema"])
+        return (False, erro) if erro else (True, "Conexão OK: schema com as tabelas de pacientes encontrado.")
+    if grupo == "usuarios":
+        erro = db.verificar_tabela_usuarios_integra(url, dados["schema"], dados["tabela"])
+        return (False, erro) if erro else (True, f'Conexão OK: tabela "{dados["schema"]}.{dados["tabela"]}" encontrada.')
+    erro = db.verificar_schema(url, dados["schema"])
+    return (False, erro) if erro else (True, f'Conexão OK: schema "{dados["schema"]}" encontrado.')
+
+
+@bp.route("/banco/testar/<grupo>", methods=["POST"])
+def testar_banco(grupo):
+    """Botao "Testar conexão" de cada banco: usa os valores do formulario
+    (ainda nao salvos) e nao grava nada."""
+    bloqueio = _sem_acesso_banco(json=True)
+    if bloqueio:
+        return bloqueio
+    if grupo not in NOMES_GRUPOS:
+        return jsonify({"erro": "banco desconhecido"}), 404
+    ok, mensagem = _testar_grupo(grupo, _campos_do_grupo(grupo, _conexoes_atuais()))
+    return jsonify({"ok": ok, "mensagem": mensagem})
+
+
+@bp.route("/banco", methods=["GET", "POST"])
+def banco():
+    """Configuracao das quatro conexoes (ver GRUPOS_BANCO). O POST so salva
+    (o teste de conexao e o botao de cada banco - testar_banco): valida os
+    campos, grava no .env e tenta conectar com a configuracao nova."""
+    bloqueio = _sem_acesso_banco()
+    if bloqueio:
+        return bloqueio
+    modo_setup = _estado["ativo"]
+    atuais = _conexoes_atuais()
     erros = {}
     if request.method == "POST":
-        campos = {"principal": _campos_do_form("principal"),
-                  "integra": _campos_do_form("integra")}
-        campos["integra"]["schema"] = request.form.get("integra_schema", "").strip()
-        # Tabela de usuarios do sistema hospitalar importaveis na tela Usuarios.
-        campos["integra"]["usuarios_schema"] = request.form.get("integra_usuarios_schema", "").strip()
-        campos["integra"]["usuarios_tabela"] = request.form.get("integra_usuarios_tabela", "").strip()
-        mesmo_servidor = bool(request.form.get("integra_mesmo_servidor"))
-        # Senha em branco = manter a atual (se servidor/porta/usuario nao mudaram).
-        _completar_senha(campos["principal"], url_atual)
-        if mesmo_servidor:
-            for chave in ("host", "porta", "usuario", "senha"):
-                campos["integra"][chave] = campos["principal"][chave]
-        else:
-            _completar_senha(campos["integra"], url_integra_atual)
-
-        urls = {}
-        acoes = []
-        aviso_usuarios = None
-        for nome, dados in campos.items():
+        campos = {grupo: _campos_do_grupo(grupo, atuais) for grupo in NOMES_GRUPOS}
+        for grupo, dados in campos.items():
             erro = _validar_campos(dados)
-            if erro is None:
-                urls[nome] = _montar_url(dados)
-                if nome == "principal":
-                    # Cria o banco e as tabelas se nao existirem.
-                    erro, acoes = db.preparar_banco(urls[nome], SCHEMA_PATH)
-                else:
-                    # Conecta e confere o schema dos dados de pacientes.
-                    erro = db.verificar_schema_integra(urls[nome], dados["schema"])
-                    if erro is None:
-                        # So avisa: a tabela de usuarios e usada apenas na tela Usuarios.
-                        aviso_usuarios = db.verificar_tabela_usuarios_integra(
-                            urls[nome], dados["usuarios_schema"], dados["usuarios_tabela"])
             if erro:
-                erros[nome] = erro
-
+                erros[grupo] = erro
         if not erros:
+            url_principal_antiga = atuais["principal"][0]
+            urls = {grupo: _montar_url(dados) for grupo, dados in campos.items()}
             if not os.environ.get("ENCRYPTION_KEY"):
                 _gravar_env({"ENCRYPTION_KEY": Fernet.generate_key().decode()})
-            _gravar_env({
-                "DATABASE_URL": cifrar(urls["principal"]),
-                "INTEGRA_DATABASE_URL": cifrar(urls["integra"]),
-                "INTEGRA_SCHEMA": campos["integra"]["schema"],
-                "INTEGRA_USUARIOS_SCHEMA": campos["integra"]["usuarios_schema"],
-                "INTEGRA_USUARIOS_TABELA": campos["integra"]["usuarios_tabela"],
-            })
+            valores = {}
+            for grupo, _titulo, _dica, chave_url, chave_schema in GRUPOS_BANCO:
+                valores[chave_url] = cifrar(urls[grupo])
+                valores[chave_schema] = campos[grupo]["schema"]
+            valores["INTEGRA_USUARIOS_TABELA"] = campos["usuarios"]["tabela"]
+            _gravar_env(valores)
             if _conectar_bancos():
-                feito = f" ({', '.join(acoes)})" if acoes else ""
-                if modo_setup or not _mesmo_banco(urls["principal"], url_atual):
-                    # Banco principal novo: os usuarios podem ser outros.
+                if (modo_setup or not _mesmo_banco(urls["principal"], url_principal_antiga)
+                        or campos["principal"]["schema"] != atuais["principal"][1]):
+                    # Banco (ou schema) principal novo: os usuarios podem ser outros.
                     session.clear()
-                    flash(f"Banco de dados configurado{feito}. Entre com seu usuário do sistema.", "sucesso")
-                    if aviso_usuarios:
-                        flash(f"Atenção: {aviso_usuarios} A busca de usuários a importar não vai funcionar.", "erro")
+                    flash("Configuração do banco salva. Entre com seu usuário do sistema.", "sucesso")
                     return redirect(url_for("login"))
-                flash(f"Configuração do banco salva{feito}.", "sucesso")
-                if aviso_usuarios:
-                    flash(f"Atenção: {aviso_usuarios} A busca de usuários a importar não vai funcionar.", "erro")
-                return redirect(url_for("configuracao.banco"))
-            erros["principal"] = _estado["erro"]
+                flash("Configuração do banco salva.", "sucesso")
+            else:
+                flash("Configuração salva, mas não foi possível conectar com ela: "
+                      f"{_estado['erro']}. "
+                      + ("" if modo_setup else "O sistema continua usando a conexão anterior até a próxima reinicialização. ")
+                      + "Use \"Testar conexão\" em cada banco para achar o problema.", "erro")
+            return redirect(url_for("configuracao.banco"))
     else:
-        campos = {"principal": _campos_da_url(url_atual),
-                  "integra": _campos_da_url(url_integra_atual)}
-        campos["integra"]["schema"] = ler_integra_schema()
-        campos["integra"]["usuarios_schema"], campos["integra"]["usuarios_tabela"] = ler_usuarios_integra()
-        mesmo_servidor = all(
-            campos["principal"][c] == campos["integra"][c] for c in ("host", "porta", "usuario")
-        )
+        campos = {}
+        for grupo, (url, schema) in atuais.items():
+            campos[grupo] = _campos_da_url(url)
+            campos[grupo]["schema"] = schema
+        campos["usuarios"]["tabela"] = ler_usuarios_integra()[1]
 
     # As senhas nunca voltam para a pagina.
     for dados in campos.values():
         dados["senha"] = ""
-    contexto = dict(campos=campos, mesmo_servidor=mesmo_servidor, erros=erros,
-                    modo_setup=modo_setup)
+    contexto = dict(campos=campos, erros=erros, modo_setup=modo_setup, grupos_banco=GRUPOS_BANCO)
     if modo_setup:
         return render_template("configuracao.html", etapa="banco",
                                erro_inicial=_estado["erro"], **contexto)
@@ -415,30 +481,25 @@ def _completar_senha(dados, url_atual):
 
 
 def _validar_campos(dados):
-    rotulos = {"host": "servidor", "porta": "porta", "banco": "banco", "usuario": "usuário"}
+    rotulos = {"host": "servidor", "porta": "porta", "banco": "banco", "schema": "schema",
+               "usuario": "usuário"}
     faltando = [rotulo for chave, rotulo in rotulos.items() if not dados[chave]]
     if faltando:
         return "Preencha: " + ", ".join(faltando) + "."
     if not dados["porta"].isdigit():
         return "A porta deve ser um número."
-    if "schema" in dados:
-        if not dados["schema"]:
-            return "Preencha: schema dos dados de pacientes."
-        if not SCHEMA_VALIDO.match(dados["schema"]):
-            return "Schema inválido: use apenas letras, números e _ (sem começar por número)."
-    for chave, rotulo in (("usuarios_schema", "schema da tabela de usuários"),
-                          ("usuarios_tabela", "tabela de usuários")):
-        if chave in dados:
-            if not dados[chave]:
-                return f"Preencha: {rotulo}."
-            if not SCHEMA_VALIDO.match(dados[chave]):
-                return (f"Nome inválido em {rotulo}: use apenas letras, números e _ "
-                        "(sem começar por número).")
+    if not SCHEMA_VALIDO.match(dados["schema"]):
+        return "Schema inválido: use apenas letras, números e _ (sem começar por número)."
+    if "tabela" in dados:
+        if not dados["tabela"]:
+            return "Preencha: tabela de usuários."
+        if not SCHEMA_VALIDO.match(dados["tabela"]):
+            return "Tabela inválida: use apenas letras, números e _ (sem começar por número)."
     return None
 
 
 def _campos_da_url(url):
-    vazio = {"host": "", "porta": "5432", "banco": "", "usuario": "", "senha": ""}
+    vazio = {"host": "", "porta": "5432", "banco": "", "schema": "", "usuario": "", "senha": ""}
     try:
         partes = urlparse(url)
         porta = str(partes.port or 5432)
@@ -450,6 +511,7 @@ def _campos_da_url(url):
         "host": partes.hostname or "",
         "porta": porta,
         "banco": unquote(partes.path.lstrip("/")),
+        "schema": "",
         "usuario": unquote(partes.username or ""),
         "senha": "",
     }

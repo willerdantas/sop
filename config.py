@@ -81,6 +81,29 @@ def ler_urls_banco():
     )
 
 
+def ler_principal_schema():
+    """Schema do banco principal (sop) onde ficam as tabelas do sistema."""
+    return os.environ.get("DATABASE_SCHEMA", "").strip() or "public"
+
+
+def ler_url_usuarios():
+    """Conexao do banco dos usuarios a importar (tela Usuarios). Sem
+    USUARIOS_DATABASE_URL, usa a do banco de pacientes (como era antes)."""
+    valor = os.environ.get("USUARIOS_DATABASE_URL", "").strip()
+    return decifrar(valor) if valor else ler_urls_banco()[1]
+
+
+def ler_url_procedimentos():
+    """Conexao do banco de procedimentos. Sem PROCEDIMENTOS_DATABASE_URL, usa
+    a do banco principal (onde fica o cadastro de procedimentos)."""
+    valor = os.environ.get("PROCEDIMENTOS_DATABASE_URL", "").strip()
+    return decifrar(valor) if valor else ler_urls_banco()[0]
+
+
+def ler_procedimentos_schema():
+    return os.environ.get("PROCEDIMENTOS_SCHEMA", "").strip() or ler_principal_schema()
+
+
 class Config:
     """
     Configuracoes da aplicacao. Todos os valores sensiveis devem vir

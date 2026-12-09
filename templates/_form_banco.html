@@ -1,109 +1,119 @@
 {# Formulario de configuracao do banco, usado em:
    - configuracao.html (modo de configuracao, banco indisponivel)
    - configuracao_banco.html (admin logado, pelo menu lateral)
-   Variaveis: campos, erros, mesmo_servidor, modo_setup #}
+   Variaveis: campos, erros, modo_setup, grupos_banco (ver GRUPOS_BANCO em
+   configuracao_inicial.py). Cada banco tem o seu "Testar conexão" (nao
+   grava nada); "Salvar" e separado e grava os quatro. #}
 <style>
   .config-grupos { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
   @media (max-width: 720px) { .config-grupos { grid-template-columns: 1fr; } }
-  .config-grupo { border: 1px solid var(--cor-borda); border-radius: 8px; padding: 14px 16px 6px; margin: 0; min-width: 0; }
+  .config-grupo { border: 1px solid var(--cor-borda); border-radius: 8px; padding: 14px 16px 12px; margin: 0; min-width: 0; }
   .config-grupo legend { font-weight: 600; font-size: 14px; color: var(--cor-cinza-escuro); padding: 0 6px; }
   .config-grupo .dica { font-size: 12px; color: var(--cor-texto-suave); margin: 0 0 10px; }
   .config-grupo .erro-conexao { font-size: 12px; color: var(--cor-perigo); margin: 0 0 10px; word-break: break-word; }
   .config-linha { display: grid; grid-template-columns: 1fr 96px; gap: 10px; }
-  .config-check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 10px; }
+  .config-teste { display: flex; align-items: flex-start; gap: 10px; margin-top: 4px; }
+  .config-teste .resultado-teste { font-size: 12px; line-height: 1.4; word-break: break-word; padding-top: 6px; }
+  .config-teste .resultado-teste.ok { color: var(--cor-sucesso); }
+  .config-teste .resultado-teste.falha { color: var(--cor-perigo); }
   .config-rodape { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
   .config-rodape a { font-size: 13px; color: var(--cor-texto-suave); }
-  [hidden] { display: none !important; }
 </style>
 
-<form method="POST" action="{{ url_for('configuracao.banco') }}" data-nav-loading style="width:100%;">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<form method="POST" action="{{ url_for('configuracao.banco') }}" data-nav-loading style="width:100%;" id="form-config-banco">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="config-grupos">
-    {% for nome, titulo, dica in [
-         ('principal', 'Banco principal (SOP)', 'Banco do próprio sistema de prontuários. Se não existir, é criado com as tabelas.'),
-         ('integra', 'Sistema hospitalar (ISIVITA)', 'Usado somente para leitura de unidades, altas e pacientes.')] %}
+    {% for nome, titulo, dica, _chave_url, _chave_schema in grupos_banco %}
       {% set d = campos[nome] %}
       <fieldset class="config-grupo" id="grupo-{{ nome }}">
         <legend>{{ titulo }}</legend>
         <p class="dica">{{ dica }}</p>
         {% if erros.get(nome) %}<p class="erro-conexao">{{ erros[nome] }}</p>{% endif %}
 
-        {% if nome == 'integra' %}
-          <label class="config-check">
-            <input type="checkbox" id="integra_mesmo_servidor" name="integra_mesmo_servidor"
-                   value="1" {% if mesmo_servidor %}checked{% endif %}>
-            Mesmo servidor e usuário do banco principal
-          </label>
-        {% endif %}
-
-        <div class="{% if nome == 'integra' %}campos-servidor-integra{% endif %}">
-          <div class="config-linha">
-            <div class="campo">
-              <label for="{{ nome }}_host">Servidor</label>
-              <input type="text" id="{{ nome }}_host" name="{{ nome }}_host"
-                     value="{{ d.host }}" placeholder="localhost">
-            </div>
-            <div class="campo">
-              <label for="{{ nome }}_porta">Porta</label>
-              <input type="text" id="{{ nome }}_porta" name="{{ nome }}_porta"
-                     value="{{ d.porta }}" inputmode="numeric" placeholder="5432">
-            </div>
+        <div class="config-linha">
+          <div class="campo">
+            <label for="{{ nome }}_host">Servidor</label>
+            <input type="text" id="{{ nome }}_host" name="{{ nome }}_host" value="{{ d.host }}" placeholder="localhost">
           </div>
           <div class="campo">
+            <label for="{{ nome }}_porta">Porta</label>
+            <input type="text" id="{{ nome }}_porta" name="{{ nome }}_porta" value="{{ d.porta }}"
+                   inputmode="numeric" placeholder="5432">
+          </div>
+        </div>
+        <div class="config-linha" style="grid-template-columns: 1fr 1fr;">
+          <div class="campo">
+            <label for="{{ nome }}_banco">Banco</label>
+            <input type="text" id="{{ nome }}_banco" name="{{ nome }}_banco" value="{{ d.banco }}"
+                   placeholder="{{ 'sop' if nome == 'principal' else ('isivitaedb_hm' if nome in ('integra', 'usuarios') else 'sigtap') }}">
+          </div>
+          <div class="campo">
+            <label for="{{ nome }}_schema">Schema</label>
+            <input type="text" id="{{ nome }}_schema" name="{{ nome }}_schema" value="{{ d.schema }}"
+                   placeholder="{{ 'integra_local' if nome == 'integra' else 'public' }}"
+                   pattern="[A-Za-z_][A-Za-z0-9_]*" title="Letras, números e _ (sem começar por número)">
+          </div>
+        </div>
+        {% if nome == 'usuarios' %}
+        <div class="campo">
+          <label for="usuarios_tabela">Tabela de usuários</label>
+          <input type="text" id="usuarios_tabela" name="usuarios_tabela" value="{{ d.tabela }}" placeholder="usuario"
+                 pattern="[A-Za-z_][A-Za-z0-9_]*" title="Colunas usadas: usuario, identificacao e nome">
+        </div>
+        {% endif %}
+        <div class="config-linha" style="grid-template-columns: 1fr 1fr;">
+          <div class="campo">
             <label for="{{ nome }}_usuario">Usuário</label>
-            <input type="text" id="{{ nome }}_usuario" name="{{ nome }}_usuario"
-                   value="{{ d.usuario }}" autocomplete="off" placeholder="postgres">
+            <input type="text" id="{{ nome }}_usuario" name="{{ nome }}_usuario" value="{{ d.usuario }}"
+                   autocomplete="off" placeholder="postgres">
           </div>
           <div class="campo">
             <label for="{{ nome }}_senha">Senha</label>
             <input type="password" id="{{ nome }}_senha" name="{{ nome }}_senha"
-                   autocomplete="new-password" placeholder="em branco = manter a senha atual">
+                   autocomplete="new-password" placeholder="em branco = manter a atual">
           </div>
         </div>
-        <div class="campo">
-          <label for="{{ nome }}_banco">Banco</label>
-          <input type="text" id="{{ nome }}_banco" name="{{ nome }}_banco"
-                 value="{{ d.banco }}" placeholder="{{ 'sop' if nome == 'principal' else 'isivitaedb_hm' }}">
+
+        <div class="config-teste">
+          <button type="button" class="btn btn-outline btn-sm btn-testar-banco" data-grupo="{{ nome }}"
+                  data-url="{{ url_for('configuracao.testar_banco', grupo=nome) }}">Testar conexão</button>
+          <span class="resultado-teste" id="resultado-teste-{{ nome }}" role="status"></span>
         </div>
-        {% if nome == 'integra' %}
-          <div class="campo">
-            <label for="integra_schema">Schema dos dados de pacientes</label>
-            <input type="text" id="integra_schema" name="integra_schema" required
-                   value="{{ d.schema }}" placeholder="integra_local"
-                   pattern="[A-Za-z_][A-Za-z0-9_]*"
-                   title="Letras, números e _ (sem começar por número)">
-          </div>
-          <div class="campo">
-            <label for="integra_usuarios_schema">Schema da tabela de usuários a importar</label>
-            <input type="text" id="integra_usuarios_schema" name="integra_usuarios_schema" required
-                   value="{{ d.usuarios_schema }}" placeholder="public"
-                   pattern="[A-Za-z_][A-Za-z0-9_]*"
-                   title="Letras, números e _ (sem começar por número)">
-          </div>
-          <div class="campo">
-            <label for="integra_usuarios_tabela">Tabela de usuários a importar</label>
-            <input type="text" id="integra_usuarios_tabela" name="integra_usuarios_tabela" required
-                   value="{{ d.usuarios_tabela }}" placeholder="usuario"
-                   pattern="[A-Za-z_][A-Za-z0-9_]*"
-                   title="Colunas usadas: usuario, identificacao e nome">
-          </div>
-        {% endif %}
       </fieldset>
     {% endfor %}
   </div>
 
   <div class="config-rodape">
-    {% if modo_setup %}<a href="{{ url_for('configuracao.sair') }}">Sair</a>{% else %}<span></span>{% endif %}
-    <button type="submit" class="btn btn-primario" style="width:auto;">Testar conexão e salvar</button>
+    {% if modo_setup %}<a href="{{ url_for('configuracao.sair') }}">Sair</a>{% else %}<span class="texto-suave" style="font-size:12px;">Salvar não testa as conexões: use "Testar conexão" em cada banco.</span>{% endif %}
+    <button type="submit" class="btn btn-primario" style="width:auto;">Salvar</button>
   </div>
 </form>
 
 <script>
   (function () {
-    const check = document.getElementById("integra_mesmo_servidor");
-    const bloco = document.querySelector(".campos-servidor-integra");
-    function atualizar() { bloco.hidden = check.checked; }
-    check.addEventListener("change", atualizar);
-    atualizar();
+    const form = document.getElementById("form-config-banco");
+    form.addEventListener("click", async (ev) => {
+      const botao = ev.target.closest(".btn-testar-banco");
+      if (!botao) return;
+      const resultado = document.getElementById(`resultado-teste-${botao.dataset.grupo}`);
+      resultado.className = "resultado-teste";
+      resultado.textContent = "Testando...";
+      botao.disabled = true;
+      try {
+        const resp = await fetch(botao.dataset.url, {
+          method: "POST", body: new FormData(form), credentials: "same-origin",
+          headers: { "X-Requested-With": "fetch" },
+        });
+        const dados = await resp.json().catch(() => ({}));
+        const ok = resp.ok && dados.ok;
+        resultado.className = "resultado-teste " + (ok ? "ok" : "falha");
+        resultado.textContent = dados.mensagem || dados.erro || `Falha no teste (HTTP ${resp.status}).`;
+      } catch (e) {
+        resultado.className = "resultado-teste falha";
+        resultado.textContent = "Não foi possível testar: " + e.message;
+      } finally {
+        botao.disabled = false;
+      }
+    });
   })();
 </script>

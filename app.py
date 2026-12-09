@@ -2128,7 +2128,7 @@ def buscar_usuarios_integra(termo, limite=20):
     consulta = psql.SQL(_SELECT_USUARIO_INTEGRA + """
         WHERE identificacao::text ILIKE %s OR nome::text ILIKE %s
         ORDER BY nome, identificacao LIMIT %s""").format(tabela=_tabela_usuarios_integra())
-    linhas = db.query_integra(consulta, (padrao, padrao, limite))
+    linhas = db.query_usuarios(consulta, (padrao, padrao, limite))
     return [u for u in map(_usuario_integra_normalizado, linhas) if u]
 
 
@@ -2137,7 +2137,7 @@ def usuario_integra_por_chave(chave):
     existir ou nao servir como login)."""
     consulta = psql.SQL(_SELECT_USUARIO_INTEGRA + "WHERE usuario::text = %s LIMIT 1").format(
         tabela=_tabela_usuarios_integra())
-    row = db.query_integra(consulta, (chave,), fetchone=True)
+    row = db.query_usuarios(consulta, (chave,), fetchone=True)
     return _usuario_integra_normalizado(row) if row else None
 
 

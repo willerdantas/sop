@@ -20,7 +20,8 @@ import sys
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 # Valores do .env guardados cifrados (re-cifrados pelo rotacionar-chave).
-CHAVES_CIFRADAS_ENV = ("DATABASE_URL", "INTEGRA_DATABASE_URL", "ADMIN_DEFAULT_LOGIN", "ADMIN_DEFAULT_SENHA")
+CHAVES_CIFRADAS_ENV = ("DATABASE_URL", "INTEGRA_DATABASE_URL", "USUARIOS_DATABASE_URL",
+                       "PROCEDIMENTOS_DATABASE_URL", "ADMIN_DEFAULT_LOGIN", "ADMIN_DEFAULT_SENHA")
 
 
 def _chaves():

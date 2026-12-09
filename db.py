@@ -51,6 +51,9 @@ ESPERA_POOL_INTEGRA_SEGUNDOS = 20
 
 _pool = None
 _pool_integra = None
+# Banco dos usuarios a importar (tela Usuarios): conexao aberta so quando a
+# tela consulta (uso raro) - ver query_usuarios.
+_dsn_usuarios = None
 
 # Segundos para desistir de conectar (evita a app travar se o host nao responder).
 CONNECT_TIMEOUT = 5
@@ -71,6 +74,24 @@ def _mensagem_erro(exc):
     return str(exc).strip()
 
 
+def opcoes_schema(schema):
+    """Parametro "options" do psycopg2 para usar 'schema' como search_path
+    (com public em seguida, para funcoes/extensoes instaladas la). None se o
+    schema for o public (padrao do Postgres)."""
+    if not schema or schema == "public":
+        return None
+    if not SCHEMA_VALIDO.match(schema):
+        raise ValueError(f"schema invalido: {schema!r}")
+    return f'-c search_path="{schema}",public'
+
+
+def _conectar(dsn, schema=None):
+    opcoes = opcoes_schema(schema)
+    if opcoes:
+        return psycopg2.connect(dsn, connect_timeout=CONNECT_TIMEOUT, options=opcoes)
+    return psycopg2.connect(dsn, connect_timeout=CONNECT_TIMEOUT)
+
+
 def testar_conexao(dsn):
     """Tenta conectar. Devolve None se der certo, senao a mensagem de erro."""
     try:
@@ -80,12 +101,13 @@ def testar_conexao(dsn):
         return _mensagem_erro(exc)
 
 
-def preparar_banco(dsn, caminho_schema):
+def preparar_banco(dsn, caminho_schema, schema="public"):
     """Garante que o banco de 'dsn' exista e tenha as tabelas do sistema.
 
     - Se nao conseguir conectar, conecta no banco de manutencao ("postgres"
       ou "template1") com as mesmas credenciais e, se o banco realmente nao
       existir, cria-o (CREATE DATABASE).
+    - Se 'schema' (padrao public) nao existir, cria-o; as tabelas ficam nele.
     - Se a tabela "usuarios" nao existir, aplica o schema.sql (idempotente).
 
     Devolve (erro, acoes): erro = None se deu certo, senao a mensagem;
@@ -98,13 +120,18 @@ def preparar_banco(dsn, caminho_schema):
             return (erro_criacao or erro), acoes
         acoes.append(f'banco "{psycopg2.extensions.parse_dsn(dsn).get("dbname")}" criado')
 
+    if schema and schema != "public":
+        erro = _criar_schema_se_nao_existir(dsn, schema)
+        if erro:
+            return erro, acoes
     try:
-        conn = psycopg2.connect(dsn, connect_timeout=CONNECT_TIMEOUT)
+        conn = _conectar(dsn, schema)
     except (psycopg2.Error, UnicodeDecodeError) as exc:
         return _mensagem_erro(exc), acoes
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT to_regclass('usuarios') IS NOT NULL")
+            # Procura no proprio schema (o search_path tambem tem o public).
+            cur.execute("SELECT to_regclass(format('%%I.usuarios', %s::text)) IS NOT NULL", (schema or "public",))
             if not cur.fetchone()[0]:
                 with open(caminho_schema, encoding="utf-8") as arquivo:
                     cur.execute(arquivo.read())
@@ -132,6 +159,86 @@ def preparar_banco(dsn, caminho_schema):
     finally:
         conn.close()
     return None, acoes
+
+
+def _criar_schema_se_nao_existir(dsn, schema):
+    from psycopg2 import sql
+    try:
+        conn = psycopg2.connect(dsn, connect_timeout=CONNECT_TIMEOUT)
+    except (psycopg2.Error, UnicodeDecodeError) as exc:
+        return _mensagem_erro(exc)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM pg_namespace WHERE nspname = %s", (schema,))
+            if not cur.fetchone():
+                cur.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+        conn.commit()
+        return None
+    except (psycopg2.Error, UnicodeDecodeError) as exc:
+        conn.rollback()
+        return f'Não foi possível criar o schema "{schema}": {_mensagem_erro(exc)}'
+    finally:
+        conn.close()
+
+
+def verificar_schema(dsn, schema):
+    """Conecta e confere se o schema existe. None se ok, senao a mensagem."""
+    try:
+        conn = psycopg2.connect(dsn, connect_timeout=CONNECT_TIMEOUT)
+    except (psycopg2.Error, UnicodeDecodeError) as exc:
+        return _mensagem_erro(exc)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM pg_namespace WHERE nspname = %s", (schema,))
+            if not cur.fetchone():
+                return f'O schema "{schema}" não existe neste banco.'
+    except (psycopg2.Error, UnicodeDecodeError) as exc:
+        return _mensagem_erro(exc)
+    finally:
+        conn.close()
+    return None
+
+
+def diagnosticar_banco_principal(dsn, schema):
+    """Teste de conexao do banco principal SEM alterar nada. Devolve
+    (erro, aviso): erro = nao conectou; aviso = conectou, mas o banco/schema
+    ou as tabelas ainda nao existem (seriam criados ao salvar)."""
+    erro = testar_conexao(dsn)
+    if erro:
+        criado_ao_salvar = False
+        nome = psycopg2.extensions.parse_dsn(dsn).get("dbname")
+        for banco_manutencao in ("postgres", "template1"):
+            try:
+                conn = psycopg2.connect(psycopg2.extensions.make_dsn(dsn, dbname=banco_manutencao),
+                                        connect_timeout=CONNECT_TIMEOUT)
+            except (psycopg2.Error, UnicodeDecodeError):
+                continue
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (nome,))
+                    criado_ao_salvar = cur.fetchone() is None
+            finally:
+                conn.close()
+            break
+        if criado_ao_salvar:
+            return None, f'O banco "{nome}" não existe: será criado, com as tabelas, ao salvar.'
+        return erro, None
+    erro = verificar_schema(dsn, schema or "public")
+    if erro:
+        if "não existe" in erro:
+            return None, f'O schema "{schema}" não existe: será criado, com as tabelas, ao salvar.'
+        return erro, None
+    try:
+        conn = _conectar(dsn, schema)
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regclass(format('%%I.usuarios', %s::text)) IS NOT NULL", (schema or "public",))
+            tem_tabelas = cur.fetchone()[0]
+        conn.close()
+    except (psycopg2.Error, UnicodeDecodeError) as exc:
+        return _mensagem_erro(exc), None
+    if not tem_tabelas:
+        return None, "Conectou, mas as tabelas do sistema ainda não existem: serão criadas ao salvar."
+    return None, None
 
 
 def _criar_banco_se_nao_existir(dsn):
@@ -249,7 +356,7 @@ def _criar_pool(dsn, maxconn, rotulo, **kwargs):
         raise BancoIndisponivel(f"{rotulo}: {_mensagem_erro(exc)}") from None
 
 
-def substituir_pools(dsn, dsn_integra, schema_integra):
+def substituir_pools(dsn, dsn_integra, schema_integra, schema_principal="public"):
     """Abre os pools dos dois bancos e passa a usa-los. Se qualquer um falhar
     (ou o schema do sistema hospitalar estiver errado), levanta
     BancoIndisponivel e mantem os pools anteriores.
@@ -264,7 +371,9 @@ def substituir_pools(dsn, dsn_integra, schema_integra):
     if erro_schema:
         raise BancoIndisponivel(f"{rotulo_integra}: {erro_schema}")
 
-    novo = _criar_pool(dsn, 10, "Banco principal (sop)")
+    opcoes_principal = opcoes_schema(schema_principal)
+    novo = _criar_pool(dsn, 10, "Banco principal (sop)",
+                       **({"options": opcoes_principal} if opcoes_principal else {}))
     try:
         novo_integra = _criar_pool(dsn_integra, 5, rotulo_integra,
                                    options=f'-c search_path="{schema_integra}" '
@@ -277,6 +386,28 @@ def substituir_pools(dsn, dsn_integra, schema_integra):
     for pool in antigos:
         if pool is not None:
             _descartar_pool(pool)
+
+
+def definir_banco_usuarios(dsn):
+    """Conexao usada por query_usuarios (Configuracao do Banco)."""
+    global _dsn_usuarios
+    _dsn_usuarios = dsn
+
+
+def query_usuarios(sql, params=None, fetchone=False):
+    """Consulta somente-leitura ao banco dos usuarios a importar. Abre e
+    fecha a conexao a cada chamada (so a tela Usuarios usa, raramente)."""
+    conn = psycopg2.connect(_dsn_usuarios, connect_timeout=CONNECT_TIMEOUT,
+                            options=f"-c statement_timeout={INTEGRA_TIMEOUT_MS}")
+    try:
+        conn.set_session(readonly=True, autocommit=True)
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(sql, params or ())
+            if not cur.description:
+                return None
+            return cur.fetchone() if fetchone else cur.fetchall()
+    finally:
+        conn.close()
 
 
 def pools_ativos():
