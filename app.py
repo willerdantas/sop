@@ -3516,7 +3516,9 @@ def register_routes(app):
             return jsonify(novo), 201
         except psycopg2.errors.UniqueViolation:
             db.get_conn().rollback()
-            return jsonify({"erro": "numero de prontuario ja cadastrado"}), 409
+            # So a internacao (integra_isn_internacao_leito) e unica: o mesmo numero de
+            # prontuario pode repetir em outros atendimentos do paciente.
+            return jsonify({"erro": "esta internacao ja foi registrada no fluxo"}), 409
 
     @app.route("/api/internacoes/buscar", methods=["GET"])
     @login_required
@@ -3599,7 +3601,9 @@ def register_routes(app):
             return jsonify(novo), 201
         except psycopg2.errors.UniqueViolation:
             db.get_conn().rollback()
-            return jsonify({"erro": "numero de prontuario ja cadastrado"}), 409
+            # So a internacao (integra_isn_internacao_leito) e unica: o mesmo numero de
+            # prontuario pode repetir em outros atendimentos do paciente.
+            return jsonify({"erro": "esta internacao ja foi registrada no fluxo"}), 409
 
     @app.route("/api/internacoes/<int:isn_internacao_leito>/registrar-contas-medicas", methods=["POST"])
     @login_required
@@ -3638,7 +3642,9 @@ def register_routes(app):
             return jsonify(novo), 201
         except psycopg2.errors.UniqueViolation:
             db.get_conn().rollback()
-            return jsonify({"erro": "numero de prontuario ja cadastrado"}), 409
+            # So a internacao (integra_isn_internacao_leito) e unica: o mesmo numero de
+            # prontuario pode repetir em outros atendimentos do paciente.
+            return jsonify({"erro": "esta internacao ja foi registrada no fluxo"}), 409
 
     # -----------------------------------------------------------
     # API - PENDENCIAS

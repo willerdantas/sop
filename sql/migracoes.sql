@@ -152,3 +152,34 @@ ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS usuario_importado VARCHAR(60);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_usuarios_usuario_importado
     ON usuarios(usuario_importado) WHERE usuario_importado IS NOT NULL;
 ALTER TABLE usuarios ALTER COLUMN senha_hash DROP NOT NULL;
+
+-- O mesmo paciente (mesmo numero de prontuario) pode ter varias
+-- internacoes/atendimentos: o que identifica cada registro no fluxo e a
+-- internacao (integra_isn_internacao_leito, UNIQUE), nao o numero do
+-- prontuario. Remove qualquer restricao/indice UNICO so em numero_prontuario
+-- e deixa um indice comum para as buscas por numero.
+DO $$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN
+        SELECT c.conname
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        WHERE t.oid = to_regclass('prontuarios') AND c.contype = 'u'
+          AND c.conkey = ARRAY[(SELECT attnum FROM pg_attribute
+                                WHERE attrelid = t.oid AND attname = 'numero_prontuario')]::int2[]
+    LOOP
+        EXECUTE format('ALTER TABLE prontuarios DROP CONSTRAINT %I', r.conname);
+    END LOOP;
+    FOR r IN
+        SELECT i.indexrelid::regclass::text AS nome
+        FROM pg_index i
+        WHERE i.indrelid = to_regclass('prontuarios') AND i.indisunique AND NOT i.indisprimary
+          AND i.indnatts = 1
+          AND i.indkey[0] = (SELECT attnum FROM pg_attribute
+                             WHERE attrelid = i.indrelid AND attname = 'numero_prontuario')
+    LOOP
+        EXECUTE format('DROP INDEX %s', r.nome);
+    END LOOP;
+END $$;
+CREATE INDEX IF NOT EXISTS idx_prontuarios_numero_prontuario ON prontuarios(numero_prontuario);

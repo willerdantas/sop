@@ -250,7 +250,7 @@ CREATE TABLE IF NOT EXISTS tipos_pendencia (
 -- ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS prontuarios (
     id              SERIAL PRIMARY KEY,
-    numero_prontuario  VARCHAR(30) UNIQUE NOT NULL,
+    numero_prontuario  VARCHAR(30) NOT NULL,  -- repete entre internacoes do mesmo paciente (ver migracoes.sql)
     paciente_nome      VARCHAR(200) NOT NULL,
     paciente_matricula VARCHAR(30),
     unidade_id         INTEGER,              -- isn_clinica (integrasesa.t_clinica), sem FK local
