@@ -60,6 +60,11 @@
         {{ icons.icone('file-check') }} <span>Contas Médicas</span>
       </a>
       {% endif %}
+      {% if 'localizacao_prontuario' in paginas_permitidas %}
+      <a class="sidebar-item {{ 'ativo' if active_page=='localizacao_prontuario' }}" href="{{ url_for('localizacao_prontuario') }}" data-nav>
+        {{ icons.icone('search') }} <span>Localização de Prontuário</span>
+      </a>
+      {% endif %}
       {% if 'nac' in paginas_permitidas %}
       <a class="sidebar-item {{ 'ativo' if active_page=='nac' }}" href="{{ url_for('nac') }}" data-nav>
         {{ icons.icone('archive') }} <span>NAC</span>

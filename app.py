@@ -1774,6 +1774,7 @@ PAGINAS_SELECIONAVEIS = [
     ("unidade", "Unidade"),
     ("sop", "SOP"),
     ("contas_medicas", "Contas Médicas"),
+    ("localizacao_prontuario", "Localização de Prontuário"),
     ("nac", "NAC"),
     ("pendencias", "Pendências"),
     ("painel", "Painel Tempo Real"),
@@ -1792,6 +1793,7 @@ ENDPOINT_PARA_PAGINAS = {
     "unidade": ("unidade",),
     "sop": ("sop",),
     "contas_medicas": ("contas_medicas",),
+    "localizacao_prontuario": ("localizacao_prontuario",),
     "nac": ("nac",),
     "pendencias": ("pendencias",),
     "painel": ("painel",),
@@ -1811,7 +1813,7 @@ ENDPOINT_PARA_PAGINAS = {
     "resumo_competencia_contas_medicas": ("contas_medicas", "nac"),
     "relatorio_prontuario_contas_medicas": ("contas_medicas", "nac"),
     "resumo_prontuario_contas_medicas": ("contas_medicas", "nac"),
-    "api_listar_prontuarios": ("sop", "unidade", "contas_medicas", "nac"),
+    "api_listar_prontuarios": ("sop", "unidade", "contas_medicas", "nac", "localizacao_prontuario"),
     "api_obter_prontuario": ("sop", "unidade", "contas_medicas", "nac"),
     "api_buscar_internacoes_prontuario": ("sop", "contas_medicas"),
     "api_registrar_internacao": ("sop",),
@@ -1834,7 +1836,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_registrar_analise_auditoria": ("contas_medicas",),
     "api_confirmar_recebimento_unidade": ("unidade",),
     "api_confirmar_recebimento_nac": ("nac",),
-    "api_historico_prontuario": ("sop", "unidade", "contas_medicas", "nac"),
+    "api_historico_prontuario": ("sop", "unidade", "contas_medicas", "nac", "localizacao_prontuario"),
     "api_listar_altas": ("sop",),
     "api_registrar_alta": ("sop",),
     "api_listar_pendencias": ("sop", "unidade", "pendencias", "contas_medicas"),
@@ -2253,6 +2255,14 @@ def register_routes(app):
     @login_required
     def contas_medicas():
         return render_template("contas_medicas.html", active_page="contas_medicas")
+
+    @app.route("/localizacao-prontuario")
+    @login_required
+    def localizacao_prontuario():
+        """Busca por nome/numero: dados do prontuario (como em Contas
+        Medicas) e, abaixo, o historico de movimentacao entre setores.
+        Dados via /api/prontuarios e /api/prontuarios/<id>/historico."""
+        return render_template("localizacao_prontuario.html", active_page="localizacao_prontuario")
 
     @app.route("/clinicas")
     @login_required

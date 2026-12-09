@@ -1082,3 +1082,14 @@ td.acoes-linha .btn:last-child { margin-right: 0; }
     animation-iteration-count: infinite !important;
   }
 }
+
+/* ---------------------------------------------------------
+ * Localizacao de Prontuario: linha clicavel (abre o historico de
+ * movimentacao) e destaque da linha selecionada / setor atual.
+ * --------------------------------------------------------- */
+table.tabela-padrao tbody tr.linha-clicavel { cursor: pointer; }
+table.tabela-padrao tbody tr.linha-clicavel:focus-visible { outline: 2px solid var(--cor-azul-var); outline-offset: -2px; }
+table.tabela-padrao tbody tr.linha-selecionada,
+table.tabela-padrao tbody tr.linha-selecionada:hover { background: rgba(46,117,140,0.10); box-shadow: inset 3px 0 0 var(--cor-azul-var); }
+table.tabela-padrao tbody tr.linha-setor-atual { font-weight: 600; }
+.badge-cadastro { background: rgba(0,0,0,0.06); color: #444; }

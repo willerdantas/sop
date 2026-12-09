@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+{% block titulo %}Localização de Prontuário{% endblock %}
+{% block titulo_pagina %}Localização de Prontuário{% endblock %}
+{% block subtitulo_pagina %}Onde está o prontuário e por quais setores ele passou{% endblock %}
+
+{% block conteudo %}
+<form class="painel-filtros" id="form-localizacao" autocomplete="off">
+  <div class="campo">
+    <label for="filtro-nome">Nome do Paciente</label>
+    <input type="text" id="filtro-nome" placeholder="Buscar por nome">
+  </div>
+  <div class="campo">
+    <label for="filtro-numero">Nº Prontuário</label>
+    <input type="text" id="filtro-numero" placeholder="Buscar por número">
+  </div>
+  <button class="btn btn-laranja" type="submit">
+    {{ icons.icone('search') }} Buscar
+  </button>
+  <div class="kpi-destaque">
+    <div class="kpi-label">PRONTUÁRIOS ENCONTRADOS</div>
+    <div class="kpi-valor" id="kpi-total-encontrados">--</div>
+  </div>
+</form>
+
+<div class="card-branco">
+  <div class="flex-entre">
+    <h3>Prontuários</h3>
+    <span class="texto-suave" id="contador-localizacao">Informe o nome ou o número do prontuário.</span>
+  </div>
+  <p class="texto-suave" style="margin-top:-6px; margin-bottom:12px;">
+    Cada linha é uma internação. Clique em uma linha para ver o histórico de movimentação abaixo.
+  </p>
+  <div class="tabela-wrap">
+    <table class="tabela-padrao">
+      <thead>
+        <tr>
+          <th>Nº Internação</th>
+          <th>Nº Prontuário</th>
+          <th>Paciente</th>
+          <th>Unidade</th>
+          <th>Internação</th>
+          <th>Alta</th>
+          <th>Destino</th>
+          <th>Setor Atual</th>
+          <th>Localização Física</th>
+          <th>Pendências</th>
+          <th>Atualizado em</th>
+          <th>Dias desde Alta</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-localizacao">
+        <tr><td colspan="12" class="vazio-estado">Informe o nome ou o número do prontuário para buscar.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="flex-entre mt-16" id="paginacao-localizacao" style="display:none;">
+    <button class="btn btn-outline btn-sm" id="btn-localizacao-anterior" type="button">Anterior</button>
+    <span class="texto-suave" id="localizacao-pagina-info">Página 1 de 1</span>
+    <button class="btn btn-outline btn-sm" id="btn-localizacao-proxima" type="button">Próxima</button>
+  </div>
+</div>
+
+<div class="card-branco mt-16" id="card-historico-localizacao" style="display:none;">
+  <div class="flex-entre">
+    <h3>Histórico de Movimentação</h3>
+    <span class="texto-suave" id="historico-localizacao-titulo"></span>
+  </div>
+  <div class="tabela-wrap">
+    <table class="tabela-padrao">
+      <thead>
+        <tr>
+          <th>Data / Hora</th>
+          <th>De</th>
+          <th>Para</th>
+          <th>Responsável</th>
+          <th>Permanência no Setor</th>
+          <th>Observação</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-historico-localizacao">
+        <tr><td colspan="6" class="vazio-estado">Carregando...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/localizacao_prontuario.js') }}"></script>
+{% endblock %}

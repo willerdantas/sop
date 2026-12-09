@@ -183,3 +183,16 @@ BEGIN
     END LOOP;
 END $$;
 CREATE INDEX IF NOT EXISTS idx_prontuarios_numero_prontuario ON prontuarios(numero_prontuario);
+
+-- ---------------------------------------------------------
+-- Pagina "Localizacao de Prontuario": liberada de inicio para os perfis que
+-- ja acessam SOP ou Contas Medicas. So roda enquanto nenhum perfil tem a
+-- pagina - depois disso quem decide e a tela Perfis (retirar a pagina de um
+-- perfil nao e desfeito no proximo restart).
+-- ---------------------------------------------------------
+INSERT INTO perfil_paginas (perfil_id, pagina)
+SELECT DISTINCT pp.perfil_id, 'localizacao_prontuario'
+FROM perfil_paginas pp
+WHERE pp.pagina IN ('sop', 'contas_medicas')
+  AND NOT EXISTS (SELECT 1 FROM perfil_paginas WHERE pagina = 'localizacao_prontuario')
+ON CONFLICT DO NOTHING;
