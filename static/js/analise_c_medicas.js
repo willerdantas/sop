@@ -314,7 +314,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 /**
  * Botao "Inserir Exame" do Resumo de Exames (um por competencia): abre um
- * modal com os exames marcados na tela Exames do Relatorio, filtrados no
+ * modal com os exames marcados na aba Exames de Cadastros, filtrados no
  * navegador a cada tecla (nome, codigo ou classificacao, sem acento), menos
  * os que ja estao no resumo daquela competencia.
  */
@@ -338,7 +338,7 @@ function renderizarResultadosExameResumo() {
   const disponiveis = INSERIR_EXAME.lista.filter((ex) => !jaNoResumo.has(String(ex.isn_exame)));
   const filtrados = disponiveis.filter((ex) => termos.every((t) => ex._busca.includes(t)));
   if (!INSERIR_EXAME.lista.length) {
-    resultados.innerHTML = "<div>Nenhum exame marcado na tela Exames do Relatório.</div>";
+    resultados.innerHTML = "<div>Nenhum exame marcado em Cadastros > Exames.</div>";
     return;
   }
   if (!filtrados.length) {

@@ -1,5 +1,5 @@
 /**
- * exames.js - tela "Exames do Relatório".
+ * exames.js - aba "Exames" de Cadastros.
  * Carrega uma vez todos os exames de t_exame (/api/exames) e filtra no
  * navegador a cada tecla (nome, codigo ou classificacao, sem diferenciar
  * acento/maiuscula), alem dos filtros de classificacao e situacao. Cada caixa marca/desmarca o exame para o relatorio de

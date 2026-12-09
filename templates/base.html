@@ -70,11 +70,6 @@
         {{ icons.icone('archive') }} <span>NAC</span>
       </a>
       {% endif %}
-      {% if 'pendencias' in paginas_permitidas %}
-      <a class="sidebar-item {{ 'ativo' if active_page=='pendencias' }}" href="{{ url_for('pendencias') }}" data-nav>
-        {{ icons.icone('alert') }} <span>Tipos de Pendência</span>
-      </a>
-      {% endif %}
       {% if 'painel' in paginas_permitidas %}
       <a class="sidebar-item {{ 'ativo' if active_page=='painel' }}" href="{{ url_for('painel') }}" data-nav>
         {{ icons.icone('activity') }} <span>Painel Tempo Real</span>
@@ -95,38 +90,12 @@
         {{ icons.icone('check') }} <span>Monitoramento Contas Médicas</span>
       </a>
       {% endif %}
-      {% if 'clinicas' in paginas_permitidas %}
-      <a class="sidebar-item {{ 'ativo' if active_page=='clinicas' }}" href="{{ url_for('clinicas') }}" data-nav>
-        {{ icons.icone('search') }} <span>Clínicas</span>
-      </a>
-      {% endif %}
-      {% if 'exames' in paginas_permitidas %}
-      <a class="sidebar-item {{ 'ativo' if active_page=='exames' }}" href="{{ url_for('exames') }}" data-nav>
-        {{ icons.icone('file-check') }} <span>Exames do Relatório</span>
-      </a>
-      {% endif %}
-      {% if 'prescricoes' in paginas_permitidas %}
-      <a class="sidebar-item {{ 'ativo' if active_page=='prescricoes' }}" href="{{ url_for('prescricoes') }}" data-nav>
-        {{ icons.icone('file-check') }} <span>Prescrições</span>
-      </a>
-      {% endif %}
-      {% if 'profissionais' in paginas_permitidas %}
-      <a class="sidebar-item {{ 'ativo' if active_page=='profissionais' }}" href="{{ url_for('profissionais') }}" data-nav>
-        {{ icons.icone('id-card') }} <span>Profissionais</span>
-      </a>
-      {% endif %}
-      {% if 'procedimentos' in paginas_permitidas %}
-      <a class="sidebar-item {{ 'ativo' if active_page=='procedimentos' }}" href="{{ url_for('procedimentos') }}" data-nav>
-        {{ icons.icone('file-check') }} <span>Procedimentos</span>
+      {% if abas_cadastros %}
+      <a class="sidebar-item {{ 'ativo' if active_page in paginas_cadastros }}" href="{{ url_for('cadastros') }}" data-nav>
+        {{ icons.icone('database') }} <span>Cadastros</span>
       </a>
       {% endif %}
       {% if usuario_perfil == 'admin' %}
-      <a class="sidebar-item {{ 'ativo' if active_page=='usuarios' }}" href="{{ url_for('usuarios') }}" data-nav>
-        {{ icons.icone('users') }} <span>Usuários</span>
-      </a>
-      <a class="sidebar-item {{ 'ativo' if active_page=='perfis' }}" href="{{ url_for('perfis') }}" data-nav>
-        {{ icons.icone('check') }} <span>Perfis</span>
-      </a>
       <a class="sidebar-item {{ 'ativo' if active_page=='configuracao_banco' }}" href="{{ url_for('configuracao.banco') }}" data-nav>
         {{ icons.icone('database') }} <span>Configuração do Banco</span>
       </a>
@@ -144,7 +113,7 @@
   <div class="conteudo">
     <header class="topo-pagina">
       <div class="titulo-pagina">
-        <h1>{% block titulo_pagina %}{% endblock %}</h1>
+        <h1>{% if active_page in paginas_cadastros %}Cadastros{% else %}{% block titulo_pagina %}{% endblock %}{% endif %}</h1>
         <span class="subtitulo">{% block subtitulo_pagina %}{% endblock %}</span>
       </div>
       <div class="topo-acoes">
@@ -165,6 +134,8 @@
           {% endfor %}
         {% endif %}
       {% endwith %}
+
+      {% if active_page in paginas_cadastros %}{% include "_abas_cadastros.html" %}{% endif %}
 
       {% block conteudo %}{% endblock %}
     </main>

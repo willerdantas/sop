@@ -1838,7 +1838,7 @@ PAGINAS_SELECIONAVEIS = [
     ("sop", "SOP"),
     ("contas_medicas", "Contas Médicas"),
     ("localizacao_prontuario", "Localização de Prontuário"),
-    ("exames", "Exames do Relatório"),
+    ("exames", "Exames"),
     ("nac", "NAC"),
     ("pendencias", "Pendências"),
     ("painel", "Painel Tempo Real"),
@@ -1965,6 +1965,32 @@ def sessoes_efetivas_permitidas(sessoes_configuradas):
 
 # Endpoints de referencia (somente leitura, sem dado sensivel por registro)
 # liberados para qualquer usuario autenticado, independente das paginas do perfil.
+# Abas da pagina Cadastros, na ordem em que aparecem: (endpoint/pagina, rotulo).
+# Cada aba continua sendo a sua pagina (mesma rota e mesma permissao da tela
+# Perfis); a pagina Cadastros so agrupa as abas no menu. Usuarios e Perfis
+# continuam so para admin.
+ABAS_CADASTROS = [
+    ("pendencias", "Tipos de Pendência"),
+    ("clinicas", "Clínicas"),
+    ("exames", "Exames"),
+    ("prescricoes", "Prescrições"),
+    ("profissionais", "Profissionais"),
+    ("procedimentos", "Procedimentos"),
+    ("usuarios", "Usuários"),
+    ("perfis", "Perfis"),
+]
+ABAS_CADASTROS_SO_ADMIN = {"usuarios", "perfis"}
+PAGINAS_CADASTROS = {pagina for pagina, _ in ABAS_CADASTROS}
+
+
+def abas_cadastros_permitidas(paginas_permitidas, perfil):
+    """Abas de Cadastros que o usuario pode abrir."""
+    return [
+        (pagina, rotulo) for pagina, rotulo in ABAS_CADASTROS
+        if (perfil == "admin" if pagina in ABAS_CADASTROS_SO_ADMIN else pagina in paginas_permitidas)
+    ]
+
+
 ENDPOINTS_SEMPRE_PERMITIDOS = {
     "index", "login", "logout", "static", "definir_senha",
     "api_unidades", "api_listar_unidades_locais", "api_tipos_pendencia",
@@ -2413,6 +2439,22 @@ def register_routes(app):
             "perfis.html", paginas_disponiveis=PAGINAS_SELECIONAVEIS,
             sessoes_disponiveis=SESSOES_SELECIONAVEIS, active_page="perfis"
         )
+
+    @app.route("/cadastros")
+    @login_required
+    def cadastros():
+        """Pagina Cadastros: abre a primeira aba que o usuario pode ver (cada
+        aba e a sua propria pagina, com a barra de abas no topo - ver
+        ABAS_CADASTROS e templates/_abas_cadastros.html)."""
+        if session.get("perfil") == "admin":
+            paginas = [chave for chave, _ in PAGINAS_SELECIONAVEIS]
+        else:
+            paginas = session.get("paginas_permitidas") or []
+        abas = abas_cadastros_permitidas(paginas, session.get("perfil"))
+        if not abas:
+            flash("Você não tem acesso a nenhum cadastro.", "erro")
+            return redirect(url_for("index"))
+        return redirect(url_for(abas[0][0]))
 
     @app.route("/pendencias")
     @login_required
@@ -2968,7 +3010,7 @@ def register_routes(app):
         if erro:
             return erro
         if isn_exame not in isns_exames_relatorio():
-            return jsonify({"erro": "exame nao esta marcado na tela Exames do Relatorio"}), 400
+            return jsonify({"erro": "exame nao esta marcado na tela Cadastros > Exames"}), 400
         db.execute(
             """INSERT INTO prontuario_competencia_exame_quantidade
                    (prontuario_id, competencia, isn_exame, quantidade, inserido, inserido_por)
@@ -4895,6 +4937,8 @@ def register_routes(app):
             "usuario_perfil": session.get("perfil"),
             "paginas_permitidas": paginas_permitidas,
             "sessoes_permitidas": sessoes_permitidas,
+            "abas_cadastros": abas_cadastros_permitidas(paginas_permitidas, session.get("perfil")),
+            "paginas_cadastros": PAGINAS_CADASTROS,
             "status_label": STATUS_LABEL,
             "ambiente_homolog": os.environ.get("AMBIENTE", "").strip().lower() == "homolog",
             "url_homologacao": _url_homologacao(),

@@ -1,0 +1,9 @@
+{# Barra de abas da pagina Cadastros (incluida pelo base.html nas paginas de
+   ABAS_CADASTROS, em app.py). Cada aba e um link para a sua pagina; so
+   aparecem as abas que o usuario pode abrir (abas_cadastros). #}
+<nav class="abas-navegacao abas-cadastros" aria-label="Cadastros">
+  {% for pagina, rotulo in abas_cadastros %}
+  <a class="aba-botao {{ 'ativa' if active_page == pagina }}" href="{{ url_for(pagina) }}" data-nav
+     {% if active_page == pagina %}aria-current="page"{% endif %}>{{ rotulo }}</a>
+  {% endfor %}
+</nav>

@@ -208,7 +208,7 @@ CREATE TABLE IF NOT EXISTS exame_relatorio (
     marcado_em  TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
--- Pagina "Exames do Relatorio": liberada de inicio para os perfis que ja
+-- Pagina "Exames" (aba de Cadastros): liberada de inicio para os perfis que ja
 -- acessam Contas Medicas (donos do relatorio). So roda enquanto nenhum
 -- perfil tem a pagina - depois quem decide e a tela Perfis.
 INSERT INTO perfil_paginas (perfil_id, pagina)
