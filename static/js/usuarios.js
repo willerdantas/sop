@@ -11,6 +11,7 @@ let resultadosBuscaIntegra = [];
 
 document.addEventListener("DOMContentLoaded", () => {
   carregar();
+  document.getElementById("input-filtro-usuarios").addEventListener("input", renderizarUsuarios);
 
   document.getElementById("btn-novo-usuario").addEventListener("click", () => {
     const form = document.getElementById("form-usuario");
@@ -189,15 +190,42 @@ function selecionarUsuarioIntegra(r) {
   form.querySelector('[name="perfil"]').focus();
 }
 
+let usuariosCarregados = [];
+
+/** Minusculas e sem acentos, para comparar "joão" com "JOAO". */
+function normalizarBusca(texto) {
+  return String(texto || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+}
+
 async function carregar() {
   const tbody = document.getElementById("tbody-usuarios");
   try {
-    const lista = await apiFetch("/api/usuarios");
-    if (!lista.length) {
-      tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum usuário cadastrado.</td></tr>`;
-      return;
-    }
-    tbody.innerHTML = lista.map((u) => `
+    usuariosCarregados = await apiFetch("/api/usuarios");
+    renderizarUsuarios();
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+  }
+}
+
+/** Mostra os usuarios carregados, filtrados pelo campo de pesquisa: cada
+ *  palavra digitada precisa aparecer no nome ou no login. */
+function renderizarUsuarios() {
+  const tbody = document.getElementById("tbody-usuarios");
+  if (!usuariosCarregados.length) {
+    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum usuário cadastrado.</td></tr>`;
+    return;
+  }
+  const termos = normalizarBusca(document.getElementById("input-filtro-usuarios").value)
+    .split(/\s+/).filter(Boolean);
+  const lista = usuariosCarregados.filter((u) => {
+    const alvo = normalizarBusca(`${u.nome} ${u.login}`);
+    return termos.every((t) => alvo.includes(t));
+  });
+  if (!lista.length) {
+    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum usuário encontrado para esta pesquisa.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = lista.map((u) => `
       <tr>
         <td><strong>${esc(u.nome)}</strong></td>
         <td>${esc(u.login)}</td>
@@ -218,9 +246,6 @@ async function carregar() {
         </td>
       </tr>
     `).join("");
-  } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
-  }
 }
 
 function rotuloPerfil(perfil) {

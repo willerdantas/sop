@@ -13,7 +13,11 @@
 </div>
 
 <div class="card-branco">
-  <h3>Usuários cadastrados</h3>
+  <div class="flex-entre mb-16" style="gap:12px; flex-wrap:wrap;">
+    <h3 style="margin:0;">Usuários cadastrados</h3>
+    <input type="search" id="input-filtro-usuarios" placeholder="Pesquisar por nome ou login..."
+           autocomplete="off" aria-label="Pesquisar usuários cadastrados" style="max-width:320px;">
+  </div>
   <div class="tabela-wrap">
     <table class="tabela-padrao">
       <thead>
