@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
+{% import "_analise_partes.html" as partes with context %}
 {% block titulo %}Análise de Prontuário{% endblock %}
 {% block titulo_pagina %}Análise de Prontuário{% endblock %}
 {% block subtitulo_pagina %}Nº {{ prontuario.numero_prontuario }} · {{ prontuario.paciente_nome }}{% endblock %}
@@ -15,6 +16,8 @@
 </a>
 {% endif %}
 
+{% if parcial %}{{ partes.progresso(partes_analise | length) }}{% endif %}
+
 <div class="card-branco">
   <div class="flex-entre">
     <h3>Dados do Prontuário</h3>
@@ -27,6 +30,7 @@
       {% endif %}
     </div>
   </div>
+{% block parte_dados %}{% if parcial %}{{ partes.placeholder("dados", "dados do paciente", card=False) }}{% else %}
   <div class="form-grid mt-16">
     <div class="info-item">
       <label>Nº Internação</label>
@@ -92,8 +96,10 @@
       </span>
     </div>
   </div>
+{% endif %}{% endblock %}
 </div>
 
+{% block parte_cid %}{% if parcial %}{{ partes.placeholder("cid", "CID") }}{% else %}
 <div class="card-branco">
   <h3>CID</h3>
   <div class="tabela-wrap">
@@ -119,7 +125,9 @@
     </table>
   </div>
 </div>
+{% endif %}{% endblock %}
 
+{% block parte_aih %}{% if parcial %}{{ partes.placeholder("aih", "AIH") }}{% else %}
 <div class="card-branco">
   <details class="secao-recolhivel">
     <summary><h3 style="display:inline;">AIH</h3></summary>
@@ -171,7 +179,9 @@
     </div>
   </details>
 </div>
+{% endif %}{% endblock %}
 
+{% block parte_relatorio_alta %}{% if parcial %}{{ partes.placeholder("relatorio_alta", "relatório de alta") }}{% else %}
 <div class="card-branco">
   <details class="secao-recolhivel">
     <summary><h3 style="display:inline;">Relatório de Alta</h3></summary>
@@ -226,7 +236,9 @@
     </div>
   </details>
 </div>
+{% endif %}{% endblock %}
 
+{% block parte_historico_internacao %}{% if parcial %}{{ partes.placeholder("historico_internacao", "histórico de internação") }}{% else %}
 <div class="card-branco">
   <h3>Histórico de Internação</h3>
   <div class="tabela-wrap">
@@ -258,7 +270,9 @@
     </table>
   </div>
 </div>
+{% endif %}{% endblock %}
 
+{% block parte_exames %}{% if parcial %}{{ partes.placeholder("exames", "exames") }}{% else %}
 <div class="card-branco">
   <h3>Resumo de Exames</h3>
   {% for r in resumo_exames %}
@@ -331,7 +345,9 @@
     </p>
   </details>
 </div>
+{% endif %}{% endblock %}
 
+{% block parte_prescricoes %}{% if parcial %}{{ partes.placeholder("prescricoes", "prescrições") }}{% else %}
 <div class="card-branco">
   <details class="secao-recolhivel">
     <summary><h3 style="display:inline;">Prescrições</h3> &middot; {{ prescricoes | length }} prescrição(ões)</summary>
@@ -380,7 +396,9 @@
     </div>
   </details>
 </div>
+{% endif %}{% endblock %}
 
+{% block parte_evolucoes %}{% if parcial %}{{ partes.placeholder("evolucoes", "evoluções") }}{% else %}
 <div class="card-branco">
   <details class="secao-recolhivel">
     <summary><h3 style="display:inline;">Evoluções</h3> &middot; {{ evolucoes | length }} evolução(ões)</summary>
@@ -415,11 +433,12 @@
     </div>
   </details>
 </div>
+{% endif %}{% endblock %}
 
 <div class="card-branco">
   <div class="flex-entre">
     <h3>Pendências do Prontuário</h3>
-    <button class="btn btn-laranja btn-sm" id="btn-nova-pendencia" type="button">
+    <button class="btn btn-laranja btn-sm" id="btn-nova-pendencia" type="button"{% if parcial %} disabled title="Aguarde o carregamento do formulário"{% endif %}>
       {{ icons.icone('plus') }} Registrar Pendência
     </button>
   </div>
@@ -470,6 +489,7 @@
         <select id="select-exame-pendencia"><option value="">Carregando...</option></select>
         <small class="texto-suave">Opcional: escolha <strong>uma</strong> prescrição, <strong>uma</strong> evolução <strong>ou</strong> um exame para preencher a pendência.</small>
       </div>
+{% block parte_form_pendencia %}{% if parcial %}{{ partes.placeholder("form_pendencia", "formulário", card=False) }}{% else %}
       <div class="form-grid">
         <div class="campo">
           <label>Tipo de Pendência *</label>
@@ -512,6 +532,7 @@
           <textarea name="descricao" rows="3" required placeholder="Descreva a inconsistência encontrada"></textarea>
         </div>
       </div>
+{% endif %}{% endblock %}
       <div class="form-acoes">
         <button type="button" class="btn btn-ghost" data-fechar-modal="modal-nova-pendencia">Cancelar</button>
         <button type="submit" class="btn btn-primario">Salvar Pendência</button>
@@ -525,7 +546,8 @@
 <script>
   const PRONTUARIO_ID = {{ prontuario.id }};
   const USUARIO_PERFIL = {{ usuario_perfil | tojson }};
-  const PROFISSIONAIS_CADASTRADOS = {{ profissionais | map(attribute='nome') | list | tojson }};
+  const TELA_ANALISE = {{ tela_analise | tojson }};
+  const PARTES_ANALISE = {{ (partes_analise or []) | tojson }};
 </script>
 <script src="{{ url_for('static', filename='js/analise.js') }}"></script>
 {% endblock %}

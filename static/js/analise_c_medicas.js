@@ -10,6 +10,7 @@ let pendenciasAbertasCount = 0;
 let procedimentoSelecionadoId = null;
 
 document.addEventListener("DOMContentLoaded", () => {
+  carregarPartesAnalise();
   carregarPendencias();
   carregarHistorico();
   configurarBuscaProfissional();
@@ -21,6 +22,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const btnNovaPendencia = document.getElementById("btn-nova-pendencia");
   if (btnNovaPendencia) {
     btnNovaPendencia.addEventListener("click", () => {
+      carregarProfissionaisCadastrados().catch(() => {});
       limparBuscaProfissional();
       carregarPrescricoesPendencia(PRONTUARIO_ID);
       carregarEvolucoesPendencia(PRONTUARIO_ID);
@@ -137,14 +139,17 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  // As competencias chegam depois (tela carregada por partes): os eventos
+  // abaixo sao delegados no document e valem para qualquer competencia.
+
   // Tabela "Dias de Internacao (Faturamento)" por competencia: cada input
   // e um tipo de diaria cadastrado em Clinicas; a diaria de acompanhante e
   // recalculada ao vivo a partir dos tipos marcados com acompanhante.
-  document.querySelectorAll('[id^="tabela-dias-tipo-"]').forEach((tabela) => {
-    const competencia = tabela.id.replace("tabela-dias-tipo-", "");
-    tabela.querySelectorAll(".input-dias-tipo-diaria").forEach((input) => {
-      input.addEventListener("input", () => recalcularDiariaAcompanhante(competencia));
-    });
+  document.addEventListener("input", (ev) => {
+    const input = ev.target.closest && ev.target.closest(".input-dias-tipo-diaria");
+    if (!input) return;
+    const tabela = input.closest('[id^="tabela-dias-tipo-"]');
+    if (tabela) recalcularDiariaAcompanhante(tabela.id.replace("tabela-dias-tipo-", ""));
   });
 
   function recalcularDiariaAcompanhante(competencia) {
@@ -156,11 +161,12 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById(`total-diaria-acompanhante-${competencia}`).textContent = total;
   }
 
-  // Um botao "Salvar Valores" por competencia (data-competencia identifica
-  // a tabela correspondente, sufixada com a mesma chave).
-  document.querySelectorAll(".btn-salvar-valores-faturamento").forEach((botao) => {
-    botao.addEventListener("click", async () => {
-      const competencia = botao.dataset.competencia;
+  document.addEventListener("click", async (ev) => {
+    // Um botao "Salvar Valores" por competencia (data-competencia identifica
+    // a tabela correspondente, sufixada com a mesma chave).
+    const btnValores = ev.target.closest(".btn-salvar-valores-faturamento");
+    if (btnValores) {
+      const competencia = btnValores.dataset.competencia;
       const tabela = document.getElementById(`tabela-dias-tipo-${competencia}`);
       const dias_por_tipo = {};
       tabela.querySelectorAll(".input-dias-tipo-diaria").forEach((input) => {
@@ -180,15 +186,15 @@ document.addEventListener("DOMContentLoaded", () => {
       } catch (e) {
         alert(e.message);
       }
-    });
-  });
+      return;
+    }
 
-  // Um botao "Salvar Quantidades" por competencia, para o Resumo de Exames:
-  // cada input e um exame (isn_exame), identificado pela mesma chave de
-  // competencia do container "resumo-exames-<competencia>".
-  document.querySelectorAll(".btn-salvar-quantidade-exames").forEach((botao) => {
-    botao.addEventListener("click", async () => {
-      const competencia = botao.dataset.competencia;
+    // Um botao "Salvar Quantidades" por competencia, para o Resumo de Exames:
+    // cada input e um exame (isn_exame), identificado pela mesma chave de
+    // competencia do container "resumo-exames-<competencia>".
+    const btnExames = ev.target.closest(".btn-salvar-quantidade-exames");
+    if (btnExames) {
+      const competencia = btnExames.dataset.competencia;
       const container = document.getElementById(`resumo-exames-${competencia}`);
       const quantidade_exames = {};
       container.querySelectorAll(".input-quantidade-exame").forEach((input) => {
@@ -207,14 +213,14 @@ document.addEventListener("DOMContentLoaded", () => {
       } catch (e) {
         alert(e.message);
       }
-    });
-  });
+      return;
+    }
 
-  // Um botao "Salvar Quantidades" por competencia, para o Resumo de
-  // Prescrição: cada input e uma palavra-chave (palavra_chave_id).
-  document.querySelectorAll(".btn-salvar-quantidade-prescricao").forEach((botao) => {
-    botao.addEventListener("click", async () => {
-      const competencia = botao.dataset.competencia;
+    // Um botao "Salvar Quantidades" por competencia, para o Resumo de
+    // Prescrição: cada input e uma palavra-chave (palavra_chave_id).
+    const btnPrescricao = ev.target.closest(".btn-salvar-quantidade-prescricao");
+    if (btnPrescricao) {
+      const competencia = btnPrescricao.dataset.competencia;
       const container = document.getElementById(`resumo-prescricao-${competencia}`);
       const quantidade_prescricao = {};
       container.querySelectorAll(".input-quantidade-prescricao").forEach((input) => {
@@ -233,21 +239,21 @@ document.addEventListener("DOMContentLoaded", () => {
       } catch (e) {
         alert(e.message);
       }
-    });
-  });
+      return;
+    }
 
-  // Um botao "Incluir Procedimento" por competencia: abre o mesmo modal,
-  // marcando em qual competencia o procedimento incluido deve entrar.
-  document.querySelectorAll(".btn-incluir-procedimento").forEach((botao) => {
-    botao.addEventListener("click", () => {
+    // Um botao "Incluir Procedimento" por competencia: abre o mesmo modal,
+    // marcando em qual competencia o procedimento incluido deve entrar.
+    const btnProcedimento = ev.target.closest(".btn-incluir-procedimento");
+    if (btnProcedimento) {
       document.getElementById("form-incluir-procedimento").reset();
       document.getElementById("input-procedimento-id").value = "";
-      document.getElementById("input-competencia-procedimento").value = botao.dataset.competencia;
-      document.getElementById("texto-competencia-procedimento").textContent = botao.dataset.competenciaRotulo;
+      document.getElementById("input-competencia-procedimento").value = btnProcedimento.dataset.competencia;
+      document.getElementById("texto-competencia-procedimento").textContent = btnProcedimento.dataset.competenciaRotulo;
       document.getElementById("resultados-procedimento").innerHTML = "";
       procedimentoSelecionadoId = null;
       abrirModal("modal-incluir-procedimento");
-    });
+    }
   });
 
   let timerBuscaProcedimento;
@@ -420,25 +426,25 @@ async function carregarHistorico() {
 /** Filtro em tempo real do Histórico de Exames: digitar esconde as linhas
  * da tabela (de uma competencia) cujo texto nao contem o termo digitado. */
 function configurarFiltroHistoricoExames() {
-  document.querySelectorAll(".input-filtro-historico-exames").forEach((input) => {
+  // Delegado no document: as competencias chegam depois (tela carregada
+  // por partes).
+  document.addEventListener("input", (ev) => {
+    const input = ev.target.closest && ev.target.closest(".input-filtro-historico-exames");
+    if (!input) return;
     const competencia = input.dataset.competencia;
     const tbody = document.getElementById(`tbody-historico-exames-${competencia}`);
     const vazio = document.querySelector(
       `.vazio-estado-filtro-historico-exames[data-competencia="${competencia}"]`
     );
     if (!tbody) return;
-    const linhas = Array.from(tbody.querySelectorAll("tr"));
-
-    input.addEventListener("input", () => {
-      const termo = input.value.trim().toLowerCase();
-      let visiveis = 0;
-      linhas.forEach((linha) => {
-        const corresponde = !termo || linha.textContent.toLowerCase().includes(termo);
-        linha.style.display = corresponde ? "" : "none";
-        if (corresponde) visiveis += 1;
-      });
-      if (vazio) vazio.style.display = visiveis === 0 ? "" : "none";
+    const termo = input.value.trim().toLowerCase();
+    let visiveis = 0;
+    Array.from(tbody.querySelectorAll("tr")).forEach((linha) => {
+      const corresponde = !termo || linha.textContent.toLowerCase().includes(termo);
+      linha.style.display = corresponde ? "" : "none";
+      if (corresponde) visiveis += 1;
     });
+    if (vazio) vazio.style.display = visiveis === 0 ? "" : "none";
   });
 }
 

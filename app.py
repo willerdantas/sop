@@ -19,6 +19,7 @@ import html
 import time
 import os
 import re
+import unicodedata
 from datetime import datetime, date, time as dtime, timedelta
 from functools import wraps
 from zoneinfo import ZoneInfo
@@ -513,14 +514,24 @@ def resposta_consulta_lenta(recurso, exc):
                             "demais. Tente novamente em alguns instantes."}), 503
 
 
+_CACHE_NOMES_PROFISSIONAIS = {"expira": 0.0, "nomes": None}
+CACHE_NOMES_PROFISSIONAIS_SEGUNDOS = 600
+
+
 def nomes_profissionais_integra():
-    """Nomes distintos dos profissionais (busca no registro de pendencias).
-    Lista vazia se a tabela de profissionais estiver indisponivel."""
+    """Nomes distintos dos profissionais (busca no registro de pendencias),
+    guardados por alguns minutos (a lista e grande e muda pouco). Lista
+    vazia se a tabela de profissionais estiver indisponivel."""
+    agora_seg = time.monotonic()
+    if _CACHE_NOMES_PROFISSIONAIS["nomes"] is not None and _CACHE_NOMES_PROFISSIONAIS["expira"] > agora_seg:
+        return _CACHE_NOMES_PROFISSIONAIS["nomes"]
     try:
-        return sorted({p["nome"] for p in listar_profissionais_integra()})
+        nomes = sorted({p["nome"] for p in listar_profissionais_integra()})
     except ERROS_TABELA_OPCIONAL as exc:
         print(f"[aviso] profissionais indisponiveis: {exc.pgerror or exc}".strip())
         return []
+    _CACHE_NOMES_PROFISSIONAIS.update(nomes=nomes, expira=agora_seg + CACHE_NOMES_PROFISSIONAIS_SEGUNDOS)
+    return nomes
 
 
 _CACHE_COLUNAS_INTEGRA = {}
@@ -994,6 +1005,30 @@ def historico_internacao(integra_isn_internacao_leito):
     return isn_internacao, registros
 
 
+_CACHE_HISTORICO_INTERNACAO = {}
+CACHE_HISTORICO_INTERNACAO_SEGUNDOS = 60
+
+
+def historico_internacao_em_cache(integra_isn_internacao_leito):
+    """historico_internacao() guardado por alguns segundos: a tela de
+    analise carrega varias secoes em paralelo e quase todas precisam do
+    historico; assim ele e consultado uma vez so por abertura da tela."""
+    if not integra_isn_internacao_leito:
+        return None, []
+    chave = int(integra_isn_internacao_leito)
+    agora_seg = time.monotonic()
+    guardado = _CACHE_HISTORICO_INTERNACAO.get(chave)
+    if guardado and guardado[0] > agora_seg:
+        isn_internacao, registros = guardado[1]
+        return isn_internacao, [dict(r) for r in registros]
+    resultado = historico_internacao(integra_isn_internacao_leito)
+    if len(_CACHE_HISTORICO_INTERNACAO) > 500:
+        for k in [k for k, v in _CACHE_HISTORICO_INTERNACAO.items() if v[0] <= agora_seg]:
+            _CACHE_HISTORICO_INTERNACAO.pop(k, None)
+    _CACHE_HISTORICO_INTERNACAO[chave] = (agora_seg + CACHE_HISTORICO_INTERNACAO_SEGUNDOS, resultado)
+    return resultado[0], [dict(r) for r in resultado[1]]
+
+
 def buscar_dados_paciente(isn_internacao):
     """Dados cadastrais do paciente (nascimento, mae, CPF, CNS) e, se a
     internacao terminou em obito (isn_destino = 4 em t_internacao_leito),
@@ -1389,6 +1424,47 @@ def somar_dias_por_tipo_diaria(historico_leitos):
             })
         linha["dias"] += dias
     return sorted(dias_por_tipo.values(), key=lambda r: (r["tipo_diaria_id"] is None, r["nome"]))
+
+
+def normalizar_busca(texto):
+    """Minusculo, sem acentos e sem espacos nas pontas (para comparar nomes)."""
+    texto = unicodedata.normalize("NFD", str(texto or ""))
+    return "".join(c for c in texto if not unicodedata.combining(c)).lower().strip()
+
+
+# Mesma ideia no SQL: tira os acentos (minusculos e maiusculos, pois lower()
+# nao converte letras acentuadas quando o banco usa locale C) e o ILIKE cuida
+# da caixa.
+SQL_ACENTOS_DE = "áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ"
+SQL_ACENTOS_PARA = "aaaaaeeeeiiiiooooouuuucnAAAAAEEEEIIIIOOOOOUUUUCN"
+
+
+def sql_sem_acento(expressao):
+    return f"translate({expressao}, '{SQL_ACENTOS_DE}', '{SQL_ACENTOS_PARA}')"
+
+
+def filtrar_altas_por_busca(altas, nome=None, numero=None, data_inicio=None, data_fim=None):
+    """Aplica na lista de Altas os mesmos filtros do topo da tela do SOP
+    (nome, numero do prontuario e periodo da internacao)."""
+    nome = normalizar_busca(nome)
+    numero = normalizar_busca(numero)
+    resultado = []
+    for a in altas:
+        if nome and nome not in normalizar_busca(a.get("paciente_nome")):
+            continue
+        if numero and numero not in normalizar_busca(a.get("num_prontuario")):
+            continue
+        data = a.get("dat_internacao")
+        if isinstance(data, datetime):
+            data = data.date()
+        if (data_inicio or data_fim) and data is None:
+            continue
+        if data_inicio and data < data_inicio:
+            continue
+        if data_fim and data > data_fim:
+            continue
+        resultado.append(a)
+    return resultado
 
 
 def dentro_do_filtro_prazo(dias, filtro):
@@ -2263,10 +2339,17 @@ def register_routes(app):
     def pendencias():
         return render_template("pendencias.html", active_page="pendencias")
 
-    def montar_contexto_analise(prontuario_id, destino_erro):
-        """Monta o contexto compartilhado pelas paginas de analise de
-        prontuario (SOP, Unidade, Contas Medicas). Retorna None (apos
-        flash+redirect ja resolvidos pelo chamador) se o acesso for negado."""
+    # -----------------------------------------------------------
+    # ANALISE DE PRONTUARIO (SOP, Unidade, Contas Medicas)
+    # A pagina e montada por partes (ver _ctx_* abaixo): as rotas
+    # /analise e /analise_c_medicas devolvem so o "esqueleto" com a
+    # animacao de carregamento em cada secao, e o navegador busca cada
+    # secao em /analise/<id>/parte/<tela>/<parte> (renderiza so o bloco
+    # "parte_<parte>" do template, com as consultas que aquela secao usa).
+    # -----------------------------------------------------------
+    def _prontuario_para_analise(prontuario_id):
+        """Prontuario (com unidade_nome) se existir e o usuario tiver acesso;
+        senao None e um flash com o motivo."""
         prontuario = db.query(
             "SELECT * FROM prontuarios WHERE id = %s", (prontuario_id,), fetchone=True
         )
@@ -2277,30 +2360,54 @@ def register_routes(app):
             flash("Você não tem permissão para acessar este prontuário.", "erro")
             return None
         anexar_unidade_nome(prontuario)
-        isn_internacao, historico_leitos = historico_internacao(prontuario.get("integra_isn_internacao_leito"))
+        return prontuario
+
+    def _ctx_internacao(prontuario):
+        isn_internacao, historico_leitos = historico_internacao_em_cache(
+            prontuario.get("integra_isn_internacao_leito"))
+        return {"isn_internacao": isn_internacao, "historico_leitos": historico_leitos}
+
+    def _ctx_dados(prontuario, base):
+        dados_paciente = buscar_dados_paciente(base["isn_internacao"])
+        historico_leitos = base["historico_leitos"]
+        return dict(
+            dat_nascimento=dados_paciente["dat_nascimento"],
+            idade=calcular_idade(dados_paciente["dat_nascimento"], dados_paciente["data_obito"] or date.today()),
+            dsc_mae=dados_paciente["dsc_mae"], num_cpf=dados_paciente["num_cpf"],
+            num_cns=dados_paciente["num_cns"],
+            internacao_24h=(anexar_internacao_total([dict(prontuario)])[0]["internacao_total_dias"] == 0),
+            passou_hemodinamica=any(h.get("isn_clinica") == 48 for h in historico_leitos),
+            passou_centro_cirurgico=any(h.get("isn_clinica") in (40, 57) for h in historico_leitos),
+        )
+
+    def _ctx_exames(isn_internacao):
         exames = listar_exames_internacao(isn_internacao)
         mapa_classif_exames = mapa_classificacao_exames(ex.get("isn_exame") for ex in exames)
         for ex in exames:
             isn = ex.get("isn_exame")
             ex["classificacao"] = mapa_classif_exames.get(int(isn)) if isn is not None else None
-        resumo_exames = resumir_exames_por_classificacao(exames)
+        return {"exames": exames, "resumo_exames": resumir_exames_por_classificacao(exames)}
+
+    def _ctx_prescricoes(isn_internacao):
         try:
-            prescricoes = listar_prescricoes_internacao(isn_internacao)
+            return {"prescricoes": listar_prescricoes_internacao(isn_internacao)}
         except ERROS_TABELA_OPCIONAL as exc:
             print(f"[aviso] prescricoes indisponiveis: {exc.pgerror or exc}".strip())
-            prescricoes = []
         except ERROS_INTEGRA_LENTO as exc:
             print(f"[aviso] prescricoes indisponiveis (consulta lenta): {exc}".strip())
-            prescricoes = []
+        return {"prescricoes": []}
+
+    def _ctx_evolucoes(isn_internacao):
         try:
-            evolucoes = listar_evolucoes_internacao(isn_internacao)
+            return {"evolucoes": listar_evolucoes_internacao(isn_internacao)}
         except ERROS_TABELA_OPCIONAL as exc:
             print(f"[aviso] evolucoes indisponiveis: {exc.pgerror or exc}".strip())
-            evolucoes = []
         except ERROS_INTEGRA_LENTO as exc:
             print(f"[aviso] evolucoes indisponiveis (consulta lenta): {exc}".strip())
-            evolucoes = []
-        procedimentos = db.query(
+        return {"evolucoes": []}
+
+    def _ctx_procedimentos(prontuario_id):
+        return {"procedimentos": db.query(
             """SELECT pp.id, pp.quantidade, pp.criado_em, pp.competencia,
                       ps.codigo, ps.descricao,
                       u.nome AS usuario_nome
@@ -2310,7 +2417,11 @@ def register_routes(app):
                WHERE pp.prontuario_id = %s
                ORDER BY pp.criado_em DESC""",
             (prontuario_id,)
-        )
+        )}
+
+    def _ctx_competencias(prontuario_id, historico_leitos, exames, prescricoes, evolucoes, procedimentos):
+        """Separa historico/exames/prescricoes/evolucoes/procedimentos por
+        competencia (mes), com os valores de faturamento ja salvos."""
         dias_tipo_salvos = db.query(
             """SELECT competencia, tipo_diaria_id, dias
                FROM prontuario_competencia_dias_tipo WHERE prontuario_id = %s""",
@@ -2374,48 +2485,105 @@ def register_routes(app):
                     linha["dias"] = salvos[linha["tipo_diaria_id"]]
             comp["dias_por_tipo"] = dias_por_tipo
             comp["diaria_acompanhante"] = sum(l["dias"] for l in dias_por_tipo if l["acompanhante"])
+        return {"competencias": competencias}
 
-        unidades_pendencia = unidades_do_prontuario(prontuario, historico_leitos)
-
+    def _ctx_form_pendencia(prontuario, historico_leitos):
         min_data_ocorrencia = None
         max_data_ocorrencia = None
         if historico_leitos:
             min_data_ocorrencia = min(h["dat_internacao"] for h in historico_leitos if h["dat_internacao"])
             max_data_ocorrencia = max((h["dat_alta"] or date.today()) for h in historico_leitos)
-
-        dados_paciente = buscar_dados_paciente(isn_internacao)
-        idade = calcular_idade(dados_paciente["dat_nascimento"], dados_paciente["data_obito"] or date.today())
-        cids = montar_lista_cids(isn_internacao, prontuario_id)
-        aih = listar_aih_internacao(isn_internacao)
-        relatorio_alta = listar_relatorio_alta_internacao(isn_internacao)
-
-        tipos = db.query("SELECT id, descricao, criticidade FROM tipos_pendencia WHERE ativo = TRUE ORDER BY descricao")
-        profissionais = [{"nome": n} for n in nomes_profissionais_integra()]
         return dict(
-            prontuario=prontuario, tipos=tipos, profissionais=profissionais,
-            isn_internacao=isn_internacao, historico_leitos=historico_leitos,
-            exames=exames, resumo_exames=resumo_exames,
-            prescricoes=prescricoes, evolucoes=evolucoes,
-            procedimentos=procedimentos, competencias=competencias,
-            dat_nascimento=dados_paciente["dat_nascimento"], idade=idade,
-            dsc_mae=dados_paciente["dsc_mae"], num_cpf=dados_paciente["num_cpf"],
-            num_cns=dados_paciente["num_cns"], cids=cids,
-            aih=aih, relatorio_alta=relatorio_alta,
-            internacao_24h=(anexar_internacao_total([dict(prontuario)])[0]["internacao_total_dias"] == 0),
-            passou_hemodinamica=any(h.get("isn_clinica") == 48 for h in historico_leitos),
-            passou_centro_cirurgico=any(h.get("isn_clinica") in (40, 57) for h in historico_leitos),
-            unidades_pendencia=unidades_pendencia,
+            tipos=db.query("SELECT id, descricao, criticidade FROM tipos_pendencia WHERE ativo = TRUE ORDER BY descricao"),
+            unidades_pendencia=unidades_do_prontuario(prontuario, historico_leitos),
             min_data_ocorrencia=min_data_ocorrencia, max_data_ocorrencia=max_data_ocorrencia,
         )
+
+    def montar_contexto_analise(prontuario_id, destino_erro):
+        """Contexto COMPLETO das paginas de analise (usado pela Unidade e
+        pelos relatorios/resumos de Contas Medicas). Retorna None (apos
+        flash) se o acesso for negado."""
+        prontuario = _prontuario_para_analise(prontuario_id)
+        if prontuario is None:
+            return None
+        base = _ctx_internacao(prontuario)
+        isn_internacao = base["isn_internacao"]
+        ctx = dict(prontuario=prontuario, **base)
+        ctx.update(_ctx_exames(isn_internacao))
+        ctx.update(_ctx_prescricoes(isn_internacao))
+        ctx.update(_ctx_evolucoes(isn_internacao))
+        ctx.update(_ctx_procedimentos(prontuario_id))
+        ctx.update(_ctx_competencias(prontuario_id, ctx["historico_leitos"], ctx["exames"],
+                                     ctx["prescricoes"], ctx["evolucoes"], ctx["procedimentos"]))
+        ctx.update(_ctx_form_pendencia(prontuario, ctx["historico_leitos"]))
+        ctx.update(_ctx_dados(prontuario, base))
+        ctx.update(cids=montar_lista_cids(isn_internacao, prontuario_id),
+                   aih=listar_aih_internacao(isn_internacao),
+                   relatorio_alta=listar_relatorio_alta_internacao(isn_internacao))
+        return ctx
+
+    def _ctx_parte_analise(prontuario, parte):
+        """Somente o que a secao 'parte' da tela de analise precisa."""
+        base = _ctx_internacao(prontuario)
+        isn_internacao = base["isn_internacao"]
+        ctx = dict(base)
+        if parte == "dados":
+            ctx.update(_ctx_dados(prontuario, base))
+        elif parte == "cid":
+            ctx["cids"] = montar_lista_cids(isn_internacao, prontuario["id"])
+        elif parte == "aih":
+            ctx["aih"] = listar_aih_internacao(isn_internacao)
+        elif parte == "relatorio_alta":
+            ctx["relatorio_alta"] = listar_relatorio_alta_internacao(isn_internacao)
+        elif parte == "exames":
+            ctx.update(_ctx_exames(isn_internacao))
+        elif parte == "prescricoes":
+            ctx.update(_ctx_prescricoes(isn_internacao))
+        elif parte == "evolucoes":
+            ctx.update(_ctx_evolucoes(isn_internacao))
+        elif parte == "competencias":
+            ctx.update(_ctx_exames(isn_internacao))
+            ctx.update(_ctx_prescricoes(isn_internacao))
+            ctx.update(_ctx_evolucoes(isn_internacao))
+            ctx.update(_ctx_procedimentos(prontuario["id"]))
+            ctx.update(_ctx_competencias(prontuario["id"], ctx["historico_leitos"], ctx["exames"],
+                                         ctx["prescricoes"], ctx["evolucoes"], ctx["procedimentos"]))
+        elif parte == "form_pendencia":
+            ctx.update(_ctx_form_pendencia(prontuario, ctx["historico_leitos"]))
+        # "historico_internacao" so usa o historico_leitos ja carregado.
+        return ctx
+
+    # tela -> (template, endpoint de volta, partes na ordem em que aparecem)
+    TELAS_ANALISE = {
+        "sop": ("analise.html", "sop", (
+            "dados", "form_pendencia", "cid", "aih", "relatorio_alta", "historico_internacao",
+            "exames", "prescricoes", "evolucoes")),
+        "contas_medicas": ("analise_c_medicas.html", "contas_medicas", (
+            "dados", "form_pendencia", "cid", "aih", "relatorio_alta", "competencias")),
+    }
+
+    def renderizar_bloco_template(nome_template, bloco, contexto):
+        """Renderiza so o bloco {% block <bloco> %} de um template, com os
+        mesmos globais/context processors de render_template."""
+        template = app.jinja_env.get_template(nome_template)
+        ctx = dict(contexto)
+        app.update_template_context(ctx)
+        ctx.setdefault("icons", app.jinja_env.get_template("_icons.html").make_module(ctx))
+        return "".join(template.blocks[bloco](template.new_context(ctx)))
+
+    def _esqueleto_analise(prontuario_id, tela):
+        nome_template, endpoint_volta, partes = TELAS_ANALISE[tela]
+        prontuario = _prontuario_para_analise(prontuario_id)
+        if prontuario is None:
+            return redirect(url_for(endpoint_volta))
+        iniciar_analise(prontuario_id, tela)
+        return render_template(nome_template, active_page=endpoint_volta, prontuario=prontuario,
+                               parcial=True, tela_analise=tela, partes_analise=partes)
 
     @app.route("/analise/<int:prontuario_id>")
     @login_required
     def analise_prontuario(prontuario_id):
-        contexto = montar_contexto_analise(prontuario_id, "sop")
-        if contexto is None:
-            return redirect(url_for("sop"))
-        iniciar_analise(prontuario_id, "sop")
-        return render_template("analise.html", active_page="sop", **contexto)
+        return _esqueleto_analise(prontuario_id, "sop")
 
     @app.route("/analise_unidade/<int:prontuario_id>")
     @login_required
@@ -2428,11 +2596,38 @@ def register_routes(app):
     @app.route("/analise_c_medicas/<int:prontuario_id>")
     @login_required
     def analise_c_medicas_prontuario(prontuario_id):
-        contexto = montar_contexto_analise(prontuario_id, "contas_medicas")
-        if contexto is None:
-            return redirect(url_for("contas_medicas"))
-        iniciar_analise(prontuario_id, "contas_medicas")
-        return render_template("analise_c_medicas.html", active_page="contas_medicas", **contexto)
+        return _esqueleto_analise(prontuario_id, "contas_medicas")
+
+    @app.route("/analise/<int:prontuario_id>/parte/<tela>/<parte>")
+    @login_required
+    def analise_parte(prontuario_id, tela, parte):
+        """HTML de UMA secao da tela de analise (ver TELAS_ANALISE)."""
+        if tela not in TELAS_ANALISE or parte not in TELAS_ANALISE[tela][2]:
+            return "Seção inválida.", 404
+        prontuario = db.query("SELECT * FROM prontuarios WHERE id = %s", (prontuario_id,), fetchone=True)
+        if not prontuario:
+            return "Prontuário não encontrado.", 404
+        if not prontuario_da_unidade_do_usuario(prontuario):
+            return "Você não tem permissão para acessar este prontuário.", 403
+        anexar_unidade_nome(prontuario)
+        inicio = time.monotonic()
+        try:
+            ctx = _ctx_parte_analise(prontuario, parte)
+        except ERROS_TABELA_OPCIONAL as exc:
+            print(f"[aviso] analise parte {parte} indisponivel: {exc.pgerror or exc}".strip())
+            return "Dados indisponíveis no sistema hospitalar (tabela ausente ou sem permissão).", 503
+        except ERROS_INTEGRA_LENTO as exc:
+            print(f"[aviso] analise parte {parte} indisponivel (consulta lenta): {exc}".strip())
+            return "A consulta ao sistema hospitalar demorou demais. Tente novamente.", 503
+        decorrido = time.monotonic() - inicio
+        if decorrido > 2:
+            print(f"[lento] analise prontuario {prontuario_id} parte {parte}: {decorrido:.1f}s")
+        html_parte = renderizar_bloco_template(
+            TELAS_ANALISE[tela][0], f"parte_{parte}",
+            dict(ctx, prontuario=prontuario, parcial=False, tela_analise=tela))
+        resposta = app.make_response(html_parte)
+        resposta.headers["Cache-Control"] = "no-store"
+        return resposta
 
     def _enriquecer_competencia_relatorio(comp):
         """Acrescenta a uma competencia (ver montar_contexto_analise) os
@@ -2634,13 +2829,13 @@ def register_routes(app):
             sql += " AND p.aguardando_recebimento_sop = %s"
             params.append(aguardando_sop == "1")
         if busca:
-            sql += " AND (p.numero_prontuario ILIKE %s OR p.paciente_nome ILIKE %s)"
+            sql += f" AND (p.numero_prontuario ILIKE %s OR {sql_sem_acento('p.paciente_nome')} ILIKE {sql_sem_acento('%s')})"
             params += [f"%{busca}%", f"%{busca}%"]
         if numero:
             sql += " AND p.numero_prontuario ILIKE %s"
             params.append(f"%{numero}%")
         if nome:
-            sql += " AND p.paciente_nome ILIKE %s"
+            sql += f" AND {sql_sem_acento('p.paciente_nome')} ILIKE {sql_sem_acento('%s')}"
             params.append(f"%{nome}%")
         if data_inicio:
             sql += " AND p.data_internacao >= %s"
@@ -3210,6 +3405,10 @@ def register_routes(app):
         except ValueError:
             pagina = 1
         prazo = v.escolha(request.args.get("prazo"), "prazo", ("30", "60", "80", "90", "90+"))
+        nome = v.texto(request.args.get("nome"), "nome", 100)
+        numero = v.texto(request.args.get("numero"), "numero do prontuario", 30)
+        data_inicio = v.data_iso(request.args.get("data_inicio"), "data inicial")
+        data_fim = v.data_iso(request.args.get("data_fim"), "data final")
 
         try:
             pendentes = listar_altas_pendentes()
@@ -3217,6 +3416,7 @@ def register_routes(app):
             return resposta_consulta_lenta("Altas", exc)
         if prazo:
             pendentes = [a for a in pendentes if dentro_do_filtro_prazo(a["dias_desde_alta"], prazo)]
+        pendentes = filtrar_altas_por_busca(pendentes, nome, numero, data_inicio, data_fim)
         total = len(pendentes)
 
         # Para exportar o relatorio (PDF/Excel), devolve todos os itens
@@ -3802,6 +4002,16 @@ def register_routes(app):
             return jsonify(listar_profissionais_integra())
         except ERROS_TABELA_OPCIONAL as exc:
             return resposta_tabela_indisponivel("Profissionais", exc)
+
+    @app.route("/api/profissionais/nomes", methods=["GET"])
+    @login_required
+    def api_nomes_profissionais():
+        """So os nomes (busca de profissional no registro de pendencias),
+        carregados pelo navegador quando o formulario e usado."""
+        try:
+            return jsonify(nomes_profissionais_integra())
+        except ERROS_INTEGRA_LENTO as exc:
+            return resposta_consulta_lenta("Profissionais", exc)
 
     # -----------------------------------------------------------
     # API - PROCEDIMENTOS SIGTAP (catalogo, CRUD)

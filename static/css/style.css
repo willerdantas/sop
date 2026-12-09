@@ -138,6 +138,106 @@ ul { list-style: none; margin: 0; padding: 0; }
 }
 
 /* =========================================================
+   TELA DE ANALISE CARREGADA POR PARTES
+   (templates/_analise_partes.html + carregarPartesAnalise em main.js)
+   ========================================================= */
+.parte-analise-carregando {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 92px;
+  padding: 18px;
+}
+
+.parte-carregando-conteudo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--cor-texto-suave);
+  font-size: 14px;
+}
+
+.parte-carregando-logo {
+  position: relative;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.parte-carregando-logo img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  border-radius: 50%;
+  background: var(--cor-branco);
+  padding: 3px;
+  animation: pulse-logo 1.4s ease-in-out infinite;
+}
+
+.parte-carregando-anel {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid var(--cor-borda);
+  border-top-color: var(--cor-teal-var);
+  animation: spin 0.9s linear infinite;
+}
+
+.parte-carregando-logo.pequena { width: 32px; height: 32px; }
+.parte-carregando-logo.pequena img { width: 24px; height: 24px; padding: 2px; }
+
+.parte-analise-erro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--cor-perigo);
+  font-size: 14px;
+}
+
+/* Secao recem-carregada aparece com um leve fade. */
+.parte-analise-carregada { animation: parte-aparecer 0.35s ease-out; }
+@keyframes parte-aparecer {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.progresso-analise {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  background: var(--cor-branco);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-padrao);
+  transition: opacity 0.4s ease;
+}
+
+.progresso-analise.concluido { opacity: 0; pointer-events: none; }
+
+.progresso-analise-corpo { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.progresso-analise-texto { font-size: 13px; color: var(--cor-texto-suave); }
+.progresso-analise-trilho {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--cor-fundo-claro);
+  overflow: hidden;
+}
+.progresso-analise-barra {
+  height: 100%;
+  width: 0;
+  background: var(--gradiente-principal);
+  transition: width 0.3s ease;
+}
+
+/* =========================================================
    LOGIN
    ========================================================= */
 .pagina-login {
@@ -976,7 +1076,8 @@ td.acoes-linha .btn:last-child { margin-right: 0; }
   /* Excecao: o spinner de carregamento e um indicador de status breve e
      essencial (nao decorativo), entao continua girando mesmo com "reduzir
      movimento" ativado. O pulso da logo (puramente decorativo) fica reduzido. */
-  #loading-overlay .loading-ring {
+  #loading-overlay .loading-ring,
+  .parte-carregando-anel {
     animation-duration: 1s !important;
     animation-iteration-count: infinite !important;
   }

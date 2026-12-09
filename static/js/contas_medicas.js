@@ -117,7 +117,36 @@ function construirParamsFiltro(status) {
   return params;
 }
 
+function temFiltroCM() {
+  return ["filtro-nome", "filtro-numero", "filtro-data-inicio", "filtro-data-fim"]
+    .some((id) => document.getElementById(id).value.trim());
+}
+
+/** Lista de um status com os filtros do topo; null se uma busca mais nova
+ * da mesma aba ja substituiu esta (ver apiFetchMaisRecente). */
+function buscarListaCM(chave, status) {
+  return apiFetchMaisRecente(`cm-${chave}`, `/api/prontuarios?${construirParamsFiltro(status).toString()}`);
+}
+
+/** Em caso de erro a aba fica vazia (sem dados antigos de outra busca),
+ * com contador zerado e a mensagem do erro. */
+function falhaAbaCM(aba, e) {
+  CM_CACHE[aba] = [];
+  renderizarAba(aba, 1);
+  const tbody = document.getElementById(`tbody-${aba}`);
+  if (tbody) {
+    tbody.innerHTML = `<tr><td colspan="${CM_COLSPAN[aba]}" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+  }
+}
+
+function definirKpiCM(id, valor) {
+  const kpi = document.getElementById(id);
+  if (kpi) kpi.textContent = valor;
+}
+
+let geracaoFiltroCM = 0;
 async function carregarTudo() {
+  const geracao = ++geracaoFiltroCM;
   await Promise.all([
     carregarAguardando(),
     carregarContas(),
@@ -127,6 +156,7 @@ async function carregarTudo() {
     carregarNaoFaturado(),
     carregarArquivado(),
   ]);
+  if (geracao !== geracaoFiltroCM) return;
 
   const nome = document.getElementById("filtro-nome").value.trim();
   const numero = document.getElementById("filtro-numero").value.trim();
@@ -152,7 +182,10 @@ function renderizarAba(aba, pagina) {
   definirContadorAba(aba, lista.length);
 
   if (!itens.length) {
-    tbody.innerHTML = `<tr><td colspan="${CM_COLSPAN[aba]}" class="vazio-estado">${CM_MENSAGEM_VAZIO[aba]}</td></tr>`;
+    const mensagem = temFiltroCM()
+      ? "Nenhum prontuário encontrado para os filtros informados."
+      : CM_MENSAGEM_VAZIO[aba];
+    tbody.innerHTML = `<tr><td colspan="${CM_COLSPAN[aba]}" class="vazio-estado">${esc(mensagem)}</td></tr>`;
     return;
   }
   tbody.innerHTML = itens.map(CM_LINHA[aba]).join("");
@@ -248,7 +281,7 @@ const CM_LINHA = {
       <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
       <td class="acoes-linha">
         ${USUARIO_PERFIL === "auditor_c_med" ? "-" : `
-        <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
+        <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
         <button class="btn btn-verde-agua btn-sm" onclick="devolverParaSOP(${esc(p.id)})">Devolver p/ SOP</button>
         <button class="btn btn-primario btn-sm" onclick="enviarParaAuditoria(${esc(p.id)})">Enviar para Auditoria</button>
         <button class="btn btn-secundario btn-sm" onclick="prontuarioFaturado(${esc(p.id)})">Prontuário Faturado</button>
@@ -290,7 +323,7 @@ const CM_LINHA = {
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td>${esc(p.finalizado_usuario_nome || "-")}</td>
       <td class="acoes-linha">
-        <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
+        <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
         <button class="btn btn-verde-agua btn-sm" onclick="devolverParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
         <button class="btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
       </td>
@@ -308,7 +341,7 @@ const CM_LINHA = {
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td>${esc(p.nao_faturado_usuario_nome || "-")}</td>
       <td class="acoes-linha">
-        <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
+        <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
         <button class="btn btn-verde-agua btn-sm" onclick="devolverParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
         <button class="btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
       </td>
@@ -329,7 +362,7 @@ const CM_LINHA = {
           ? `<span class="badge badge-ok">Recebido ${esc(formatarData(p.recebido_nac_em))}</span>`
           : `<span class="badge badge-media">Aguardando confirmação</span>`}</td>
       <td class="acoes-linha">
-        <button class="btn btn-outline btn-sm" onclick="location.href='/analise_c_medicas/${esc(p.id)}'">Analisar</button>
+        <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
       </td>
     </tr>
   `,
@@ -342,7 +375,8 @@ async function carregarAguardando() {
   const contador = document.getElementById("contador-aguardando");
   const contadorNac = document.getElementById("contador-devolvido-nac");
   try {
-    const lista = await apiFetch(`/api/prontuarios?${construirParamsFiltro("contas_medicas").toString()}`);
+    const lista = await buscarListaCM("aguardando", "contas_medicas");
+    if (lista === null) return;
     const semConfirmacao = lista.filter((p) => !p.recebido_contas_medicas_em);
     // Mesma logica para os dois: quem enviou por ultimo para contas_medicas
     // foi o SOP ou o NAC (origem_contas_medicas), cada um na sua aba.
@@ -353,8 +387,10 @@ async function carregarAguardando() {
     renderizarAba("aguardando", 1);
     renderizarAba("devolvido-nac", 1);
   } catch (e) {
-    if (tbody) tbody.innerHTML = `<tr><td colspan="8" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
-    if (tbodyNac) tbodyNac.innerHTML = `<tr><td colspan="8" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    if (contador) contador.textContent = "0 pendente(s)";
+    if (contadorNac) contadorNac.textContent = "0 pendente(s)";
+    falhaAbaCM("aguardando", e);
+    falhaAbaCM("devolvido-nac", e);
   }
 }
 
@@ -373,17 +409,19 @@ async function carregarContas() {
   const tbody = document.getElementById("tbody-contas");
   if (!tbody) return;
   try {
-    const lista = await apiFetch(`/api/prontuarios?${construirParamsFiltro("contas_medicas").toString()}`);
+    const lista = await buscarListaCM("contas", "contas_medicas");
+    if (lista === null) return;
     CM_CACHE["contas"] = lista.filter((p) => p.recebido_contas_medicas_em);
-    const kpi = document.getElementById("kpi-total-contas");
-    if (kpi) kpi.textContent = lista.length;
+    definirKpiCM("kpi-total-contas", lista.length);
     renderizarAba("contas", 1);
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    definirKpiCM("kpi-total-contas", 0);
+    falhaAbaCM("contas", e);
   }
 }
 
 async function analisarEMigrarFaturamento(id) {
+  mostrarOverlayCarregamento();
   try {
     await apiFetch(`/api/prontuarios/${id}/mover`, {
       method: "POST",
@@ -392,20 +430,21 @@ async function analisarEMigrarFaturamento(id) {
   } catch (e) {
     // Pendencias em aberto ou outro bloqueio: segue para a analise mesmo assim.
   }
-  window.location.href = `/analise_c_medicas/${id}`;
+  navegarComCarregamento(`/analise_c_medicas/${id}`);
 }
 
 async function carregarFaturamento() {
   const tbody = document.getElementById("tbody-faturamento");
   if (!tbody) return;
   try {
-    const lista = await apiFetch(`/api/prontuarios?${construirParamsFiltro("pronto_faturamento").toString()}`);
+    const lista = await buscarListaCM("faturamento", "pronto_faturamento");
+    if (lista === null) return;
     CM_CACHE["faturamento"] = lista;
-    const kpi = document.getElementById("kpi-total-faturamento");
-    if (kpi) kpi.textContent = lista.length;
+    definirKpiCM("kpi-total-faturamento", lista.length);
     renderizarAba("faturamento", 1);
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    definirKpiCM("kpi-total-faturamento", 0);
+    falhaAbaCM("faturamento", e);
   }
 }
 
@@ -439,10 +478,12 @@ async function carregarFaturados() {
   const tbody = document.getElementById("tbody-faturados");
   if (!tbody) return;
   try {
-    CM_CACHE["faturados"] = await apiFetch(`/api/prontuarios?${construirParamsFiltro("finalizado").toString()}`);
+    const lista = await buscarListaCM("faturados", "finalizado");
+    if (lista === null) return;
+    CM_CACHE["faturados"] = lista;
     renderizarAba("faturados", 1);
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    falhaAbaCM("faturados", e);
   }
 }
 
@@ -473,10 +514,12 @@ async function carregarNaoFaturado() {
   const tbody = document.getElementById("tbody-nao-faturado");
   if (!tbody) return;
   try {
-    CM_CACHE["nao-faturado"] = await apiFetch(`/api/prontuarios?${construirParamsFiltro("nao_faturado").toString()}`);
+    const lista = await buscarListaCM("nao-faturado", "nao_faturado");
+    if (lista === null) return;
+    CM_CACHE["nao-faturado"] = lista;
     renderizarAba("nao-faturado", 1);
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    falhaAbaCM("nao-faturado", e);
   }
 }
 
@@ -484,10 +527,12 @@ async function carregarArquivado() {
   const tbody = document.getElementById("tbody-arquivado");
   if (!tbody) return;
   try {
-    CM_CACHE["arquivado"] = await apiFetch(`/api/prontuarios?${construirParamsFiltro("nac").toString()}`);
+    const lista = await buscarListaCM("arquivado", "nac");
+    if (lista === null) return;
+    CM_CACHE["arquivado"] = lista;
     renderizarAba("arquivado", 1);
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    falhaAbaCM("arquivado", e);
   }
 }
 
@@ -521,23 +566,25 @@ async function carregarAuditoria() {
   const tbody = document.getElementById("tbody-auditoria");
   if (!tbody) return;
   try {
-    const lista = await apiFetch(`/api/prontuarios?${construirParamsFiltro("auditoria").toString()}`);
+    const lista = await buscarListaCM("auditoria", "auditoria");
+    if (lista === null) return;
     CM_CACHE["auditoria"] = lista;
-    const kpi = document.getElementById("kpi-total-auditoria");
-    if (kpi) kpi.textContent = lista.length;
+    definirKpiCM("kpi-total-auditoria", lista.length);
     renderizarAba("auditoria", 1);
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    definirKpiCM("kpi-total-auditoria", 0);
+    falhaAbaCM("auditoria", e);
   }
 }
 
 async function analisarAuditoria(id) {
+  mostrarOverlayCarregamento();
   try {
     await apiFetch(`/api/prontuarios/${id}/registrar-analise-auditoria`, { method: "POST" });
   } catch (e) {
     // Nao bloqueia a navegacao se o registro falhar.
   }
-  window.location.href = `/analise_c_medicas/${id}`;
+  navegarComCarregamento(`/analise_c_medicas/${id}`);
 }
 
 async function enviarParaFaturamento(id) {

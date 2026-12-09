@@ -1,0 +1,32 @@
+{# Carregamento por partes da tela de analise (ver TELAS_ANALISE em app.py e
+   carregarPartesAnalise em static/js/main.js). Importar "with context"
+   (usa logo_carregamento, do context processor). #}
+
+{# Lugar de uma secao ainda nao carregada: a logo animada e o nome da secao.
+   card=False para secoes que ficam dentro de outro card/formulario. #}
+{% macro placeholder(nome, titulo, card=True) -%}
+<div class="parte-analise-carregando{{ ' card-branco' if card }}" data-parte-analise="{{ nome }}"
+     data-parte-titulo="{{ titulo }}" aria-busy="true">
+  <div class="parte-carregando-conteudo">
+    <span class="parte-carregando-logo" aria-hidden="true">
+      <span class="parte-carregando-anel"></span>
+      <img src="{{ url_for('static', filename='img/' + logo_carregamento) }}" alt="">
+    </span>
+    <span class="parte-carregando-texto">Carregando {{ titulo }}...</span>
+  </div>
+</div>
+{%- endmacro %}
+
+{# Barra no topo da pagina com o andamento geral (some ao terminar). #}
+{% macro progresso(total) -%}
+<div class="progresso-analise" id="progresso-analise" role="status" aria-live="polite">
+  <span class="parte-carregando-logo pequena" aria-hidden="true">
+    <span class="parte-carregando-anel"></span>
+    <img src="{{ url_for('static', filename='img/' + logo_carregamento) }}" alt="">
+  </span>
+  <div class="progresso-analise-corpo">
+    <span class="progresso-analise-texto" id="progresso-analise-texto">Carregando a análise: 0 de {{ total }} seções</span>
+    <div class="progresso-analise-trilho"><div class="progresso-analise-barra" id="progresso-analise-barra"></div></div>
+  </div>
+</div>
+{%- endmacro %}

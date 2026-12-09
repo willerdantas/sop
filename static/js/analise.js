@@ -7,6 +7,7 @@
 let pendenciasAbertasCount = 0;
 
 document.addEventListener("DOMContentLoaded", () => {
+  carregarPartesAnalise();
   carregarPendencias();
   carregarHistorico();
   configurarBuscaProfissional();
@@ -15,6 +16,7 @@ document.addEventListener("DOMContentLoaded", () => {
   configurarEdicaoLocalizacaoFisica();
 
   document.getElementById("btn-nova-pendencia").addEventListener("click", () => {
+    carregarProfissionaisCadastrados().catch(() => {});
     limparBuscaProfissional();
     carregarPrescricoesPendencia(PRONTUARIO_ID);
     carregarEvolucoesPendencia(PRONTUARIO_ID);
@@ -189,13 +191,15 @@ async function carregarHistorico() {
 /** Filtro em tempo real do Histórico de Exames: digitar esconde as linhas
  * da tabela cujo texto nao contem o termo digitado. */
 function configurarFiltroHistoricoExames() {
-  const input = document.getElementById("filtro-historico-exames");
-  const tbody = document.getElementById("tbody-historico-exames");
-  const vazio = document.getElementById("vazio-filtro-historico-exames");
-  if (!input || !tbody) return;
-  const linhas = Array.from(tbody.querySelectorAll("tr"));
-
-  input.addEventListener("input", () => {
+  // Delegado no document: a tabela de exames chega depois (tela carregada
+  // por partes).
+  document.addEventListener("input", (ev) => {
+    if (!ev.target || ev.target.id !== "filtro-historico-exames") return;
+    const input = ev.target;
+    const tbody = document.getElementById("tbody-historico-exames");
+    const vazio = document.getElementById("vazio-filtro-historico-exames");
+    if (!tbody) return;
+    const linhas = Array.from(tbody.querySelectorAll("tr"));
     const termo = input.value.trim().toLowerCase();
     let visiveis = 0;
     linhas.forEach((linha) => {

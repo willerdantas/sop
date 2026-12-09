@@ -11,6 +11,8 @@ registro oficial do hospital e NUNCA deve ser alterado por aqui.
 """
 import os
 
+import time
+
 import psycopg2
 import psycopg2.extras
 import psycopg2.pool
@@ -43,6 +45,9 @@ TABELAS_INTEGRA_OPCIONAIS = (
 # quem administra o ISIVITA. Quando o indice for criado la, isto pode
 # voltar a 60000.
 INTEGRA_TIMEOUT_MS = 150000
+# Quanto tempo uma requisicao espera por uma conexao livre no pool do
+# sistema hospitalar antes de desistir (ver get_conn_integra).
+ESPERA_POOL_INTEGRA_SEGUNDOS = 20
 
 _pool = None
 _pool_integra = None
@@ -334,7 +339,18 @@ def descartar_transacao():
 def get_conn_integra():
     if "db_conn_integra" not in g:
         g.db_pool_integra = _pool_integra
-        conn = _pool_integra.getconn()
+        # Pool cheio (ex.: varias partes da tela de analise carregando ao
+        # mesmo tempo): espera um pouco uma conexao ser devolvida em vez de
+        # falhar na hora.
+        limite = time.monotonic() + ESPERA_POOL_INTEGRA_SEGUNDOS
+        while True:
+            try:
+                conn = _pool_integra.getconn()
+                break
+            except psycopg2.pool.PoolError:
+                if time.monotonic() >= limite:
+                    raise
+                time.sleep(0.1)
         conn.set_session(readonly=True, autocommit=True)
         g.db_conn_integra = conn
     return g.db_conn_integra

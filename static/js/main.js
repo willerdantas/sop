@@ -14,14 +14,16 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 /** AIH (analises SOP, Contas Medicas e Unidade): clicar em qualquer linha
- * da AIH mostra/esconde a anamnese (renderizada pelo servidor, escondida). */
+ * da AIH mostra/esconde a anamnese (renderizada pelo servidor, escondida).
+ * Delegado no document: vale tambem para a AIH carregada depois (tela de
+ * analise carregada por partes). */
 function initToggleAnamneseAih() {
-  document.querySelectorAll(".linha-aih").forEach((linha) => {
-    linha.addEventListener("click", () => {
-      const anamnese = linha.parentElement.querySelector(".linha-anamnese-aih");
-      if (!anamnese) return;
-      anamnese.style.display = anamnese.style.display === "none" ? "" : "none";
-    });
+  document.addEventListener("click", (ev) => {
+    const linha = ev.target.closest(".linha-aih");
+    if (!linha) return;
+    const anamnese = linha.parentElement.querySelector(".linha-anamnese-aih");
+    if (!anamnese) return;
+    anamnese.style.display = anamnese.style.display === "none" ? "" : "none";
   });
 }
 
@@ -81,6 +83,11 @@ function initPageTransition() {
   window.addEventListener("load", () => {
     setTimeout(() => overlay.classList.add("hidden"), 280);
   });
+  // Voltar pelo navegador (pagina restaurada do cache): o overlay mostrado
+  // ao sair nao pode ficar na frente da pagina.
+  window.addEventListener("pageshow", (ev) => {
+    if (ev.persisted) overlay.classList.add("hidden");
+  });
 
   // Intercepta cliques em links internos de navegacao para mostrar
   // o overlay antes de trocar de pagina.
@@ -103,6 +110,13 @@ function initPageTransition() {
       overlay.classList.remove("hidden");
     });
   });
+}
+
+/** Mostra a logo de carregamento e so entao troca de pagina (usado nos
+ * botoes "Analisar", que abrem a tela de analise). */
+function navegarComCarregamento(url) {
+  mostrarOverlayCarregamento();
+  setTimeout(() => { window.location.href = url; }, 60);
 }
 
 function mostrarOverlayCarregamento() {
@@ -191,6 +205,23 @@ async function apiFetch(url, options = {}) {
     throw erro;
   }
   return payload;
+}
+
+/** Como apiFetch, mas para listas recarregadas pelos filtros: se outra
+ * chamada com a mesma 'chave' comecar antes desta terminar, devolve null
+ * (resposta desatualizada) para que quem chamou nao sobrescreva a tela com
+ * o resultado de uma busca antiga. */
+const _ultimaRequisicaoPorChave = {};
+async function apiFetchMaisRecente(chave, url, options = {}) {
+  const id = (_ultimaRequisicaoPorChave[chave] || 0) + 1;
+  _ultimaRequisicaoPorChave[chave] = id;
+  try {
+    const dados = await apiFetch(url, options);
+    return _ultimaRequisicaoPorChave[chave] === id ? dados : null;
+  } catch (e) {
+    if (_ultimaRequisicaoPorChave[chave] !== id) return null;
+    throw e;
+  }
 }
 
 function formatarData(isoString) {
@@ -355,23 +386,52 @@ function badgeStatusPendencia(status) {
  * pendencias no SOP e em Contas Medicas). So aceita um profissional
  * selecionado na lista de resultados - texto livre nao e submetido.
  * Espera os elementos #input-busca-profissional, #input-profissional-selecionado
- * e #resultados-profissional, alem do array global PROFISSIONAIS_CADASTRADOS.
+ * e #resultados-profissional. A lista de nomes (PROFISSIONAIS_CADASTRADOS)
+ * vem de /api/profissionais/nomes so quando for usada (pode ter milhares de
+ * nomes e deixava a abertura da tela de analise lenta).
  */
-function configurarBuscaProfissional() {
-  const inputBusca = document.getElementById("input-busca-profissional");
-  const inputSelecionado = document.getElementById("input-profissional-selecionado");
-  const resultados = document.getElementById("resultados-profissional");
-  if (!inputBusca) return;
+let PROFISSIONAIS_CADASTRADOS = null;
+let _promessaProfissionais = null;
+function carregarProfissionaisCadastrados() {
+  if (!_promessaProfissionais) {
+    _promessaProfissionais = apiFetch("/api/profissionais/nomes")
+      .then((lista) => (PROFISSIONAIS_CADASTRADOS = lista || []))
+      .catch((e) => { _promessaProfissionais = null; throw e; });
+  }
+  return _promessaProfissionais;
+}
 
-  inputBusca.addEventListener("input", () => {
+let _buscaProfissionalLigada = false;
+function configurarBuscaProfissional() {
+  // Delegado no document (uma vez so): o campo pode chegar depois, com o
+  // formulario de pendencia (tela de analise carregada por partes).
+  if (_buscaProfissionalLigada) return;
+  _buscaProfissionalLigada = true;
+  document.addEventListener("input", async (ev) => {
+    if (!ev.target || ev.target.id !== "input-busca-profissional") return;
+    const inputBusca = ev.target;
+    const inputSelecionado = document.getElementById("input-profissional-selecionado");
+    const resultados = document.getElementById("resultados-profissional");
+    if (!inputSelecionado || !resultados) return;
     inputSelecionado.value = "";
     // Sem acento e sem diferenciar maiusculas; a lista vem do sistema
     // hospitalar e pode ter milhares de nomes, entao mostra so os primeiros.
     const semAcento = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    const valor = semAcento(inputBusca.value.trim());
+    const digitado = inputBusca.value.trim();
+    const valor = semAcento(digitado);
     if (!valor) {
       resultados.innerHTML = "";
       return;
+    }
+    if (PROFISSIONAIS_CADASTRADOS === null) {
+      resultados.textContent = "Carregando profissionais...";
+      try {
+        await carregarProfissionaisCadastrados();
+      } catch (e) {
+        resultados.textContent = `Erro ao carregar profissionais: ${e.message}`;
+        return;
+      }
+      if (inputBusca.value.trim() !== digitado) return; // outra digitacao ja tratou
     }
     const encontrados = PROFISSIONAIS_CADASTRADOS.filter((nome) => semAcento(nome).includes(valor));
     if (!encontrados.length) {
@@ -684,9 +744,10 @@ function preencherPendencia({ isnClinica, dataHora, profissionalNome, resumo }) 
       `${d.getUTCFullYear()}-${dois(d.getUTCMonth() + 1)}-${dois(d.getUTCDate())}`;
   }
 
-  if (profissionalNome && typeof PROFISSIONAIS_CADASTRADOS !== "undefined"
-      && PROFISSIONAIS_CADASTRADOS.includes(profissionalNome)) {
-    selecionarProfissional(profissionalNome);
+  if (profissionalNome) {
+    carregarProfissionaisCadastrados()
+      .then((lista) => { if (lista.includes(profissionalNome)) selecionarProfissional(profissionalNome); })
+      .catch(() => { /* sem lista: o profissional fica para o usuario escolher */ });
   }
 
   removerResumoPendencia();
@@ -698,13 +759,17 @@ function preencherPendencia({ isnClinica, dataHora, profissionalNome, resumo }) 
 /** Clicar numa linha de prescricao mostra/esconde a linha com os itens
  * (renderizada pelo servidor, ja escondida por padrao). Usado em
  * analise.html (SOP) e analise_c_medicas.html (Contas Medicas). */
+let _toggleItensPrescricaoLigado = false;
 function configurarToggleItensPrescricao() {
-  document.querySelectorAll(".linha-prescricao").forEach((linha) => {
-    linha.addEventListener("click", () => {
-      const linhaItens = linha.nextElementSibling;
-      if (!linhaItens || !linhaItens.classList.contains("linha-itens-prescricao")) return;
-      linhaItens.style.display = linhaItens.style.display === "none" ? "" : "none";
-    });
+  // Delegado no document (uma vez so): vale para linhas carregadas depois.
+  if (_toggleItensPrescricaoLigado) return;
+  _toggleItensPrescricaoLigado = true;
+  document.addEventListener("click", (ev) => {
+    const linha = ev.target.closest(".linha-prescricao");
+    if (!linha) return;
+    const linhaItens = linha.nextElementSibling;
+    if (!linhaItens || !linhaItens.classList.contains("linha-itens-prescricao")) return;
+    linhaItens.style.display = linhaItens.style.display === "none" ? "" : "none";
   });
   configurarToggleTextoEvolucao();
 }
@@ -713,8 +778,10 @@ function configurarToggleItensPrescricao() {
  * texto so e buscado no servidor na primeira vez que a linha e aberta
  * (pode ser grande); depois fica guardado na propria linha. */
 function configurarToggleTextoEvolucao() {
-  document.querySelectorAll(".linha-evolucao").forEach((linha) => {
-    linha.addEventListener("click", async () => {
+  document.addEventListener("click", async (ev) => {
+    const linha = ev.target.closest(".linha-evolucao");
+    if (!linha) return;
+    {
       const linhaTexto = linha.nextElementSibling;
       if (!linhaTexto || !linhaTexto.classList.contains("linha-texto-evolucao")) return;
       const abrir = linhaTexto.style.display === "none";
@@ -739,7 +806,7 @@ function configurarToggleTextoEvolucao() {
       } finally {
         delete linha.dataset.carregando;
       }
-    });
+    }
   });
 }
 
@@ -823,12 +890,16 @@ function atualizarControlesPaginacao(prefixo, pagina, totalPaginas) {
  * Contas Medicas/NAC - ver #localizacao-fisica-valor e
  * #btn-editar-localizacao-fisica nos templates). Exige um global
  * PRONTUARIO_ID (ja definido em analise.html/analise_c_medicas.html). */
+let _edicaoLocalizacaoFisicaLigada = false;
 function configurarEdicaoLocalizacaoFisica() {
-  const botao = document.getElementById("btn-editar-localizacao-fisica");
-  const valorEl = document.getElementById("localizacao-fisica-valor");
-  if (!botao || !valorEl) return;
-
-  botao.addEventListener("click", async () => {
+  // Delegado no document (uma vez so): o botao pode chegar depois, com os
+  // dados do prontuario (tela de analise carregada por partes).
+  if (_edicaoLocalizacaoFisicaLigada) return;
+  _edicaoLocalizacaoFisicaLigada = true;
+  document.addEventListener("click", async (ev) => {
+    if (!ev.target.closest("#btn-editar-localizacao-fisica")) return;
+    const valorEl = document.getElementById("localizacao-fisica-valor");
+    if (!valorEl) return;
     const nova = prompt("Localização física do prontuário:", valorEl.dataset.valor || "");
     if (nova === null) return;
     try {
@@ -842,4 +913,117 @@ function configurarEdicaoLocalizacaoFisica() {
       alert(e.message);
     }
   });
+}
+
+/* ---------------------------------------------------------
+ * TELA DE ANALISE CARREGADA POR PARTES (SOP e Contas Medicas)
+ * A pagina chega so com o esqueleto: cada secao e um lugar
+ * [data-parte-analise="<parte>"] com a logo animada (ver
+ * templates/_analise_partes.html). Aqui cada secao e buscada em
+ * /analise/<id>/parte/<tela>/<parte> e entra na pagina assim que chega,
+ * sem esperar as outras. Usa os globais PRONTUARIO_ID, TELA_ANALISE e
+ * PARTES_ANALISE (na ordem de carregamento) definidos no template.
+ * --------------------------------------------------------- */
+
+// Poucas por vez: cada secao usa uma conexao do pool do sistema hospitalar.
+const CONCORRENCIA_PARTES_ANALISE = 3;
+
+let _partesAnaliseIniciadas = false;
+async function carregarPartesAnalise() {
+  if (typeof PARTES_ANALISE === "undefined" || !PARTES_ANALISE.length) return;
+  if (_partesAnaliseIniciadas) return;
+  _partesAnaliseIniciadas = true;
+  const total = PARTES_ANALISE.length;
+  const fila = [...PARTES_ANALISE];
+  let concluidas = 0;
+  let falhas = 0;
+
+  const atualizarProgresso = () => {
+    const texto = document.getElementById("progresso-analise-texto");
+    const barra = document.getElementById("progresso-analise-barra");
+    if (texto) texto.textContent = `Carregando a análise: ${concluidas} de ${total} seções`;
+    if (barra) barra.style.width = `${Math.round((concluidas / total) * 100)}%`;
+  };
+  atualizarProgresso();
+
+  async function trabalhador() {
+    while (fila.length) {
+      const parte = fila.shift();
+      if (!(await carregarParteAnalise(parte))) falhas += 1;
+      concluidas += 1;
+      atualizarProgresso();
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(CONCORRENCIA_PARTES_ANALISE, total) }, trabalhador));
+
+  const progresso = document.getElementById("progresso-analise");
+  if (progresso) {
+    if (falhas) {
+      const texto = document.getElementById("progresso-analise-texto");
+      if (texto) texto.textContent = `Análise carregada com ${falhas} seção(ões) com erro: use "Tentar novamente" na seção.`;
+    } else {
+      progresso.classList.add("concluido");
+      setTimeout(() => progresso.remove(), 450);
+    }
+  }
+  document.dispatchEvent(new CustomEvent("analise:concluida", { detail: { falhas } }));
+}
+
+/** Busca e coloca na pagina UMA secao. true se deu certo. */
+async function carregarParteAnalise(parte) {
+  // Nomes das partes sao fixos ([a-z_], ver TELAS_ANALISE em app.py).
+  const lugar = document.querySelector(`[data-parte-analise="${parte}"]`);
+  if (!lugar) return true;
+  const url = `/analise/${encodeURIComponent(PRONTUARIO_ID)}/parte/`
+    + `${encodeURIComponent(TELA_ANALISE)}/${encodeURIComponent(parte)}`;
+  try {
+    const resp = await fetch(url, { credentials: "same-origin" });
+    // Sessao expirada: o servidor manda para o login; recarrega a pagina
+    // inteira em vez de colocar a tela de login dentro da secao.
+    if (resp.redirected && new URL(resp.url).pathname === "/login") {
+      window.location.reload();
+      return false;
+    }
+    const texto = await resp.text();
+    if (!resp.ok) throw new Error(texto.trim().slice(0, 300) || `Erro HTTP ${resp.status}`);
+
+    const molde = document.createElement("template");
+    molde.innerHTML = texto;
+    Array.from(molde.content.children).forEach((el) => el.classList.add("parte-analise-carregada"));
+    lugar.replaceWith(molde.content);
+
+    if (parte === "form_pendencia") {
+      const botao = document.getElementById("btn-nova-pendencia");
+      if (botao) { botao.disabled = false; botao.removeAttribute("title"); }
+    }
+    document.dispatchEvent(new CustomEvent("analise:parte-carregada", { detail: { parte } }));
+    return true;
+  } catch (e) {
+    mostrarErroParteAnalise(lugar, parte, e.message);
+    return false;
+  }
+}
+
+/** Troca a logo de carregamento da secao por uma mensagem de erro com o
+ * botao "Tentar novamente" (busca so aquela secao de novo). */
+function mostrarErroParteAnalise(lugar, parte, mensagem) {
+  const titulo = lugar.dataset.parteTitulo || parte;
+  const conteudoOriginal = lugar.innerHTML;
+  lugar.removeAttribute("aria-busy");
+  lugar.innerHTML = "";
+  const caixa = document.createElement("div");
+  caixa.className = "parte-analise-erro";
+  const texto = document.createElement("span");
+  texto.textContent = `Não foi possível carregar ${titulo}: ${mensagem}`;
+  const botao = document.createElement("button");
+  botao.type = "button";
+  botao.className = "btn btn-outline btn-sm";
+  botao.textContent = "Tentar novamente";
+  botao.addEventListener("click", async () => {
+    lugar.innerHTML = conteudoOriginal;
+    lugar.setAttribute("aria-busy", "true");
+    await carregarParteAnalise(parte);
+  });
+  caixa.append(texto, botao);
+  lugar.appendChild(caixa);
 }
