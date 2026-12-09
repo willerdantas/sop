@@ -77,22 +77,22 @@
       {% endif %}
       {% if 'pacientes_internados' in paginas_permitidas %}
       <a class="sidebar-item {{ 'ativo' if active_page=='pacientes_internados' }}" href="{{ url_for('pacientes_internados') }}" data-nav>
-        {{ icons.icone('building') }} <span>Pacientes Internados</span>
+        {{ icons.icone('hospital-cross') }} <span>Pacientes Internados</span>
       </a>
       {% endif %}
       {% if 'painel_monitoramento_sop' in paginas_permitidas %}
       <a class="sidebar-item {{ 'ativo' if active_page=='painel_monitoramento_sop' }}" href="{{ url_for('painel_monitoramento_sop') }}" data-nav>
-        {{ icons.icone('check') }} <span>Monitoramento SOP</span>
+        {{ icons.icone('line-chart') }} <span>Monitoramento SOP</span>
       </a>
       {% endif %}
       {% if 'painel_monitoramento_contas_medicas' in paginas_permitidas %}
       <a class="sidebar-item {{ 'ativo' if active_page=='painel_monitoramento_contas_medicas' }}" href="{{ url_for('painel_monitoramento_contas_medicas') }}" data-nav>
-        {{ icons.icone('check') }} <span>Monitoramento Contas Médicas</span>
+        {{ icons.icone('line-chart') }} <span>Monitoramento Contas Médicas</span>
       </a>
       {% endif %}
       {% if abas_cadastros %}
       <a class="sidebar-item {{ 'ativo' if active_page in paginas_cadastros }}" href="{{ url_for('cadastros') }}" data-nav>
-        {{ icons.icone('database') }} <span>Cadastros</span>
+        {{ icons.icone('clipboard') }} <span>Cadastros</span>
       </a>
       {% endif %}
       {% if usuario_perfil == 'admin' %}
