@@ -280,6 +280,8 @@ CREATE TABLE IF NOT EXISTS prontuarios (
 
 ALTER TABLE prontuarios DROP CONSTRAINT IF EXISTS prontuarios_unidade_id_fkey;
 ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS integra_isn_internacao_leito BIGINT UNIQUE;
+ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS integra_isn_internacao BIGINT; -- isn_internacao (ver migracoes.sql)
+CREATE INDEX IF NOT EXISTS idx_prontuarios_isn_internacao ON prontuarios(integra_isn_internacao);
 ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS destino VARCHAR(60);
 ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS recebido_contas_medicas_em TIMESTAMP;
 ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS recebido_contas_medicas_usuario_id INTEGER REFERENCES usuarios(id);

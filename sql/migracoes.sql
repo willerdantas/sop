@@ -237,3 +237,26 @@ UPDATE prontuario_procedimentos pp
    SET codigo_sigtap = left(ps.codigo, 10), descricao_sigtap = ps.descricao
   FROM procedimentos_sigtap ps
  WHERE ps.id = pp.procedimento_id AND pp.codigo_sigtap IS NULL;
+
+-- Numero da internacao (isn_internacao do sistema hospitalar) gravado no
+-- prontuario e indexado: a tela Analisar (SOP e Contas Medicas) consulta
+-- tudo por ele, sem resolver de novo pelo leito (integra_isn_internacao_leito)
+-- a cada secao. Prontuarios antigos sao preenchidos na primeira consulta.
+ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS integra_isn_internacao BIGINT;
+CREATE INDEX IF NOT EXISTS idx_prontuarios_isn_internacao ON prontuarios(integra_isn_internacao);
+-- Se o leito de origem do prontuario for corrigido direto no banco, o
+-- numero da internacao gravado deixa de valer: limpa para ser resolvido de
+-- novo pelo leito na proxima consulta (ver isn_internacao_do_prontuario).
+CREATE OR REPLACE FUNCTION limpar_isn_internacao_prontuario() RETURNS trigger AS $$
+BEGIN
+    IF NEW.integra_isn_internacao_leito IS DISTINCT FROM OLD.integra_isn_internacao_leito
+       AND NEW.integra_isn_internacao IS NOT DISTINCT FROM OLD.integra_isn_internacao THEN
+        NEW.integra_isn_internacao := NULL;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS trg_limpar_isn_internacao ON prontuarios;
+CREATE TRIGGER trg_limpar_isn_internacao
+    BEFORE UPDATE OF integra_isn_internacao_leito ON prontuarios
+    FOR EACH ROW EXECUTE FUNCTION limpar_isn_internacao_prontuario();

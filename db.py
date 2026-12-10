@@ -306,10 +306,18 @@ def verificar_schema_integra(dsn, schema):
                 (schema, list(TABELAS_INTEGRA + TABELAS_INTEGRA_OPCIONAIS)),
             )
             encontradas = {linha[0] for linha in cur.fetchall()}
+            try:
+                sem_indice = tabelas_sem_indice_internacao(cur, schema)
+            except psycopg2.Error:
+                conn.rollback()
+                sem_indice = []  # so um aviso: sem acesso ao catalogo, nao checa
     except (psycopg2.Error, UnicodeDecodeError) as exc:
         return _mensagem_erro(exc)
     finally:
         conn.close()
+    if sem_indice:
+        print(f'[aviso] schema "{schema}" sem indice por isn_internacao em {", ".join(sem_indice)}: '
+              "a tela Analisar fica lenta em internacoes grandes (ver sql/indices_integra.sql).")
     faltando = [t for t in TABELAS_INTEGRA if t not in encontradas]
     if faltando:
         return f'O schema "{schema}" não tem as tabelas: {", ".join(faltando)}.'
@@ -318,6 +326,32 @@ def verificar_schema_integra(dsn, schema):
         print(f'[aviso] schema "{schema}" sem acesso as tabelas opcionais {", ".join(opcionais)}: '
               "profissionais/prescricoes/evolucoes ficam indisponiveis (ver sql/permissoes.sql).")
     return None
+
+
+# Tabelas do sistema hospitalar que a tela Analisar filtra por numero da
+# internacao: sem indice comecando por isn_internacao, cada abertura da tela
+# le a tabela inteira (ver sql/indices_integra.sql, executado pelo DBA).
+TABELAS_INDICE_INTERNACAO = (
+    "t_internacao_leito", "t_exame_solic", "t_admissao", "t_internacao_alta",
+    "t_prescricao_pep", "t_internacao_evolucao",
+)
+
+
+def tabelas_sem_indice_internacao(cur, schema):
+    """Tabelas de TABELAS_INDICE_INTERNACAO (existentes no schema) sem
+    nenhum indice cuja 1a coluna seja isn_internacao."""
+    cur.execute(
+        """SELECT t.relname,
+                  bool_or(a.attname = 'isn_internacao') AS indexada
+           FROM pg_class t
+           JOIN pg_namespace n ON n.oid = t.relnamespace
+           LEFT JOIN pg_index i ON i.indrelid = t.oid
+           LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = i.indkey[0]
+           WHERE n.nspname = %s AND t.relname = ANY(%s) AND t.relkind IN ('r', 'p')
+           GROUP BY t.relname""",
+        (schema, list(TABELAS_INDICE_INTERNACAO)),
+    )
+    return sorted(nome for nome, indexada in cur.fetchall() if not indexada)
 
 
 COLUNAS_USUARIOS_INTEGRA = ("usuario", "identificacao", "nome")

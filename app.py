@@ -346,20 +346,28 @@ def isn_internacao_por_leito(isns_internacao_leito):
 
 
 def anexar_isn_internacao(linhas):
-    """Preenche 'isn_internacao' (numero real da internacao, ver
-    isn_internacao_por_leito) nos prontuarios. Nunca derruba a lista: se a
-    consulta ao sistema hospitalar falhar, o campo fica ausente."""
-    try:
-        mapa = isn_internacao_por_leito(
-            r["integra_isn_internacao_leito"] for r in linhas if r.get("integra_isn_internacao_leito")
-        )
-    except psycopg2.Error as exc:
-        db.descartar_transacao()
-        print(f"[aviso] numero da internacao nao obtido: {exc}".strip())
-        mapa = {}
+    """Preenche 'isn_internacao' (numero real da internacao) nos prontuarios:
+    o gravado em integra_isn_internacao quando a linha o tiver; senao resolve
+    pelo leito (isn_internacao_por_leito) e grava nos prontuarios que vieram
+    com a coluna vazia. Nunca derruba a lista: se a consulta ao sistema
+    hospitalar falhar, o campo fica vazio."""
+    faltando = [r for r in linhas
+                if not r.get("integra_isn_internacao") and r.get("integra_isn_internacao_leito")]
+    mapa = {}
+    if faltando:
+        try:
+            mapa = isn_internacao_por_leito(r["integra_isn_internacao_leito"] for r in faltando)
+        except psycopg2.Error as exc:
+            db.descartar_transacao()
+            print(f"[aviso] numero da internacao nao obtido: {exc}".strip())
     for r in linhas:
+        if r.get("integra_isn_internacao"):
+            r["isn_internacao"] = int(r["integra_isn_internacao"])
+            continue
         isn = r.get("integra_isn_internacao_leito")
         r["isn_internacao"] = mapa.get(int(isn)) if isn else None
+    gravar_isn_internacao({r["id"]: r["isn_internacao"] for r in faltando
+                           if "integra_isn_internacao" in r and r.get("id") and r.get("isn_internacao")})
     return linhas
 
 
@@ -976,21 +984,53 @@ def buscar_internacao_para_registro(isn_internacao_leito):
     return internacao, numero_prontuario, unidade_internacao, None
 
 
-def historico_internacao(integra_isn_internacao_leito):
-    """Dado o isn_internacao_leito gravado no prontuario (origem: Altas), devolve
-    (isn_internacao, historico de clinicas/enfermarias/leitos daquela internacao)."""
-    if not integra_isn_internacao_leito:
-        return None, []
+def gravar_isn_internacao(mapa):
+    """Grava {prontuario_id: isn_internacao} em prontuarios.integra_isn_internacao
+    (so onde ainda esta vazio). Falha aqui nunca derruba a tela: o numero e
+    resolvido pelo leito de novo na proxima consulta."""
+    pares = [(int(pid), int(isn)) for pid, isn in mapa.items() if pid and isn]
+    if not pares:
+        return
+    try:
+        db.execute(
+            """UPDATE prontuarios p SET integra_isn_internacao = v.isn
+               FROM unnest(%s::int[], %s::bigint[]) AS v(id, isn)
+               WHERE p.id = v.id AND p.integra_isn_internacao IS NULL""",
+            ([pid for pid, _ in pares], [isn for _, isn in pares]))
+    except psycopg2.Error as exc:
+        db.descartar_transacao()
+        print(f"[aviso] numero da internacao nao gravado no prontuario: {exc}".strip())
 
-    referencia = db.query_integra(
-        "SELECT isn_internacao FROM t_internacao_leito WHERE isn_internacao_leito = %s",
-        (integra_isn_internacao_leito,), fetchone=True
-    )
-    if not referencia:
-        return None, []
 
-    isn_internacao = int(referencia["isn_internacao"])
-    registros = db.query_integra(
+def isn_internacao_do_prontuario(prontuario):
+    """Numero da internacao (isn_internacao do sistema hospitalar) do
+    prontuario: o gravado em prontuarios.integra_isn_internacao (indexado).
+    Prontuario antigo, sem ele: resolve UMA vez pelo leito de origem
+    (integra_isn_internacao_leito) e grava, para as proximas consultas
+    irem direto pelo numero da internacao."""
+    if not prontuario:
+        return None
+    if prontuario.get("integra_isn_internacao"):
+        return int(prontuario["integra_isn_internacao"])
+    leito = prontuario.get("integra_isn_internacao_leito")
+    if not leito:
+        return None
+    isn = isn_internacao_por_leito([leito]).get(int(leito))
+    if isn is None:
+        return None
+    isn = int(isn)
+    if prontuario.get("id"):
+        gravar_isn_internacao({prontuario["id"]: isn})
+    prontuario["integra_isn_internacao"] = isn
+    return isn
+
+
+def historico_leitos_internacao(isn_internacao):
+    """Historico de clinicas/enfermarias/leitos da internacao (filtra
+    t_internacao_leito por isn_internacao - ver sql/indices_integra.sql)."""
+    if not isn_internacao:
+        return []
+    return db.query_integra(
         """SELECT il.isn_internacao_leito, il.isn_clinica, c.dsc_clinica,
                   e.dsc_enfermaria, l.dsc_leito,
                   il.dat_internacao, il.dat_alta,
@@ -1001,33 +1041,42 @@ def historico_internacao(integra_isn_internacao_leito):
            LEFT JOIN t_leito l ON l.isn_leito = il.isn_leito
            WHERE il.isn_internacao = %s
            ORDER BY il.dat_alta ASC, il.isn_internacao_leito ASC""",
-        (isn_internacao,)
+        (int(isn_internacao),)
     )
-    return isn_internacao, registros
 
 
+# {isn_internacao: (expira_em, historico)}: a tela de analise carrega varias
+# secoes em paralelo e mais de uma usa o historico; assim ele e consultado
+# uma vez so por abertura da tela.
 _CACHE_HISTORICO_INTERNACAO = {}
 CACHE_HISTORICO_INTERNACAO_SEGUNDOS = 60
 
 
-def historico_internacao_em_cache(integra_isn_internacao_leito):
-    """historico_internacao() guardado por alguns segundos: a tela de
-    analise carrega varias secoes em paralelo e quase todas precisam do
-    historico; assim ele e consultado uma vez so por abertura da tela."""
-    if not integra_isn_internacao_leito:
-        return None, []
-    chave = int(integra_isn_internacao_leito)
+def historico_leitos_em_cache(isn_internacao):
+    """historico_leitos_internacao() guardado por alguns segundos, indexado
+    pelo numero da internacao."""
+    if not isn_internacao:
+        return []
+    chave = int(isn_internacao)
     agora_seg = time.monotonic()
     guardado = _CACHE_HISTORICO_INTERNACAO.get(chave)
     if guardado and guardado[0] > agora_seg:
-        isn_internacao, registros = guardado[1]
-        return isn_internacao, [dict(r) for r in registros]
-    resultado = historico_internacao(integra_isn_internacao_leito)
+        return [dict(r) for r in guardado[1]]
+    registros = historico_leitos_internacao(chave)
     if len(_CACHE_HISTORICO_INTERNACAO) > 500:
         for k in [k for k, v in _CACHE_HISTORICO_INTERNACAO.items() if v[0] <= agora_seg]:
             _CACHE_HISTORICO_INTERNACAO.pop(k, None)
-    _CACHE_HISTORICO_INTERNACAO[chave] = (agora_seg + CACHE_HISTORICO_INTERNACAO_SEGUNDOS, resultado)
-    return resultado[0], [dict(r) for r in resultado[1]]
+    _CACHE_HISTORICO_INTERNACAO[chave] = (agora_seg + CACHE_HISTORICO_INTERNACAO_SEGUNDOS, registros)
+    return [dict(r) for r in registros]
+
+
+def historico_internacao_prontuario(prontuario, cache=False):
+    """(isn_internacao, historico de leitos) da internacao do prontuario."""
+    isn_internacao = isn_internacao_do_prontuario(prontuario)
+    if not isn_internacao:
+        return None, []
+    historico = historico_leitos_em_cache(isn_internacao) if cache else historico_leitos_internacao(isn_internacao)
+    return isn_internacao, historico
 
 
 def buscar_dados_paciente(isn_internacao):
@@ -1775,7 +1824,7 @@ def validar_pendencia_contra_historico(prontuario, unidade_id, data_ocorrencia):
                 return "Unidade local informada nao existe ou esta inativa."
             unidade_id = None  # unidade local ja validada, nao faz parte do historico de internacao
 
-    _, historico = historico_internacao(prontuario.get("integra_isn_internacao_leito"))
+    _, historico = historico_internacao_prontuario(prontuario)
     if not historico:
         return None
 
@@ -2488,9 +2537,17 @@ def register_routes(app):
         anexar_unidade_nome(prontuario)
         return prontuario
 
-    def _ctx_internacao(prontuario):
-        isn_internacao, historico_leitos = historico_internacao_em_cache(
-            prontuario.get("integra_isn_internacao_leito"))
+    # Secoes da analise que usam o historico de leitos; as demais (CID, AIH,
+    # relatorio de alta, exames, prescricoes, evolucoes) so precisam do
+    # numero da internacao e nao consultam o historico.
+    PARTES_COM_HISTORICO = {"dados", "historico_internacao", "competencias", "form_pendencia"}
+
+    def _ctx_internacao(prontuario, com_historico=True):
+        """Numero da internacao do prontuario (gravado e indexado em
+        prontuarios.integra_isn_internacao) e, se pedido, o historico de
+        leitos dessa internacao (em cache por numero da internacao)."""
+        isn_internacao = isn_internacao_do_prontuario(prontuario)
+        historico_leitos = historico_leitos_em_cache(isn_internacao) if com_historico else []
         return {"isn_internacao": isn_internacao, "historico_leitos": historico_leitos}
 
     def _ctx_dados(prontuario, base):
@@ -2648,7 +2705,7 @@ def register_routes(app):
 
     def _ctx_parte_analise(prontuario, parte):
         """Somente o que a secao 'parte' da tela de analise precisa."""
-        base = _ctx_internacao(prontuario)
+        base = _ctx_internacao(prontuario, com_historico=parte in PARTES_COM_HISTORICO)
         isn_internacao = base["isn_internacao"]
         ctx = dict(base)
         if parte == "dados":
@@ -3277,7 +3334,7 @@ def register_routes(app):
             # O SOP escolhe para qual unidade o prontuario volta: uma das
             # unidades do historico de internacao/atual ou uma unidade local.
             unidade_envio = v.inteiro(data.get("unidade_id"), "unidade de destino", obrigatorio=True)
-            _, historico = historico_internacao(atual.get("integra_isn_internacao_leito"))
+            _, historico = historico_internacao_prontuario(atual)
             opcoes = {u["id"]: u["nome"] for u in unidades_do_prontuario(atual, historico)}
             if unidade_envio not in opcoes:
                 return jsonify({"erro": "unidade de destino nao pertence a este prontuario"}), 400
@@ -3369,7 +3426,7 @@ def register_routes(app):
         atual, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
-        _, historico = historico_internacao(atual.get("integra_isn_internacao_leito"))
+        _, historico = historico_internacao_prontuario(atual)
         return jsonify({"atual": atual.get("unidade_id"),
                         "unidades": unidades_do_prontuario(atual, historico)})
 
@@ -3622,7 +3679,7 @@ def register_routes(app):
         atual, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
-        isn_internacao, _ = historico_internacao(atual.get("integra_isn_internacao_leito"))
+        isn_internacao = isn_internacao_do_prontuario(atual)
         try:
             return jsonify(listar_prescricoes_internacao(isn_internacao))
         except ERROS_TABELA_OPCIONAL as exc:
@@ -3639,7 +3696,7 @@ def register_routes(app):
         atual, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
-        isn_internacao, _ = historico_internacao(atual.get("integra_isn_internacao_leito"))
+        isn_internacao = isn_internacao_do_prontuario(atual)
         try:
             return jsonify(listar_evolucoes_internacao(isn_internacao, somente_concluidas=True))
         except ERROS_TABELA_OPCIONAL as exc:
@@ -3655,7 +3712,7 @@ def register_routes(app):
         atual, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
-        isn_internacao, _ = historico_internacao(atual.get("integra_isn_internacao_leito"))
+        isn_internacao = isn_internacao_do_prontuario(atual)
         try:
             texto = texto_evolucao(isn_internacao, isn_evolucao)
         except ERROS_TABELA_OPCIONAL as exc:
@@ -3674,7 +3731,7 @@ def register_routes(app):
         atual, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
-        isn_internacao, _ = historico_internacao(atual.get("integra_isn_internacao_leito"))
+        isn_internacao = isn_internacao_do_prontuario(atual)
         try:
             return jsonify(listar_exames_pendencia_internacao(isn_internacao))
         except ERROS_TABELA_OPCIONAL as exc:
@@ -3821,15 +3878,15 @@ def register_routes(app):
                 """INSERT INTO prontuarios
                     (numero_prontuario, paciente_nome, unidade_id, data_internacao,
                      data_alta, prioridade, localizacao_fisica, status_atual,
-                     integra_isn_internacao_leito, destino)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,'sop',%s,%s)
+                     integra_isn_internacao_leito, integra_isn_internacao, destino)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,'sop',%s,%s,%s)
                    RETURNING *""",
                 (
                     numero_prontuario, alta["paciente_nome"],
                     int(alta["isn_clinica"]) if alta["isn_clinica"] is not None else None,
                     alta["dat_internacao"], alta["dat_alta"],
                     prioridade, localizacao,
-                    isn_internacao_leito, alta["dsc_destino"],
+                    isn_internacao_leito, alta["isn_internacao"], alta["dsc_destino"],
                 )
             )
             db.execute(
@@ -3907,15 +3964,15 @@ def register_routes(app):
                 """INSERT INTO prontuarios
                     (numero_prontuario, paciente_nome, unidade_id, data_internacao,
                      data_alta, prioridade, localizacao_fisica, status_atual,
-                     integra_isn_internacao_leito, destino)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,'sop',%s,%s)
+                     integra_isn_internacao_leito, integra_isn_internacao, destino)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,'sop',%s,%s,%s)
                    RETURNING *""",
                 (
                     numero_prontuario, internacao["paciente_nome"],
                     unidade_internacao,
                     internacao["dat_internacao"], internacao["dat_alta"],
                     prioridade, localizacao,
-                    isn_internacao_leito, internacao["dsc_destino"],
+                    isn_internacao_leito, internacao["isn_internacao"], internacao["dsc_destino"],
                 )
             )
             db.execute(
@@ -3946,16 +4003,16 @@ def register_routes(app):
                 """INSERT INTO prontuarios
                     (numero_prontuario, paciente_nome, unidade_id, data_internacao,
                      data_alta, prioridade, localizacao_fisica, status_atual,
-                     integra_isn_internacao_leito, destino, recebido_contas_medicas_em,
-                     recebido_contas_medicas_usuario_id)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,'contas_medicas',%s,%s,NOW(),%s)
+                     integra_isn_internacao_leito, integra_isn_internacao, destino,
+                     recebido_contas_medicas_em, recebido_contas_medicas_usuario_id)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,'contas_medicas',%s,%s,%s,NOW(),%s)
                    RETURNING *""",
                 (
                     numero_prontuario, internacao["paciente_nome"],
                     unidade_internacao,
                     internacao["dat_internacao"], internacao["dat_alta"],
                     prioridade, localizacao,
-                    isn_internacao_leito, internacao["dsc_destino"], session["usuario_id"],
+                    isn_internacao_leito, internacao["isn_internacao"], internacao["dsc_destino"], session["usuario_id"],
                 )
             )
             db.execute(
