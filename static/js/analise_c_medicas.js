@@ -307,25 +307,49 @@ document.addEventListener("DOMContentLoaded", () => {
   resultadosProcedimento.addEventListener("click", escolherProcedimento);
   resultadosProcedimento.addEventListener("keydown", escolherProcedimento);
 
+  // Incluir: o servidor devolve o item ja formatado e a linha entra na
+  // tabela da competencia, sem recarregar a pagina nem as competencias.
   document.getElementById("form-incluir-procedimento").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     if (!procedimentoSelecionadoCodigo) {
       alert("Selecione um procedimento na lista de resultados.");
       return;
     }
+    const botao = ev.target.querySelector('button[type="submit"]');
+    const competencia = document.getElementById("input-competencia-procedimento").value;
+    if (botao) botao.disabled = true;
     try {
-      await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/procedimentos`, {
+      const resposta = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/procedimentos`, {
         method: "POST",
         body: JSON.stringify({
           codigo: procedimentoSelecionadoCodigo,
           quantidade: document.getElementById("input-quantidade-procedimento").value || 1,
-          competencia: document.getElementById("input-competencia-procedimento").value,
+          competencia,
         }),
       });
-      // Procedimentos sao listados por competencia (renderizado no servidor);
-      // recarrega a pagina para o novo item aparecer no mes certo.
-      window.location.reload();
+      inserirLinhaProcedimento(resposta.procedimento, competencia);
+      fecharModal("modal-incluir-procedimento");
+      procedimentoSelecionadoCodigo = null;
     } catch (e) {
+      alert(e.message);
+    } finally {
+      if (botao) botao.disabled = false;
+    }
+  });
+
+  // Excluir: tira a linha da competencia, sem recarregar.
+  document.addEventListener("click", async (ev) => {
+    const botao = ev.target.closest(".btn-excluir-procedimento");
+    if (!botao) return;
+    if (!confirm("Excluir este procedimento do prontuário?")) return;
+    botao.disabled = true;
+    try {
+      await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/procedimentos/${botao.dataset.itemId}`, { method: "DELETE" });
+      const tbody = botao.closest(".tbody-procedimentos-competencia");
+      botao.closest("tr").remove();
+      if (tbody) atualizarContadorProcedimentos(tbody);
+    } catch (e) {
+      botao.disabled = false;
       alert(e.message);
     }
   });
@@ -462,15 +486,46 @@ function selecionarProcedimento(codigo, rotulo) {
   document.getElementById("resultados-procedimento").innerHTML = "";
 }
 
-async function excluirProcedimentoProntuario(itemId) {
-  if (!confirm("Excluir este procedimento do prontuário?")) return;
-  try {
-    await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/procedimentos/${itemId}`, { method: "DELETE" });
-    // Procedimentos sao listados por competencia (renderizado no servidor).
-    window.location.reload();
-  } catch (e) {
-    alert(e.message);
+/** tbody da tabela de procedimentos de uma competencia ('AAAA-MM'). */
+function tbodyProcedimentos(competencia) {
+  return [...document.querySelectorAll(".tbody-procedimentos-competencia")]
+    .find((tb) => tb.dataset.competencia === competencia) || null;
+}
+
+/** Atualiza o "N procedimento(s)" da competencia e a linha de vazio. */
+function atualizarContadorProcedimentos(tbody) {
+  const total = tbody.querySelectorAll("tr[data-procedimento-id]").length;
+  const contador = [...document.querySelectorAll(".contador-procedimentos")]
+    .find((el) => el.dataset.competencia === tbody.dataset.competencia);
+  if (contador) contador.textContent = total;
+  const vazio = tbody.querySelector(".linha-sem-procedimento");
+  if (total && vazio) vazio.remove();
+  if (!total && !vazio) {
+    tbody.insertAdjacentHTML("beforeend",
+      `<tr class="linha-sem-procedimento"><td colspan="6" class="vazio-estado">Nenhum procedimento incluído nesta competência.</td></tr>`);
   }
+}
+
+/** Coloca o procedimento incluido no topo da tabela da competencia (a lista
+ * e do mais recente para o mais antigo), no mesmo formato do servidor. */
+function inserirLinhaProcedimento(p, competencia) {
+  const tbody = tbodyProcedimentos(p.competencia || competencia);
+  if (!tbody) return;
+  const podeEditar = tbody.dataset.podeEditar === "sim";
+  tbody.insertAdjacentHTML("afterbegin", `
+    <tr data-procedimento-id="${esc(p.id)}">
+      <td><strong>${esc(p.codigo)}</strong></td>
+      <td>${esc(p.descricao)}</td>
+      <td>${esc(p.quantidade)}</td>
+      <td>${esc(p.criado_em_br || "-")}</td>
+      <td>${esc(p.usuario_nome || "-")}</td>
+      <td class="acoes-linha">${podeEditar
+        ? `<button type="button" class="btn btn-perigo btn-sm btn-excluir-procedimento" data-item-id="${esc(p.id)}">Excluir</button>`
+        : "-"}</td>
+    </tr>`);
+  atualizarContadorProcedimentos(tbody);
+  const secao = tbody.closest("details");
+  if (secao) secao.open = true;
 }
 
 function acoesPendencia(p) {

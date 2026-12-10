@@ -563,7 +563,7 @@
       </details>
 
       <details class="secao-recolhivel" style="margin-bottom:10px;">
-        <summary><strong>Procedimentos</strong> &middot; {{ comp.procedimentos | length }} procedimento(s)</summary>
+        <summary><strong>Procedimentos</strong> &middot; <span class="contador-procedimentos" data-competencia="{{ comp.chave }}">{{ comp.procedimentos | length }}</span> procedimento(s)</summary>
         <div style="margin-top:12px;">
           {% if prontuario.status_atual not in ('finalizado', 'nac') %}
           <button class="btn btn-laranja btn-sm btn-incluir-procedimento"
@@ -583,9 +583,10 @@
                   <th>Ações</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody class="tbody-procedimentos-competencia" data-competencia="{{ comp.chave }}"
+                     data-pode-editar="{{ 'sim' if prontuario.status_atual not in ('finalizado', 'nac') else 'nao' }}">
                 {% for p in comp.procedimentos %}
-                <tr>
+                <tr data-procedimento-id="{{ p.id }}">
                   <td><strong>{{ p.codigo }}</strong></td>
                   <td>{{ p.descricao }}</td>
                   <td>{{ p.quantidade }}</td>
@@ -593,14 +594,14 @@
                   <td>{{ p.usuario_nome or "-" }}</td>
                   <td class="acoes-linha">
                     {% if prontuario.status_atual not in ('finalizado', 'nac') %}
-                    <button class="btn btn-perigo btn-sm" onclick="excluirProcedimentoProntuario({{ p.id }})">Excluir</button>
+                    <button type="button" class="btn btn-perigo btn-sm btn-excluir-procedimento" data-item-id="{{ p.id }}">Excluir</button>
                     {% else %}
                     -
                     {% endif %}
                   </td>
                 </tr>
                 {% else %}
-                <tr><td colspan="6" class="vazio-estado">Nenhum procedimento incluído nesta competência.</td></tr>
+                <tr class="linha-sem-procedimento"><td colspan="6" class="vazio-estado">Nenhum procedimento incluído nesta competência.</td></tr>
                 {% endfor %}
               </tbody>
             </table>

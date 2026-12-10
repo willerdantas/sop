@@ -1402,17 +1402,20 @@ def exames_para_relatorio(exames, resumo_exames, marcados):
     return exames_para_resumo(exames, marcados), resumo
 
 
-def exames_inseridos_resumo(prontuario_id, exames_por_competencia, marcados):
+def exames_inseridos_resumo(prontuario_id, exames_por_competencia, marcados, linhas=None):
     """{competencia: [exame]} com os exames inseridos manualmente no Resumo de
     Exames (botao "Inserir Exame") que ainda estao marcados na tela Exames e
     nao aparecem no historico (ja filtrado) daquela competencia. Cada exame
     vem no mesmo formato do historico (isn_exame, dsc_exame, classificacao),
-    com inserido=True; a quantidade vem do ajuste salvo."""
-    linhas = db.query(
-        """SELECT competencia, isn_exame FROM prontuario_competencia_exame_quantidade
-           WHERE prontuario_id = %s AND inserido = TRUE""",
-        (prontuario_id,)
-    )
+    com inserido=True; a quantidade vem do ajuste salvo. linhas: as linhas
+    {competencia, isn_exame} inseridas, se quem chama ja as leu (ver
+    valores_salvos_competencias)."""
+    if linhas is None:
+        linhas = db.query(
+            """SELECT competencia, isn_exame FROM prontuario_competencia_exame_quantidade
+               WHERE prontuario_id = %s AND inserido = TRUE""",
+            (prontuario_id,)
+        )
     linhas = [l for l in linhas if int(l["isn_exame"]) in marcados]
     if not linhas:
         return {}
@@ -1514,13 +1517,40 @@ def mapa_tipos_diaria_clinica(isns_clinica):
                                      "acompanhante": l["acompanhante"]} for l in linhas}
 
 
-def somar_dias_por_tipo_diaria(historico_leitos):
+def valores_salvos_competencias(prontuario_id):
+    """Ajustes salvos na analise de Contas Medicas, por competencia, numa
+    consulta so (as 3 tabelas tem chave primaria comecando por prontuario_id):
+    (dias por tipo de diaria, quantidade por exame, quantidade por
+    palavra-chave de prescricao, linhas dos exames inseridos)."""
+    linhas = db.query(
+        """SELECT 'dias' AS tipo, competencia, tipo_diaria_id::bigint AS chave, dias AS valor, FALSE AS inserido
+           FROM prontuario_competencia_dias_tipo WHERE prontuario_id = %(p)s
+           UNION ALL
+           SELECT 'exame', competencia, isn_exame, quantidade, inserido
+           FROM prontuario_competencia_exame_quantidade WHERE prontuario_id = %(p)s
+           UNION ALL
+           SELECT 'prescricao', competencia, palavra_chave_id::bigint, quantidade, FALSE
+           FROM prontuario_competencia_prescricao_quantidade WHERE prontuario_id = %(p)s""",
+        {"p": prontuario_id}
+    )
+    dias, exames, prescricao, inseridos = {}, {}, {}, []
+    destino = {"dias": dias, "exame": exames, "prescricao": prescricao}
+    for l in linhas:
+        destino[l["tipo"]].setdefault(l["competencia"], {})[int(l["chave"])] = l["valor"]
+        if l["tipo"] == "exame" and l["inserido"]:
+            inseridos.append({"competencia": l["competencia"], "isn_exame": int(l["chave"])})
+    return dias, exames, prescricao, inseridos
+
+
+def somar_dias_por_tipo_diaria(historico_leitos, mapa_tipos=None):
     """Soma os dias de internacao (dias_clinica) do historico agrupando por
     tipo de diaria cadastrado para cada clinica (ver tela Clinicas). Clinicas
     sem tipo cadastrado caem num grupo "Nao classificado". Retorna uma lista
     de linhas {tipo_diaria_id, nome, acompanhante, dias}, ordenada por nome
-    (nao classificado por ultimo)."""
-    mapa_tipos = mapa_tipos_diaria_clinica(h["isn_clinica"] for h in historico_leitos)
+    (nao classificado por ultimo). mapa_tipos: o de mapa_tipos_diaria_clinica,
+    se quem chama ja o leu (ex.: uma vez para todas as competencias)."""
+    if mapa_tipos is None:
+        mapa_tipos = mapa_tipos_diaria_clinica(h["isn_clinica"] for h in historico_leitos)
     dias_por_tipo = {}
     for h in historico_leitos:
         dias = h["dias_clinica"] or 0
@@ -2563,14 +2593,20 @@ def register_routes(app):
             passou_centro_cirurgico=any(h.get("isn_clinica") in (40, 57) for h in historico_leitos),
         )
 
-    def _ctx_exames(isn_internacao):
+    def _exames_classificados(isn_internacao):
         exames = listar_exames_internacao(isn_internacao)
         mapa_classif_exames = mapa_classificacao_exames(ex.get("isn_exame") for ex in exames)
         for ex in exames:
             isn = ex.get("isn_exame")
             ex["classificacao"] = mapa_classif_exames.get(int(isn)) if isn is not None else None
+        return exames
+
+    def _ctx_exames(isn_internacao, exames_marcados=None):
+        exames = _exames_classificados(isn_internacao)
+        if exames_marcados is None:
+            exames_marcados = isns_exames_relatorio()
         return {"exames": exames, "resumo_exames": resumir_exames_por_classificacao(
-            exames_para_resumo(exames, isns_exames_relatorio()))}
+            exames_para_resumo(exames, exames_marcados))}
 
     def _ctx_prescricoes(isn_internacao):
         try:
@@ -2593,35 +2629,16 @@ def register_routes(app):
     def _ctx_procedimentos(prontuario_id):
         return {"procedimentos": procedimentos_do_prontuario(prontuario_id)}
 
-    def _ctx_competencias(prontuario_id, historico_leitos, exames, prescricoes, evolucoes, procedimentos):
+    def _ctx_competencias(prontuario_id, historico_leitos, exames, prescricoes, evolucoes, procedimentos,
+                          exames_marcados=None):
         """Separa historico/exames/prescricoes/evolucoes/procedimentos por
-        competencia (mes), com os valores de faturamento ja salvos."""
-        dias_tipo_salvos = db.query(
-            """SELECT competencia, tipo_diaria_id, dias
-               FROM prontuario_competencia_dias_tipo WHERE prontuario_id = %s""",
-            (prontuario_id,)
-        )
-        mapa_dias_tipo_salvos = {}
-        for d in dias_tipo_salvos:
-            mapa_dias_tipo_salvos.setdefault(d["competencia"], {})[d["tipo_diaria_id"]] = d["dias"]
-
-        quantidade_exames_salvos = db.query(
-            """SELECT competencia, isn_exame, quantidade
-               FROM prontuario_competencia_exame_quantidade WHERE prontuario_id = %s""",
-            (prontuario_id,)
-        )
-        mapa_quantidade_exames_salvos = {}
-        for q in quantidade_exames_salvos:
-            mapa_quantidade_exames_salvos.setdefault(q["competencia"], {})[int(q["isn_exame"])] = q["quantidade"]
-
-        quantidade_prescricao_salvos = db.query(
-            """SELECT competencia, palavra_chave_id, quantidade
-               FROM prontuario_competencia_prescricao_quantidade WHERE prontuario_id = %s""",
-            (prontuario_id,)
-        )
-        mapa_quantidade_prescricao_salvos = {}
-        for q in quantidade_prescricao_salvos:
-            mapa_quantidade_prescricao_salvos.setdefault(q["competencia"], {})[q["palavra_chave_id"]] = q["quantidade"]
+        competencia (mes), com os valores de faturamento ja salvos. Consultas
+        ao banco do SOP: uma para todos os valores salvos (ver
+        valores_salvos_competencias) e uma para os tipos de diaria de todas
+        as clinicas do historico - nao uma por competencia."""
+        (mapa_dias_tipo_salvos, mapa_quantidade_exames_salvos,
+         mapa_quantidade_prescricao_salvos, linhas_inseridas) = valores_salvos_competencias(prontuario_id)
+        mapa_tipos = mapa_tipos_diaria_clinica(h.get("isn_clinica") for h in historico_leitos)
 
         historico_leitos_dividido = dividir_leitos_por_competencia(historico_leitos)
         procedimentos_por_competencia = agrupar_por_chave_competencia(procedimentos, "competencia")
@@ -2643,10 +2660,11 @@ def register_routes(app):
 
         # Resumo de Exames: so marcados na tela Exames e nao cancelados, mais
         # os inseridos manualmente (botao "Inserir Exame") naquela competencia.
-        exames_marcados = isns_exames_relatorio()
+        if exames_marcados is None:
+            exames_marcados = isns_exames_relatorio()
         exames_resumo = {comp["chave"]: exames_para_resumo(comp["exames"], exames_marcados)
                          for comp in competencias}
-        inseridos = exames_inseridos_resumo(prontuario_id, exames_resumo, exames_marcados)
+        inseridos = exames_inseridos_resumo(prontuario_id, exames_resumo, exames_marcados, linhas_inseridas)
         for comp in competencias:
             comp["resumo_exames"] = resumir_exames_por_classificacao(
                 exames_resumo[comp["chave"]] + inseridos.get(comp["chave"], []),
@@ -2659,7 +2677,7 @@ def register_routes(app):
                 if linha["palavra_chave_id"] in salvos_prescricao:
                     linha["quantidade"] = salvos_prescricao[linha["palavra_chave_id"]]
             comp["resumo_prescricao"] = resumo_prescricao
-            dias_por_tipo = somar_dias_por_tipo_diaria(comp["historico_leitos"])
+            dias_por_tipo = somar_dias_por_tipo_diaria(comp["historico_leitos"], mapa_tipos)
             salvos = mapa_dias_tipo_salvos.get(comp["chave"], {})
             for linha in dias_por_tipo:
                 if linha["tipo_diaria_id"] in salvos:
@@ -2690,12 +2708,14 @@ def register_routes(app):
         base = _ctx_internacao(prontuario)
         isn_internacao = base["isn_internacao"]
         ctx = dict(prontuario=prontuario, **base)
-        ctx.update(_ctx_exames(isn_internacao))
+        exames_marcados = isns_exames_relatorio()
+        ctx.update(_ctx_exames(isn_internacao, exames_marcados))
         ctx.update(_ctx_prescricoes(isn_internacao))
         ctx.update(_ctx_evolucoes(isn_internacao))
         ctx.update(_ctx_procedimentos(prontuario_id))
         ctx.update(_ctx_competencias(prontuario_id, ctx["historico_leitos"], ctx["exames"],
-                                     ctx["prescricoes"], ctx["evolucoes"], ctx["procedimentos"]))
+                                     ctx["prescricoes"], ctx["evolucoes"], ctx["procedimentos"],
+                                     exames_marcados))
         ctx.update(_ctx_form_pendencia(prontuario, ctx["historico_leitos"]))
         ctx.update(_ctx_dados(prontuario, base))
         ctx.update(cids=montar_lista_cids(isn_internacao, prontuario_id),
@@ -2723,7 +2743,9 @@ def register_routes(app):
         elif parte == "evolucoes":
             ctx.update(_ctx_evolucoes(isn_internacao))
         elif parte == "competencias":
-            ctx.update(_ctx_exames(isn_internacao))
+            # So os exames: o Resumo de Exames de cada competencia e montado
+            # em _ctx_competencias (o resumo da internacao inteira nao aparece).
+            ctx["exames"] = _exames_classificados(isn_internacao)
             ctx.update(_ctx_prescricoes(isn_internacao))
             ctx.update(_ctx_evolucoes(isn_internacao))
             ctx.update(_ctx_procedimentos(prontuario["id"]))
@@ -4480,19 +4502,21 @@ def register_routes(app):
     # O procedimento vem da Tabela Unificada SIGTAP (banco de procedimentos);
     # codigo e nome ficam gravados no item (codigo_sigtap/descricao_sigtap).
     # -----------------------------------------------------------
-    def procedimentos_do_prontuario(prontuario_id):
+    def procedimentos_do_prontuario(prontuario_id, item_id=None):
+        filtro = " AND pp.id = %s" if item_id else ""
         rows = db.query(
             """SELECT pp.id, pp.quantidade, pp.criado_em, pp.competencia,
                       pp.codigo_sigtap AS codigo, pp.descricao_sigtap AS descricao,
                       u.nome AS usuario_nome
                FROM prontuario_procedimentos pp
                LEFT JOIN usuarios u ON u.id = pp.usuario_id
-               WHERE pp.prontuario_id = %s
+               WHERE pp.prontuario_id = %s""" + filtro + """
                ORDER BY pp.criado_em DESC""",
-            (prontuario_id,)
+            (prontuario_id, item_id) if item_id else (prontuario_id,)
         )
         for r in rows:
             r["codigo"] = sigtap.formatar_codigo(r["codigo"])
+            r["criado_em_br"] = data_br(r["criado_em"])
         return rows
 
     @app.route("/api/prontuarios/<int:prontuario_id>/procedimentos", methods=["GET"])
@@ -4528,13 +4552,16 @@ def register_routes(app):
         if not proc:
             return jsonify({"erro": "procedimento nao encontrado na tabela SIGTAP"}), 404
 
-        db.execute(
+        novo = db.execute(
             """INSERT INTO prontuario_procedimentos
                    (prontuario_id, codigo_sigtap, descricao_sigtap, quantidade, usuario_id, competencia)
                VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
             (prontuario_id, proc["codigo"], (proc["nome"] or "")[:255], quantidade, session["usuario_id"], competencia)
         )
-        return jsonify({"ok": True}), 201
+        # Devolve o item como a lista o mostra: a tela insere a linha na
+        # competencia sem recarregar as competencias.
+        item = procedimentos_do_prontuario(prontuario_id, novo["id"])[0]
+        return jsonify({"ok": True, "procedimento": item}), 201
 
     @app.route("/api/prontuarios/<int:prontuario_id>/procedimentos/<int:item_id>", methods=["DELETE"])
     @login_required
