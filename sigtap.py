@@ -445,6 +445,28 @@ def buscar(termo="", grupo="", subgrupo="", forma="", competencia=None, pagina=1
             "competencia": comp}
 
 
+def procedimento(codigo, competencia=None):
+    """{codigo, nome, competencia} do procedimento na competencia (se ela nao
+    estiver carregada, na mais recente), ou None se nao existir. Usado ao
+    incluir um procedimento num prontuario (Contas Medicas)."""
+    codigo = re.sub(r"\D", "", codigo or "")
+    if len(codigo) != 10:
+        return None
+    with db.conexao_procedimentos() as conn:
+        est = estrutura(conn)
+        comp = _competencia_valida(_competencias(conn, est), competencia)
+        cond = [psql.SQL("trim(co_procedimento::text) = %s")]
+        params = [codigo]
+        if comp:
+            cond.append(psql.SQL("trim(dt_competencia::text) = %s"))
+            params.append(comp)
+        linha = _uma_linha(conn, psql.SQL("SELECT no_procedimento FROM tb_procedimento WHERE {} LIMIT 1").format(
+            psql.SQL(" AND ").join(cond)), params)
+    if not linha:
+        return None
+    return {"codigo": codigo, "nome": _texto(linha["no_procedimento"]), "competencia": comp}
+
+
 def detalhe(codigo, competencia=None):
     """Tudo da Tabela Unificada sobre um procedimento: atributos, valores,
     descricao, grupo/subgrupo/forma e as secoes das tabelas rl_procedimento_*.

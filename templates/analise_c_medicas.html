@@ -677,17 +677,17 @@
     <h3>Incluir Procedimento</h3>
     <p class="texto-suave">Competência: <strong id="texto-competencia-procedimento">-</strong></p>
     <form id="form-incluir-procedimento">
-      <input type="hidden" name="procedimento_id" id="input-procedimento-id">
+      <input type="hidden" name="codigo" id="input-procedimento-codigo">
       <input type="hidden" name="competencia" id="input-competencia-procedimento">
       <div class="form-grid">
         <div class="campo" style="grid-column: 1 / -1;">
-          <label>Procedimento *</label>
-          <input type="text" id="input-busca-procedimento" placeholder="Digite o código ou a descrição" autocomplete="off" required>
+          <label>Procedimento (tabela SIGTAP) *</label>
+          <input type="text" id="input-busca-procedimento" placeholder="Digite o código (ex: 03.01.01.007-2) ou o nome" autocomplete="off" required>
           <div id="resultados-procedimento" class="texto-suave" style="margin-top:6px; max-height:180px; overflow-y:auto;"></div>
         </div>
         <div class="campo">
           <label>Quantidade</label>
-          <input type="number" name="quantidade" id="input-quantidade-procedimento" min="1" value="1">
+          <input type="number" name="quantidade" id="input-quantidade-procedimento" min="1" max="999" value="1">
         </div>
       </div>
       <div class="form-acoes">

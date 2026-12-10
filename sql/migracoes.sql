@@ -225,3 +225,15 @@ ALTER TABLE prontuario_competencia_exame_quantidade
     ADD COLUMN IF NOT EXISTS inserido BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE prontuario_competencia_exame_quantidade
     ADD COLUMN IF NOT EXISTS inserido_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL;
+
+-- Procedimentos do prontuario vem direto da Tabela Unificada SIGTAP (banco
+-- de procedimentos): guarda codigo e nome do procedimento no proprio item.
+-- O catalogo procedimentos_sigtap deixou de ser usado (itens antigos sao
+-- copiados para as colunas novas; a tabela fica so como historico).
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS codigo_sigtap VARCHAR(10);
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS descricao_sigtap VARCHAR(255);
+ALTER TABLE prontuario_procedimentos ALTER COLUMN procedimento_id DROP NOT NULL;
+UPDATE prontuario_procedimentos pp
+   SET codigo_sigtap = left(ps.codigo, 10), descricao_sigtap = ps.descricao
+  FROM procedimentos_sigtap ps
+ WHERE ps.id = pp.procedimento_id AND pp.codigo_sigtap IS NULL;

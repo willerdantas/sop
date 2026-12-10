@@ -7,7 +7,8 @@
 
 let pendenciasAbertasCount = 0;
 
-let procedimentoSelecionadoId = null;
+// Codigo SIGTAP (10 digitos) escolhido no modal "Incluir Procedimento".
+let procedimentoSelecionadoCodigo = null;
 
 document.addEventListener("DOMContentLoaded", () => {
   carregarPartesAnalise();
@@ -248,19 +249,21 @@ document.addEventListener("DOMContentLoaded", () => {
     const btnProcedimento = ev.target.closest(".btn-incluir-procedimento");
     if (btnProcedimento) {
       document.getElementById("form-incluir-procedimento").reset();
-      document.getElementById("input-procedimento-id").value = "";
+      document.getElementById("input-procedimento-codigo").value = "";
       document.getElementById("input-competencia-procedimento").value = btnProcedimento.dataset.competencia;
       document.getElementById("texto-competencia-procedimento").textContent = btnProcedimento.dataset.competenciaRotulo;
       document.getElementById("resultados-procedimento").innerHTML = "";
-      procedimentoSelecionadoId = null;
+      procedimentoSelecionadoCodigo = null;
       abrirModal("modal-incluir-procedimento");
     }
   });
 
+  // Busca na Tabela Unificada SIGTAP (banco de procedimentos), na
+  // competencia do item: codigo (com ou sem pontos) ou nome sem acento.
   let timerBuscaProcedimento;
   document.getElementById("input-busca-procedimento").addEventListener("input", () => {
-    procedimentoSelecionadoId = null;
-    document.getElementById("input-procedimento-id").value = "";
+    procedimentoSelecionadoCodigo = null;
+    document.getElementById("input-procedimento-codigo").value = "";
     clearTimeout(timerBuscaProcedimento);
     const valor = document.getElementById("input-busca-procedimento").value.trim();
     const resultados = document.getElementById("resultados-procedimento");
@@ -269,28 +272,44 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     timerBuscaProcedimento = setTimeout(async () => {
+      const competencia = document.getElementById("input-competencia-procedimento").value.replace("-", "");
+      const params = new URLSearchParams({ q: valor });
+      if (competencia) params.set("competencia", competencia);
       try {
-        const lista = await apiFetch(`/api/procedimentos-sigtap?q=${encodeURIComponent(valor)}`);
-        const ativos = lista.filter((p) => p.ativo);
-        if (!ativos.length) {
-          resultados.innerHTML = `<div>Nenhum procedimento encontrado.</div>`;
+        const dados = await apiFetchMaisRecente("busca-procedimento-sigtap", `/api/sigtap/procedimentos?${params}`);
+        if (!dados) return;
+        if (!dados.itens.length) {
+          resultados.innerHTML = `<div>Nenhum procedimento encontrado na tabela SIGTAP.</div>`;
           return;
         }
-        resultados.innerHTML = ativos.map((p) => `
-          <div style="padding:6px 0; cursor:pointer; border-bottom:1px solid var(--cor-borda);"
-               onclick="selecionarProcedimento(${esc(p.id)}, ${argJs(p.codigo)}, ${argJs(p.descricao)})">
-            <strong>${esc(p.codigo)}</strong> · ${esc(p.descricao)}
+        resultados.innerHTML = dados.itens.map((p) => `
+          <div class="item-resultado-procedimento" data-codigo="${esc(p.codigo)}"
+               data-rotulo="${esc(`${p.codigo_formatado} - ${p.nome}`)}" tabindex="0"
+               style="padding:6px 0; cursor:pointer; border-bottom:1px solid var(--cor-borda);">
+            <strong>${esc(p.codigo_formatado)}</strong> · ${esc(p.nome)}
           </div>
-        `).join("");
+        `).join("") + (dados.total > dados.itens.length
+          ? `<div style="padding:6px 0;">Mostrando ${dados.itens.length} de ${dados.total}. Refine a busca.</div>` : "");
       } catch (e) {
-        resultados.innerHTML = `<div>Erro ao buscar: ${esc(e.message)}</div>`;
+        resultados.innerHTML = `<div>Erro ao buscar na SIGTAP: ${esc(e.message)}</div>`;
       }
     }, 300);
   });
 
+  const resultadosProcedimento = document.getElementById("resultados-procedimento");
+  const escolherProcedimento = (ev) => {
+    const item = ev.target.closest(".item-resultado-procedimento");
+    if (item && (ev.type === "click" || ev.key === "Enter")) {
+      ev.preventDefault();
+      selecionarProcedimento(item.dataset.codigo, item.dataset.rotulo);
+    }
+  };
+  resultadosProcedimento.addEventListener("click", escolherProcedimento);
+  resultadosProcedimento.addEventListener("keydown", escolherProcedimento);
+
   document.getElementById("form-incluir-procedimento").addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    if (!procedimentoSelecionadoId) {
+    if (!procedimentoSelecionadoCodigo) {
       alert("Selecione um procedimento na lista de resultados.");
       return;
     }
@@ -298,7 +317,7 @@ document.addEventListener("DOMContentLoaded", () => {
       await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/procedimentos`, {
         method: "POST",
         body: JSON.stringify({
-          procedimento_id: procedimentoSelecionadoId,
+          codigo: procedimentoSelecionadoCodigo,
           quantidade: document.getElementById("input-quantidade-procedimento").value || 1,
           competencia: document.getElementById("input-competencia-procedimento").value,
         }),
@@ -436,10 +455,10 @@ function configurarInserirExameResumo() {
   });
 }
 
-function selecionarProcedimento(id, codigo, descricao) {
-  procedimentoSelecionadoId = id;
-  document.getElementById("input-procedimento-id").value = id;
-  document.getElementById("input-busca-procedimento").value = `${codigo} - ${descricao}`;
+function selecionarProcedimento(codigo, rotulo) {
+  procedimentoSelecionadoCodigo = codigo;
+  document.getElementById("input-procedimento-codigo").value = codigo;
+  document.getElementById("input-busca-procedimento").value = rotulo;
   document.getElementById("resultados-procedimento").innerHTML = "";
 }
 

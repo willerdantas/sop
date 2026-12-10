@@ -376,7 +376,9 @@ CREATE TABLE IF NOT EXISTS procedimentos_sigtap (
 CREATE TABLE IF NOT EXISTS prontuario_procedimentos (
     id              SERIAL PRIMARY KEY,
     prontuario_id   INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
-    procedimento_id INTEGER NOT NULL REFERENCES procedimentos_sigtap(id),
+    procedimento_id INTEGER REFERENCES procedimentos_sigtap(id),  -- legado (catalogo antigo)
+    codigo_sigtap   VARCHAR(10),   -- codigo na Tabela Unificada SIGTAP
+    descricao_sigtap VARCHAR(255), -- nome do procedimento na SIGTAP ao incluir
     quantidade      INTEGER NOT NULL DEFAULT 1,
     usuario_id      INTEGER REFERENCES usuarios(id),
     criado_em       TIMESTAMP NOT NULL DEFAULT NOW(),

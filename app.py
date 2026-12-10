@@ -1919,9 +1919,9 @@ ENDPOINT_PARA_PAGINAS = {
     "api_painel_monitoramento_sop": ("painel_monitoramento_sop",),
     "api_painel_monitoramento_contas_medicas": ("painel_monitoramento_contas_medicas",),
     "api_listar_profissionais": ("profissionais",),
-    "api_listar_procedimentos_sigtap": ("procedimentos", "contas_medicas"),
     "api_sigtap_filtros": ("procedimentos",),
-    "api_sigtap_procedimentos": ("procedimentos",),
+    # Contas Medicas busca na SIGTAP ao incluir procedimento no prontuario.
+    "api_sigtap_procedimentos": ("procedimentos", "contas_medicas"),
     "api_sigtap_procedimento": ("procedimentos",),
     "api_listar_palavras_chave_prescricao": ("prescricoes",),
     "api_criar_palavra_chave_prescricao": ("prescricoes",),
@@ -2534,17 +2534,7 @@ def register_routes(app):
         return {"evolucoes": []}
 
     def _ctx_procedimentos(prontuario_id):
-        return {"procedimentos": db.query(
-            """SELECT pp.id, pp.quantidade, pp.criado_em, pp.competencia,
-                      ps.codigo, ps.descricao,
-                      u.nome AS usuario_nome
-               FROM prontuario_procedimentos pp
-               JOIN procedimentos_sigtap ps ON ps.id = pp.procedimento_id
-               LEFT JOIN usuarios u ON u.id = pp.usuario_id
-               WHERE pp.prontuario_id = %s
-               ORDER BY pp.criado_em DESC""",
-            (prontuario_id,)
-        )}
+        return {"procedimentos": procedimentos_do_prontuario(prontuario_id)}
 
     def _ctx_competencias(prontuario_id, historico_leitos, exames, prescricoes, evolucoes, procedimentos):
         """Separa historico/exames/prescricoes/evolucoes/procedimentos por
@@ -4355,73 +4345,6 @@ def register_routes(app):
             return resposta_consulta_lenta("Profissionais", exc)
 
     # -----------------------------------------------------------
-    # API - PROCEDIMENTOS SIGTAP (catalogo, CRUD)
-    # -----------------------------------------------------------
-    @app.route("/api/procedimentos-sigtap", methods=["GET"])
-    @login_required
-    def api_listar_procedimentos_sigtap():
-        busca = v.termo_busca(request.args.get("q"))
-        sql = "SELECT * FROM procedimentos_sigtap"
-        params = []
-        if busca:
-            sql += " WHERE codigo ILIKE %s OR descricao ILIKE %s"
-            params += [f"%{busca}%", f"%{busca}%"]
-        sql += " ORDER BY codigo"
-        return jsonify(db.query(sql, params))
-
-    @app.route("/api/procedimentos-sigtap", methods=["POST"])
-    @login_required
-    @perfil_required("admin")
-    def api_criar_procedimento_sigtap():
-        data = v.corpo_json()
-        codigo = v.texto(data.get("codigo"), "codigo", 20, obrigatorio=True)
-        descricao = v.texto(data.get("descricao"), "descricao", 255, obrigatorio=True)
-
-        try:
-            novo = db.execute(
-                "INSERT INTO procedimentos_sigtap (codigo, descricao) VALUES (%s,%s) RETURNING *",
-                (codigo, descricao)
-            )
-            return jsonify(novo), 201
-        except psycopg2.errors.UniqueViolation:
-            db.get_conn().rollback()
-            return jsonify({"erro": "codigo SIGTAP ja cadastrado"}), 409
-
-    @app.route("/api/procedimentos-sigtap/<int:procedimento_id>", methods=["PUT"])
-    @login_required
-    @perfil_required("admin")
-    def api_editar_procedimento_sigtap(procedimento_id):
-        data = v.corpo_json()
-        try:
-            atualizado = db.execute(
-                """UPDATE procedimentos_sigtap SET codigo=%s, descricao=%s, ativo=%s
-                   WHERE id=%s RETURNING *""",
-                (v.texto(data.get("codigo"), "codigo", 20, obrigatorio=True),
-                 v.texto(data.get("descricao"), "descricao", 255, obrigatorio=True),
-                 v.booleano(data.get("ativo"), "ativo", True), procedimento_id)
-            )
-        except psycopg2.errors.UniqueViolation:
-            db.get_conn().rollback()
-            return jsonify({"erro": "codigo SIGTAP ja cadastrado"}), 409
-        if not atualizado:
-            return jsonify({"erro": "procedimento nao encontrado"}), 404
-        return jsonify(atualizado)
-
-    @app.route("/api/procedimentos-sigtap/<int:procedimento_id>", methods=["DELETE"])
-    @login_required
-    @perfil_required("admin")
-    def api_excluir_procedimento_sigtap(procedimento_id):
-        db.execute("UPDATE procedimentos_sigtap SET ativo = FALSE WHERE id = %s", (procedimento_id,))
-        return jsonify({"ok": True})
-
-    @app.route("/api/procedimentos-sigtap/<int:procedimento_id>/ativar", methods=["POST"])
-    @login_required
-    @perfil_required("admin")
-    def api_ativar_procedimento_sigtap(procedimento_id):
-        db.execute("UPDATE procedimentos_sigtap SET ativo = TRUE WHERE id = %s", (procedimento_id,))
-        return jsonify({"ok": True})
-
-    # -----------------------------------------------------------
     # API - PALAVRAS-CHAVE DE PRESCRICAO (catalogo local; qualquer item de
     # prescricao cujo texto contenha uma delas e sinalizado para faturamento
     # na analise de Contas Medicas e no relatorio de auditoria)
@@ -4497,31 +4420,39 @@ def register_routes(app):
 
     # -----------------------------------------------------------
     # API - PROCEDIMENTOS DE UM PRONTUARIO (incluir/excluir em Contas Medicas)
+    # O procedimento vem da Tabela Unificada SIGTAP (banco de procedimentos);
+    # codigo e nome ficam gravados no item (codigo_sigtap/descricao_sigtap).
     # -----------------------------------------------------------
+    def procedimentos_do_prontuario(prontuario_id):
+        rows = db.query(
+            """SELECT pp.id, pp.quantidade, pp.criado_em, pp.competencia,
+                      pp.codigo_sigtap AS codigo, pp.descricao_sigtap AS descricao,
+                      u.nome AS usuario_nome
+               FROM prontuario_procedimentos pp
+               LEFT JOIN usuarios u ON u.id = pp.usuario_id
+               WHERE pp.prontuario_id = %s
+               ORDER BY pp.criado_em DESC""",
+            (prontuario_id,)
+        )
+        for r in rows:
+            r["codigo"] = sigtap.formatar_codigo(r["codigo"])
+        return rows
+
     @app.route("/api/prontuarios/<int:prontuario_id>/procedimentos", methods=["GET"])
     @login_required
     def api_listar_procedimentos_prontuario(prontuario_id):
         _, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
-        rows = db.query(
-            """SELECT pp.id, pp.quantidade, pp.criado_em,
-                      ps.codigo, ps.descricao,
-                      u.nome AS usuario_nome
-               FROM prontuario_procedimentos pp
-               JOIN procedimentos_sigtap ps ON ps.id = pp.procedimento_id
-               LEFT JOIN usuarios u ON u.id = pp.usuario_id
-               WHERE pp.prontuario_id = %s
-               ORDER BY pp.criado_em DESC""",
-            (prontuario_id,)
-        )
-        return jsonify(rows)
+        return jsonify(procedimentos_do_prontuario(prontuario_id))
 
     @app.route("/api/prontuarios/<int:prontuario_id>/procedimentos", methods=["POST"])
     @login_required
     def api_incluir_procedimento_prontuario(prontuario_id):
         data = v.corpo_json()
-        procedimento_id = v.inteiro(data.get("procedimento_id"), "procedimento_id", obrigatorio=True, minimo=1)
+        codigo = re.sub(r"\D", "", str(data.get("codigo") or ""))
+        if len(codigo) != 10:
+            return jsonify({"erro": "informe o codigo SIGTAP do procedimento (10 digitos)"}), 400
         quantidade = v.inteiro(data.get("quantidade"), "quantidade", minimo=1, maximo=999, padrao=1)
         # competencia e opcional: paginas que nao separam por competencia
         # (SOP, Unidade) nao enviam, e o procedimento cai no mes atual.
@@ -4531,14 +4462,20 @@ def register_routes(app):
         _, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
-        if not db.query("SELECT 1 FROM procedimentos_sigtap WHERE id = %s AND ativo = TRUE",
-                        (procedimento_id,), fetchone=True):
-            return jsonify({"erro": "procedimento nao encontrado"}), 404
+        # Valida na SIGTAP da competencia do item (AAAA-MM -> AAAAMM; se ela
+        # nao estiver carregada no banco de procedimentos, na mais recente).
+        resposta = _resposta_sigtap(lambda: sigtap.procedimento(codigo, competencia.replace("-", "")) or {})
+        if isinstance(resposta, tuple):
+            return resposta
+        proc = resposta.get_json()
+        if not proc:
+            return jsonify({"erro": "procedimento nao encontrado na tabela SIGTAP"}), 404
 
         db.execute(
-            """INSERT INTO prontuario_procedimentos (prontuario_id, procedimento_id, quantidade, usuario_id, competencia)
-               VALUES (%s,%s,%s,%s,%s) RETURNING id""",
-            (prontuario_id, procedimento_id, quantidade, session["usuario_id"], competencia)
+            """INSERT INTO prontuario_procedimentos
+                   (prontuario_id, codigo_sigtap, descricao_sigtap, quantidade, usuario_id, competencia)
+               VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (prontuario_id, proc["codigo"], (proc["nome"] or "")[:255], quantidade, session["usuario_id"], competencia)
         )
         return jsonify({"ok": True}), 201
 

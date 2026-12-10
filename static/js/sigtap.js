@@ -4,12 +4,13 @@
  * sigtap.py): filtros por competencia, grupo, sub-grupo e forma de
  * organizacao, busca por codigo ou nome e o detalhe do procedimento
  * (atributos, valores, descricao e as relacoes: CID, CBO, habilitacao...).
+ * Os procedimentos dos prontuarios (Contas Medicas) sao buscados nesta
+ * mesma tabela (ver analise_c_medicas.js).
  */
 
 const SIGTAP = { filtros: null, pagina: 1, codigoAberto: null };
 
 document.addEventListener("DOMContentLoaded", () => {
-  configurarAbasProcedimentos();
   carregarFiltrosSigtap();
 
   document.getElementById("sigtap-competencia").addEventListener("change", (ev) => {
@@ -46,26 +47,9 @@ document.addEventListener("DOMContentLoaded", () => {
       document.getElementById("sigtap-detalhe").style.display = "none";
       SIGTAP.codigoAberto = null;
       marcarLinhaAberta();
-    } else if (ev.target.closest("#btn-sigtap-cadastrar")) {
-      adicionarAoCadastro(ev.target.closest("#btn-sigtap-cadastrar"));
     }
   });
 });
-
-function configurarAbasProcedimentos() {
-  document.querySelectorAll("[data-aba-procedimentos]").forEach((botao) => {
-    botao.addEventListener("click", () => {
-      const aba = botao.dataset.abaProcedimentos;
-      document.querySelectorAll("[data-aba-procedimentos]").forEach((b) => {
-        const ativa = b === botao;
-        b.classList.toggle("ativa", ativa);
-        b.setAttribute("aria-selected", ativa ? "true" : "false");
-      });
-      document.getElementById("painel-sigtap").style.display = aba === "sigtap" ? "" : "none";
-      document.getElementById("painel-cadastro").style.display = aba === "cadastro" ? "" : "none";
-    });
-  });
-}
 
 function mostrarIndisponivel(mensagem) {
   const aviso = document.getElementById("sigtap-indisponivel");
@@ -214,9 +198,6 @@ async function abrirDetalheSigtap(codigo) {
           ${p.competencia_rotulo ? `<span class="texto-suave">Competência ${esc(p.competencia_rotulo)}</span>` : ""}
         </div>
         <div class="acoes-linha">
-          ${typeof SIGTAP_PODE_CADASTRAR !== "undefined" && SIGTAP_PODE_CADASTRAR
-            ? `<button type="button" class="btn btn-laranja btn-sm" id="btn-sigtap-cadastrar"
-                 data-codigo="${esc(p.codigo)}" data-nome="${esc(p.nome)}">Adicionar ao cadastro</button>` : ""}
           <button type="button" class="btn btn-ghost btn-sm" id="btn-sigtap-fechar">Fechar</button>
         </div>
       </div>
@@ -228,20 +209,5 @@ async function abrirDetalheSigtap(codigo) {
   } catch (e) {
     card.innerHTML = `<p class="vazio-estado">Não foi possível abrir o procedimento: ${esc(e.message)}</p>
       <button type="button" class="btn btn-ghost btn-sm" id="btn-sigtap-fechar">Fechar</button>`;
-  }
-}
-
-async function adicionarAoCadastro(botao) {
-  botao.disabled = true;
-  try {
-    await apiFetch("/api/procedimentos-sigtap", {
-      method: "POST",
-      body: JSON.stringify({ codigo: botao.dataset.codigo, descricao: botao.dataset.nome }),
-    });
-    botao.textContent = "Adicionado ao cadastro";
-    if (typeof carregar === "function") carregar();
-  } catch (e) {
-    botao.disabled = false;
-    alert(e.message);
   }
 }
