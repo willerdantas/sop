@@ -1,0 +1,247 @@
+/**
+ * sigtap.js - aba "Consulta SIGTAP" da pagina Procedimentos (Cadastros).
+ * Consulta a Tabela Unificada SIGTAP no banco de procedimentos (ver
+ * sigtap.py): filtros por competencia, grupo, sub-grupo e forma de
+ * organizacao, busca por codigo ou nome e o detalhe do procedimento
+ * (atributos, valores, descricao e as relacoes: CID, CBO, habilitacao...).
+ */
+
+const SIGTAP = { filtros: null, pagina: 1, codigoAberto: null };
+
+document.addEventListener("DOMContentLoaded", () => {
+  configurarAbasProcedimentos();
+  carregarFiltrosSigtap();
+
+  document.getElementById("sigtap-competencia").addEventListener("change", (ev) => {
+    carregarFiltrosSigtap(ev.target.value);
+  });
+  document.getElementById("sigtap-grupo").addEventListener("change", () => {
+    preencherSubgrupos();
+    preencherFormas();
+    buscarSigtap(1);
+  });
+  document.getElementById("sigtap-subgrupo").addEventListener("change", () => {
+    preencherFormas();
+    buscarSigtap(1);
+  });
+  document.getElementById("sigtap-forma").addEventListener("change", () => buscarSigtap(1));
+  let timer;
+  document.getElementById("sigtap-busca").addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => buscarSigtap(1), 300);
+  });
+  document.getElementById("btn-sigtap-anterior").addEventListener("click", () => buscarSigtap(SIGTAP.pagina - 1));
+  document.getElementById("btn-sigtap-proxima").addEventListener("click", () => buscarSigtap(SIGTAP.pagina + 1));
+
+  document.getElementById("tbody-sigtap").addEventListener("click", (ev) => {
+    const linha = ev.target.closest("tr[data-codigo]");
+    if (linha) abrirDetalheSigtap(linha.dataset.codigo);
+  });
+  document.getElementById("tbody-sigtap").addEventListener("keydown", (ev) => {
+    const linha = ev.target.closest("tr[data-codigo]");
+    if (linha && ev.key === "Enter") abrirDetalheSigtap(linha.dataset.codigo);
+  });
+  document.getElementById("sigtap-detalhe").addEventListener("click", (ev) => {
+    if (ev.target.closest("#btn-sigtap-fechar")) {
+      document.getElementById("sigtap-detalhe").style.display = "none";
+      SIGTAP.codigoAberto = null;
+      marcarLinhaAberta();
+    } else if (ev.target.closest("#btn-sigtap-cadastrar")) {
+      adicionarAoCadastro(ev.target.closest("#btn-sigtap-cadastrar"));
+    }
+  });
+});
+
+function configurarAbasProcedimentos() {
+  document.querySelectorAll("[data-aba-procedimentos]").forEach((botao) => {
+    botao.addEventListener("click", () => {
+      const aba = botao.dataset.abaProcedimentos;
+      document.querySelectorAll("[data-aba-procedimentos]").forEach((b) => {
+        const ativa = b === botao;
+        b.classList.toggle("ativa", ativa);
+        b.setAttribute("aria-selected", ativa ? "true" : "false");
+      });
+      document.getElementById("painel-sigtap").style.display = aba === "sigtap" ? "" : "none";
+      document.getElementById("painel-cadastro").style.display = aba === "cadastro" ? "" : "none";
+    });
+  });
+}
+
+function mostrarIndisponivel(mensagem) {
+  const aviso = document.getElementById("sigtap-indisponivel");
+  aviso.textContent = mensagem
+    ? `Consulta SIGTAP indisponível: ${mensagem} Confira o banco de procedimentos em Configuração do Banco.`
+    : "";
+  aviso.style.display = mensagem ? "" : "none";
+}
+
+function opcoes(lista, chave, vazio) {
+  return `<option value="">${esc(vazio)}</option>` + lista.map((item) =>
+    `<option value="${esc(item[chave])}">${esc(item[chave])} - ${esc(item.nome || "")}</option>`).join("");
+}
+
+async function carregarFiltrosSigtap(competencia = "") {
+  const url = `/api/sigtap/filtros${competencia ? `?competencia=${encodeURIComponent(competencia)}` : ""}`;
+  try {
+    const dados = await apiFetchMaisRecente("sigtap-filtros", url);
+    if (!dados) return;
+    mostrarIndisponivel("");
+    SIGTAP.filtros = dados;
+    const selComp = document.getElementById("sigtap-competencia");
+    selComp.innerHTML = dados.competencias.length
+      ? dados.competencias.map((c) => `<option value="${esc(c.valor)}">${esc(c.rotulo)}</option>`).join("")
+      : `<option value="">Única</option>`;
+    selComp.value = dados.competencia || "";
+    const selGrupo = document.getElementById("sigtap-grupo");
+    const grupoAnterior = selGrupo.value;
+    selGrupo.innerHTML = opcoes(dados.grupos, "co_grupo", "Todos");
+    if (dados.grupos.some((g) => g.co_grupo === grupoAnterior)) selGrupo.value = grupoAnterior;
+    preencherSubgrupos();
+    preencherFormas();
+    buscarSigtap(1);
+    if (SIGTAP.codigoAberto) abrirDetalheSigtap(SIGTAP.codigoAberto);
+  } catch (e) {
+    mostrarIndisponivel(e.message);
+    document.getElementById("tbody-sigtap").innerHTML =
+      `<tr><td colspan="5" class="vazio-estado">Consulta SIGTAP indisponível.</td></tr>`;
+    document.getElementById("sigtap-contador").textContent = "-";
+  }
+}
+
+function preencherSubgrupos() {
+  const grupo = document.getElementById("sigtap-grupo").value;
+  const sel = document.getElementById("sigtap-subgrupo");
+  const lista = grupo ? SIGTAP.filtros.subgrupos.filter((s) => s.co_grupo === grupo) : [];
+  sel.innerHTML = opcoes(lista, "co_sub_grupo", "Todos");
+  sel.disabled = !grupo;
+}
+
+function preencherFormas() {
+  const grupo = document.getElementById("sigtap-grupo").value;
+  const subgrupo = document.getElementById("sigtap-subgrupo").value;
+  const sel = document.getElementById("sigtap-forma");
+  const lista = grupo && subgrupo
+    ? SIGTAP.filtros.formas.filter((f) => f.co_grupo === grupo && f.co_sub_grupo === subgrupo) : [];
+  sel.innerHTML = opcoes(lista, "co_forma_organizacao", "Todas");
+  sel.disabled = !(grupo && subgrupo);
+}
+
+function parametrosBusca(pagina) {
+  const p = new URLSearchParams();
+  const valores = {
+    competencia: document.getElementById("sigtap-competencia").value,
+    grupo: document.getElementById("sigtap-grupo").value,
+    subgrupo: document.getElementById("sigtap-subgrupo").value,
+    forma: document.getElementById("sigtap-forma").value,
+    q: document.getElementById("sigtap-busca").value.trim(),
+    pagina,
+  };
+  Object.entries(valores).forEach(([k, v]) => { if (v) p.set(k, v); });
+  return p.toString();
+}
+
+async function buscarSigtap(pagina) {
+  const tbody = document.getElementById("tbody-sigtap");
+  try {
+    const dados = await apiFetchMaisRecente("sigtap-busca", `/api/sigtap/procedimentos?${parametrosBusca(pagina)}`);
+    if (!dados) return;
+    SIGTAP.pagina = dados.pagina;
+    atualizarControlesPaginacao("sigtap", dados.pagina, dados.total_paginas);
+    document.getElementById("sigtap-contador").textContent = `${dados.total} procedimento(s)`;
+    if (!dados.itens.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="vazio-estado">Nenhum procedimento encontrado.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = dados.itens.map((p) => `
+      <tr class="linha-clicavel" tabindex="0" data-codigo="${esc(p.codigo)}">
+        <td><strong>${esc(p.codigo_formatado)}</strong></td>
+        <td>${esc(p.nome)}</td>
+        <td>${esc(p.complexidade || "-")}</td>
+        <td style="text-align:right;">${esc(p.valor_sa || "-")}</td>
+        <td style="text-align:right;">${esc(p.total_hospitalar || "-")}</td>
+      </tr>`).join("");
+    marcarLinhaAberta();
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="5" class="vazio-estado">Erro na consulta: ${esc(e.message)}</td></tr>`;
+    document.getElementById("sigtap-contador").textContent = "-";
+  }
+}
+
+function marcarLinhaAberta() {
+  document.querySelectorAll("#tbody-sigtap tr[data-codigo]").forEach((tr) => {
+    tr.classList.toggle("linha-selecionada", tr.dataset.codigo === SIGTAP.codigoAberto);
+  });
+}
+
+function blocoLista(titulo, itens) {
+  if (!itens.length) return "";
+  return `
+    <h4 class="sigtap-subtitulo">${esc(titulo)}</h4>
+    <dl class="sigtap-atributos">
+      ${itens.map((a) => `<div><dt>${esc(a.rotulo)}</dt><dd>${esc(a.valor || "-")}</dd></div>`).join("")}
+    </dl>`;
+}
+
+function blocoSecao(secao) {
+  const cabecalho = secao.colunas.map((c) => `<th>${esc(c.rotulo)}</th>`).join("");
+  const linhas = secao.linhas.map((l) =>
+    `<tr>${secao.colunas.map((c) => `<td>${esc(l[c.chave] ?? "-")}</td>`).join("")}</tr>`).join("");
+  return `
+    <details class="secao-recolhivel" style="margin-bottom:10px;">
+      <summary><strong>${esc(secao.titulo)}</strong> &middot; ${secao.linhas.length}${secao.truncado ? "+" : ""} registro(s)</summary>
+      <div class="tabela-wrap" style="margin-top:10px;">
+        <table class="tabela-padrao"><thead><tr>${cabecalho}</tr></thead><tbody>${linhas}</tbody></table>
+      </div>
+      ${secao.truncado ? `<p class="texto-suave">Mostrando os primeiros ${secao.linhas.length} registros.</p>` : ""}
+    </details>`;
+}
+
+async function abrirDetalheSigtap(codigo) {
+  SIGTAP.codigoAberto = codigo;
+  marcarLinhaAberta();
+  const card = document.getElementById("sigtap-detalhe");
+  card.style.display = "";
+  card.innerHTML = `<p class="vazio-estado">Carregando o procedimento...</p>`;
+  const competencia = document.getElementById("sigtap-competencia").value;
+  const url = `/api/sigtap/procedimentos/${encodeURIComponent(codigo)}${competencia ? `?competencia=${encodeURIComponent(competencia)}` : ""}`;
+  try {
+    const p = await apiFetchMaisRecente("sigtap-detalhe", url);
+    if (!p) return;
+    card.innerHTML = `
+      <div class="flex-entre">
+        <div>
+          <h3 style="margin-bottom:2px;">${esc(p.codigo_formatado)} - ${esc(p.nome)}</h3>
+          ${p.competencia_rotulo ? `<span class="texto-suave">Competência ${esc(p.competencia_rotulo)}</span>` : ""}
+        </div>
+        <div class="acoes-linha">
+          ${typeof SIGTAP_PODE_CADASTRAR !== "undefined" && SIGTAP_PODE_CADASTRAR
+            ? `<button type="button" class="btn btn-laranja btn-sm" id="btn-sigtap-cadastrar"
+                 data-codigo="${esc(p.codigo)}" data-nome="${esc(p.nome)}">Adicionar ao cadastro</button>` : ""}
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-sigtap-fechar">Fechar</button>
+        </div>
+      </div>
+      ${blocoLista("Atributos", p.atributos)}
+      ${blocoLista("Valores", p.valores)}
+      ${p.descricao ? `<h4 class="sigtap-subtitulo">Descrição</h4><p class="sigtap-descricao">${esc(p.descricao)}</p>` : ""}
+      ${p.secoes.length ? `<h4 class="sigtap-subtitulo">Relacionamentos</h4>${p.secoes.map(blocoSecao).join("")}` : ""}`;
+    card.scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) {
+    card.innerHTML = `<p class="vazio-estado">Não foi possível abrir o procedimento: ${esc(e.message)}</p>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-sigtap-fechar">Fechar</button>`;
+  }
+}
+
+async function adicionarAoCadastro(botao) {
+  botao.disabled = true;
+  try {
+    await apiFetch("/api/procedimentos-sigtap", {
+      method: "POST",
+      body: JSON.stringify({ codigo: botao.dataset.codigo, descricao: botao.dataset.nome }),
+    });
+    botao.textContent = "Adicionado ao cadastro";
+    if (typeof carregar === "function") carregar();
+  } catch (e) {
+    botao.disabled = false;
+    alert(e.message);
+  }
+}

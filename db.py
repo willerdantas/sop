@@ -12,6 +12,7 @@ registro oficial do hospital e NUNCA deve ser alterado por aqui.
 import os
 
 import time
+from contextlib import contextmanager
 
 import psycopg2
 import psycopg2.extras
@@ -54,6 +55,11 @@ _pool_integra = None
 # Banco dos usuarios a importar (tela Usuarios): conexao aberta so quando a
 # tela consulta (uso raro) - ver query_usuarios.
 _dsn_usuarios = None
+# Banco de procedimentos (SIGTAP), so leitura: (dsn, schema) - ver
+# conexao_procedimentos e sigtap.py.
+_banco_procedimentos = (None, None)
+# Consultas da tela SIGTAP mais demoradas que isto sao canceladas.
+SIGTAP_TIMEOUT_MS = 30000
 
 # Segundos para desistir de conectar (evita a app travar se o host nao responder).
 CONNECT_TIMEOUT = 5
@@ -406,6 +412,37 @@ def query_usuarios(sql, params=None, fetchone=False):
             if not cur.description:
                 return None
             return cur.fetchone() if fetchone else cur.fetchall()
+    finally:
+        conn.close()
+
+
+def definir_banco_procedimentos(dsn, schema):
+    """Conexao usada por conexao_procedimentos (Configuracao do Banco)."""
+    global _banco_procedimentos
+    _banco_procedimentos = (dsn, schema)
+
+
+def banco_procedimentos():
+    """(dsn, schema) do banco de procedimentos em uso."""
+    return _banco_procedimentos
+
+
+@contextmanager
+def conexao_procedimentos():
+    """Conexao somente-leitura ao banco de procedimentos (SIGTAP), com o
+    schema configurado como search_path (so ele: current_schema() e o
+    schema da SIGTAP). Uma conexao por requisicao, fechada no fim."""
+    dsn, schema = _banco_procedimentos
+    if not SCHEMA_VALIDO.match(schema or ""):
+        raise BancoIndisponivel(f"schema de procedimentos inválido: {schema!r}")
+    try:
+        conn = psycopg2.connect(dsn, connect_timeout=CONNECT_TIMEOUT,
+                                options=f'-c search_path="{schema}" -c statement_timeout={SIGTAP_TIMEOUT_MS}')
+    except (psycopg2.Error, UnicodeDecodeError) as exc:
+        raise BancoIndisponivel(f"Banco de procedimentos: {_mensagem_erro(exc)}") from None
+    try:
+        conn.set_session(readonly=True, autocommit=True)
+        yield conn
     finally:
         conn.close()
 

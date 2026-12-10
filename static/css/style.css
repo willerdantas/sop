@@ -1113,3 +1113,11 @@ table.tabela-padrao tbody tr td input[type="checkbox"][data-isn-exame] { width: 
 .btn-remover-exame-inserido { margin-left: 6px; }
 .item-resultado-exame-resumo:hover,
 .item-resultado-exame-resumo.selecionado { background: rgba(0,0,0,0.04); }
+
+/* Procedimentos: consulta da Tabela Unificada SIGTAP. */
+.abas-procedimentos { margin-bottom: 18px; }
+.sigtap-subtitulo { margin: 18px 0 8px; font-size: 0.95rem; color: var(--cor-azul-var); }
+.sigtap-atributos { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; margin: 0; }
+.sigtap-atributos dt { font-size: 0.75rem; color: #6b7280; text-transform: uppercase; letter-spacing: 0.02em; }
+.sigtap-atributos dd { margin: 2px 0 0; font-weight: 500; }
+.sigtap-descricao { white-space: pre-line; line-height: 1.5; }

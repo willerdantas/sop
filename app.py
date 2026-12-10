@@ -55,6 +55,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 import configuracao_inicial
 import db
 import seguranca
+import sigtap
 import validacao as v
 from config import Config, ler_usuarios_integra
 from crypto_utils import cifrar_campo, decifrar_campos
@@ -1919,6 +1920,9 @@ ENDPOINT_PARA_PAGINAS = {
     "api_painel_monitoramento_contas_medicas": ("painel_monitoramento_contas_medicas",),
     "api_listar_profissionais": ("profissionais",),
     "api_listar_procedimentos_sigtap": ("procedimentos", "contas_medicas"),
+    "api_sigtap_filtros": ("procedimentos",),
+    "api_sigtap_procedimentos": ("procedimentos",),
+    "api_sigtap_procedimento": ("procedimentos",),
     "api_listar_palavras_chave_prescricao": ("prescricoes",),
     "api_criar_palavra_chave_prescricao": ("prescricoes",),
     "api_editar_palavra_chave_prescricao": ("prescricoes",),
@@ -2889,6 +2893,65 @@ def register_routes(app):
     @login_required
     def procedimentos():
         return render_template("procedimentos.html", active_page="procedimentos")
+
+    # -----------------------------------------------------------
+    # CONSULTA SIGTAP (aba Procedimentos) - banco de procedimentos
+    # configurado em Configuracao do Banco; ver sigtap.py
+    # -----------------------------------------------------------
+    def _resposta_sigtap(funcao):
+        try:
+            return jsonify(funcao())
+        except (db.BancoIndisponivel, sigtap.SigtapIndisponivel) as exc:
+            return jsonify({"erro": str(exc)}), 503
+        except psycopg2.errors.QueryCanceled:
+            return jsonify({"erro": "A consulta à SIGTAP demorou demais. Refine os filtros."}), 503
+        except psycopg2.Error as exc:
+            print(f"[aviso] consulta SIGTAP falhou: {(exc.pgerror or str(exc)).strip()}")
+            sigtap.limpar_cache()  # a estrutura pode ter mudado: le de novo na proxima
+            return jsonify({"erro": "Não foi possível consultar a SIGTAP no banco de procedimentos."}), 503
+
+    @app.route("/api/sigtap/filtros", methods=["GET"])
+    @login_required
+    def api_sigtap_filtros():
+        """Competencias, grupos, subgrupos e formas de organizacao."""
+        competencia = re.sub(r"\D", "", request.args.get("competencia") or "")[:6] or None
+        return _resposta_sigtap(lambda: sigtap.filtros(competencia))
+
+    @app.route("/api/sigtap/procedimentos", methods=["GET"])
+    @login_required
+    def api_sigtap_procedimentos():
+        """Busca por codigo (com ou sem pontos) ou nome, com filtros de
+        grupo/subgrupo/forma de organizacao e competencia (paginada)."""
+        args = request.args
+        def codigo2(nome):
+            valor = (args.get(nome) or "").strip()
+            return valor if re.fullmatch(r"\d{2}", valor) else ""
+        try:
+            pagina = max(1, int(args.get("pagina", 1)))
+        except ValueError:
+            pagina = 1
+        return _resposta_sigtap(lambda: sigtap.buscar(
+            termo=(args.get("q") or "").strip()[:100], grupo=codigo2("grupo"), subgrupo=codigo2("subgrupo"),
+            forma=codigo2("forma"), competencia=re.sub(r"\D", "", args.get("competencia") or "")[:6] or None, pagina=pagina))
+
+    @app.route("/api/sigtap/procedimentos/<codigo>", methods=["GET"])
+    @login_required
+    def api_sigtap_procedimento(codigo):
+        """Detalhe de um procedimento na competencia (padrao: a mais recente)."""
+        codigo = re.sub(r"\D", "", codigo)[:10]
+        competencia = re.sub(r"\D", "", request.args.get("competencia") or "")[:6] or None
+
+        def buscar_detalhe():
+            dados = sigtap.detalhe(codigo, competencia)
+            if dados is None:
+                return {"nao_encontrado": True}
+            return dados
+        resposta = _resposta_sigtap(buscar_detalhe)
+        if isinstance(resposta, tuple):
+            return resposta
+        if resposta.get_json().get("nao_encontrado"):
+            return jsonify({"erro": "procedimento nao encontrado nesta competencia"}), 404
+        return resposta
 
     @app.route("/prescricoes")
     @login_required

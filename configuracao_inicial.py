@@ -106,6 +106,7 @@ def _conectar_bancos():
     schema_principal = ler_principal_schema()
     _estado["urls_tentadas"] = _configuracao_conexoes()
     db.definir_banco_usuarios(ler_url_usuarios())
+    db.definir_banco_procedimentos(ler_url_procedimentos(), ler_procedimentos_schema())
     # Cria o banco principal (e o schema) e/ou as tabelas, se faltarem. Se
     # falhar, o substituir_pools abaixo reporta o erro de conexao.
     _, acoes = db.preparar_banco(urls[0], SCHEMA_PATH, schema_principal)
