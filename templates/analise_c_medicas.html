@@ -504,7 +504,9 @@
             </thead>
             <tbody>
               {% for p in comp.prescricoes %}
-              <tr class="linha-clicavel linha-prescricao" title="Clique para ver os itens desta prescrição">
+              {% set tem_palavra_chave = p.itens and (p.itens | selectattr('faturamento') | list) %}
+              <tr class="linha-clicavel linha-prescricao{{ ' prescricao-faturamento' if tem_palavra_chave }}"
+                  title="{{ 'Prescrição com item de palavra-chave · ' if tem_palavra_chave }}Clique para ver os itens desta prescrição">
                 <td>{{ p.dat_prescricao | data_br }}</td>
                 <td>{{ p.dsc_clinica or "-" }}</td>
                 <td>{{ p.dsc_enfermaria or "-" }}</td>
