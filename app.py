@@ -1977,6 +1977,8 @@ ENDPOINT_PARA_PAGINAS = {
     "api_registrar_internacao_contas_medicas": ("contas_medicas",),
     "api_mover_prontuario": ("sop", "unidade", "contas_medicas", "nac"),
     "api_devolver_para_faturamento": ("contas_medicas",),
+    "api_alterar_responsavel_prontuario": ("contas_medicas",),
+    "api_responsaveis_contas_medicas": ("contas_medicas",),
     "api_unidades_envio_prontuario": ("sop",),
     "api_confirmar_recebimento_sop": ("sop",),
     "api_prescricoes_prontuario": ("sop", "contas_medicas"),
@@ -2041,6 +2043,53 @@ SESSOES_SELECIONAVEIS = {
     ],
 }
 SESSOES_VALIDAS = {chave: label for lista in SESSOES_SELECIONAVEIS.values() for chave, label in lista}
+
+# Permissoes especiais (tela Perfis, gravadas em perfil_permissoes), alem de
+# paginas e sessoes. O perfil "admin" tem todas.
+PERMISSOES_SELECIONAVEIS = [
+    ("alterar_responsavel", "Alterar responsável pelo prontuário (Contas Médicas)"),
+]
+PERMISSOES_VALIDAS = dict(PERMISSOES_SELECIONAVEIS)
+
+# Etapas de Contas Medicas em que o responsavel pode ser trocado, e como o
+# responsavel de cada uma e definido (ver responsavel_atual_prontuario).
+ETAPAS_ALTERAR_RESPONSAVEL = ("pronto_faturamento", "auditoria", "digitacao", "finalizado", "nao_faturado")
+
+
+def usuario_tem_permissao(permissao):
+    """True se o usuario logado tem a permissao especial 'permissao' (ver
+    PERMISSOES_SELECIONAVEIS). Consulta o banco a cada chamada, para que a
+    mudanca na tela Perfis valha na hora."""
+    if not session.get("usuario_id"):
+        return False
+    if session.get("perfil") == "admin":
+        return True
+    row = db.query(
+        """SELECT 1 FROM perfis pf
+           JOIN perfil_permissoes pp ON pp.perfil_id = pf.id
+           WHERE pf.nome = %s AND pf.ativo AND pp.permissao = %s""",
+        (session.get("perfil"), permissao), fetchone=True
+    )
+    return bool(row)
+
+
+def responsavel_atual_prontuario(prontuario):
+    """usuario_id do responsavel pelo prontuario na etapa atual de Contas
+    Medicas (None se nao houver): em Faturamento, quem o enviou por ultimo
+    para o faturamento (exceto retornos da auditoria - mesma regra da
+    visibilidade em api_listar_prontuarios); em Auditoria, quem o analisou;
+    nas demais, quem o colocou no status atual."""
+    status = prontuario["status_atual"]
+    if status == "auditoria":
+        return prontuario.get("auditoria_analisado_usuario_id")
+    filtro_origem = " AND m.origem != 'auditoria'" if status == "pronto_faturamento" else ""
+    row = db.query(
+        f"""SELECT m.usuario_id FROM movimentacoes m
+            WHERE m.prontuario_id = %s AND m.destino = %s{filtro_origem}
+            ORDER BY m.data_movimentacao DESC, m.id DESC LIMIT 1""",
+        (prontuario["id"], status), fetchone=True
+    )
+    return row["usuario_id"] if row else None
 
 
 def sessoes_efetivas_permitidas(sessoes_configuradas):
@@ -2444,7 +2493,8 @@ def register_routes(app):
     @app.route("/contas-medicas")
     @login_required
     def contas_medicas():
-        return render_template("contas_medicas.html", active_page="contas_medicas")
+        return render_template("contas_medicas.html", active_page="contas_medicas",
+                               pode_alterar_responsavel=usuario_tem_permissao("alterar_responsavel"))
 
     @app.route("/localizacao-prontuario")
     @login_required
@@ -2531,7 +2581,8 @@ def register_routes(app):
     def perfis():
         return render_template(
             "perfis.html", paginas_disponiveis=PAGINAS_SELECIONAVEIS,
-            sessoes_disponiveis=SESSOES_SELECIONAVEIS, active_page="perfis"
+            sessoes_disponiveis=SESSOES_SELECIONAVEIS,
+            permissoes_disponiveis=PERMISSOES_SELECIONAVEIS, active_page="perfis"
         )
 
     @app.route("/cadastros")
@@ -3462,6 +3513,73 @@ def register_routes(app):
         )
         atualizado = db.query("SELECT * FROM prontuarios WHERE id = %s", (prontuario_id,), fetchone=True)
         return jsonify(atualizado)
+
+    def usuarios_responsaveis_contas_medicas():
+        """Usuarios ativos que podem assumir um prontuario em Contas Medicas:
+        admin ou perfil ativo com a pagina Contas Medicas."""
+        return db.query(
+            """SELECT u.id, u.nome, u.perfil FROM usuarios u
+               WHERE u.ativo AND (u.perfil = 'admin' OR EXISTS (
+                   SELECT 1 FROM perfis pf JOIN perfil_paginas pp ON pp.perfil_id = pf.id
+                   WHERE pf.nome = u.perfil AND pf.ativo AND pp.pagina = 'contas_medicas'))
+               ORDER BY u.nome"""
+        )
+
+    @app.route("/api/contas-medicas/responsaveis", methods=["GET"])
+    @login_required
+    def api_responsaveis_contas_medicas():
+        """Opcoes de "Alterar Responsavel" (so para quem tem a permissao)."""
+        if not usuario_tem_permissao("alterar_responsavel"):
+            return jsonify({"erro": "seu perfil nao pode alterar o responsavel pelo prontuario"}), 403
+        return jsonify(usuarios_responsaveis_contas_medicas())
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/alterar-responsavel", methods=["POST"])
+    @login_required
+    def api_alterar_responsavel_prontuario(prontuario_id):
+        """Troca o usuario responsavel pelo prontuario na etapa atual de
+        Contas Medicas (ver ETAPAS_ALTERAR_RESPONSAVEL). O responsavel e
+        derivado das movimentacoes (imutaveis), entao a troca grava uma nova
+        movimentacao na mesma etapa (origem = destino) em nome do novo
+        responsavel, com a observacao de quem fez a troca - em Faturamento o
+        prontuario passa para a lista do novo faturista. Em Auditoria tambem
+        atualiza quem analisou (coluna exibida na aba)."""
+        if not usuario_tem_permissao("alterar_responsavel"):
+            return jsonify({"erro": "seu perfil nao pode alterar o responsavel pelo prontuario"}), 403
+        data = v.corpo_json()
+        novo_id = v.inteiro(data.get("usuario_id"), "usuario responsavel", obrigatorio=True)
+
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        status = atual["status_atual"]
+        if status not in ETAPAS_ALTERAR_RESPONSAVEL:
+            return jsonify({"erro": "o responsavel so pode ser alterado em Faturamento, Auditoria, "
+                                    "Digitacao, Faturados e Nao Faturados"}), 400
+
+        elegiveis = {u["id"]: u["nome"] for u in usuarios_responsaveis_contas_medicas()}
+        if novo_id not in elegiveis:
+            return jsonify({"erro": "usuario invalido, inativo ou sem acesso a Contas Medicas"}), 400
+        anterior_id = responsavel_atual_prontuario(atual)
+        if anterior_id == novo_id:
+            return jsonify({"erro": "este usuario ja e o responsavel pelo prontuario"}), 409
+
+        anterior = db.query("SELECT nome FROM usuarios WHERE id = %s", (anterior_id,), fetchone=True) \
+            if anterior_id else None
+        observacao = (f"Responsável alterado de {anterior['nome'] if anterior else 'ninguém'} "
+                      f"para {elegiveis[novo_id]} por {session.get('nome') or 'usuário'}")[:2000]
+
+        if status == "auditoria":
+            db.execute(
+                "UPDATE prontuarios SET auditoria_analisado_usuario_id = %s WHERE id = %s",
+                (novo_id, prontuario_id)
+            )
+        db.execute(
+            """INSERT INTO movimentacoes (prontuario_id, origem, destino, usuario_id, observacao)
+               VALUES (%s,%s,%s,%s,%s)""",
+            (prontuario_id, status, status, novo_id, observacao)
+        )
+        return jsonify({"ok": True, "status_atual": status,
+                        "responsavel_id": novo_id, "responsavel_nome": elegiveis[novo_id]})
 
     @app.route("/api/prontuarios/<int:prontuario_id>/unidades-envio", methods=["GET"])
     @login_required
@@ -4814,8 +4932,19 @@ def register_routes(app):
         sessoes = db.query(
             "SELECT sessao FROM perfil_sessoes WHERE perfil_id = %s ORDER BY sessao", (perfil_row["id"],)
         )
+        permissoes = db.query(
+            "SELECT permissao FROM perfil_permissoes WHERE perfil_id = %s ORDER BY permissao", (perfil_row["id"],)
+        )
         return {**perfil_row, "paginas": [p["pagina"] for p in paginas],
-                "sessoes": [s["sessao"] for s in sessoes]}
+                "sessoes": [s["sessao"] for s in sessoes],
+                "permissoes": [p["permissao"] for p in permissoes]}
+
+    def gravar_permissoes_perfil(perfil_id, permissoes):
+        db.execute("DELETE FROM perfil_permissoes WHERE perfil_id = %s", (perfil_id,))
+        for permissao in permissoes:
+            db.execute(
+                "INSERT INTO perfil_permissoes (perfil_id, permissao) VALUES (%s, %s)", (perfil_id, permissao)
+            )
 
     @app.route("/api/perfis", methods=["GET"])
     @login_required
@@ -4832,6 +4961,7 @@ def register_routes(app):
         nome = (v.texto(data.get("nome"), "nome", 30) or "").lower().replace(" ", "_")
         paginas = v.lista_textos(data.get("paginas"), "paginas", dict(PAGINAS_SELECIONAVEIS))
         sessoes = v.lista_textos(data.get("sessoes"), "sessoes", SESSOES_VALIDAS)
+        permissoes = v.lista_textos(data.get("permissoes"), "permissoes", PERMISSOES_VALIDAS)
 
         if not nome:
             return jsonify({"erro": "nome e obrigatorio"}), 400
@@ -4856,6 +4986,7 @@ def register_routes(app):
             db.execute(
                 "INSERT INTO perfil_sessoes (perfil_id, sessao) VALUES (%s, %s)", (novo["id"], sessao)
             )
+        gravar_permissoes_perfil(novo["id"], permissoes)
         return jsonify(serializar_perfil(novo)), 201
 
     @app.route("/api/perfis/<int:perfil_id>", methods=["PUT"])
@@ -4872,6 +5003,7 @@ def register_routes(app):
         ativo = v.booleano(data.get("ativo"), "ativo", atual["ativo"])
         paginas = v.lista_textos(data.get("paginas"), "paginas", dict(PAGINAS_SELECIONAVEIS))
         sessoes = v.lista_textos(data.get("sessoes"), "sessoes", SESSOES_VALIDAS)
+        permissoes = v.lista_textos(data.get("permissoes"), "permissoes", PERMISSOES_VALIDAS)
 
         db.execute("UPDATE perfis SET ativo = %s WHERE id = %s", (ativo, perfil_id))
         db.execute("DELETE FROM perfil_paginas WHERE perfil_id = %s", (perfil_id,))
@@ -4884,6 +5016,7 @@ def register_routes(app):
             db.execute(
                 "INSERT INTO perfil_sessoes (perfil_id, sessao) VALUES (%s, %s)", (perfil_id, sessao)
             )
+        gravar_permissoes_perfil(perfil_id, permissoes)
 
         atualizado = db.query("SELECT * FROM perfis WHERE id = %s", (perfil_id,), fetchone=True)
         return jsonify(serializar_perfil(atualizado))
@@ -4933,6 +5066,7 @@ def register_routes(app):
                    p.numero_prontuario, p.paciente_nome, p.data_alta
             FROM movimentacoes m
             JOIN prontuarios p ON p.id = m.prontuario_id
+            WHERE m.origem IS DISTINCT FROM m.destino  -- troca de responsavel nao e evento
             ORDER BY m.data_movimentacao DESC
             LIMIT 20
         """)

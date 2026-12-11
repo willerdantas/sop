@@ -285,13 +285,13 @@ const CM_LINHA = {
       <td>${esc(p.faturamento_usuario_nome || "-")}</td>
       <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
       <td class="acoes-linha">
-        ${USUARIO_PERFIL === "auditor_c_med" ? "-" : `
+        ${USUARIO_PERFIL === "auditor_c_med" ? semAcaoCM() : `
         <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
         <button class="btn btn-verde-agua btn-sm" onclick="devolverParaSOP(${esc(p.id)})">Devolver p/ SOP</button>
         <button class="btn btn-primario btn-sm" onclick="enviarParaAuditoria(${esc(p.id)})">Enviar para Auditoria</button>
         <button class="btn btn-secundario btn-sm" onclick="enviarParaDigitacao(${esc(p.id)})">Enviar para Digitação</button>
         <button class="btn btn-laranja btn-sm" onclick="prontuarioNaoFaturado(${esc(p.id)})">Prontuário Não Faturado</button>
-        `}
+        `}${botaoAlterarResponsavel(p)}
       </td>
     </tr>
   `,
@@ -310,10 +310,10 @@ const CM_LINHA = {
       <td>${esc(p.auditoria_analisado_usuario_nome || "-")}</td>
       <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
       <td class="acoes-linha">
-        ${USUARIO_PERFIL === "faturista" ? "-" : `
+        ${USUARIO_PERFIL === "faturista" ? semAcaoCM() : `
         <button class="btn btn-outline btn-sm" onclick="analisarAuditoria(${esc(p.id)})">Analisar</button>
         <button class="btn btn-primario btn-sm" onclick="enviarParaFaturamento(${esc(p.id)})">Enviar para Faturamento</button>
-        `}
+        `}${botaoAlterarResponsavel(p)}
       </td>
     </tr>
   `,
@@ -332,12 +332,12 @@ const CM_LINHA = {
       <td>${esc(p.digitacao_usuario_nome || "-")}</td>
       <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
       <td class="acoes-linha">
-        ${USUARIO_PERFIL === "auditor_c_med" ? "-" : `
+        ${USUARIO_PERFIL === "auditor_c_med" ? semAcaoCM() : `
         <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
         <button class="btn btn-verde-agua btn-sm" onclick="devolverDigitacaoParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
         <button class="btn btn-secundario btn-sm" onclick="prontuarioFaturado(${esc(p.id)})">Prontuário Faturado</button>
         <button class="btn btn-laranja btn-sm" onclick="prontuarioNaoFaturado(${esc(p.id)})">Prontuário Não Faturado</button>
-        `}
+        `}${botaoAlterarResponsavel(p)}
       </td>
     </tr>
   `,
@@ -357,6 +357,7 @@ const CM_LINHA = {
         <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
         <button class="btn btn-verde-agua btn-sm" onclick="devolverParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
         <button class="btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
+        ${botaoAlterarResponsavel(p)}
       </td>
     </tr>
   `,
@@ -376,6 +377,7 @@ const CM_LINHA = {
         <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
         <button class="btn btn-verde-agua btn-sm" onclick="devolverParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
         <button class="btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
+        ${botaoAlterarResponsavel(p)}
       </td>
     </tr>
   `,
@@ -399,6 +401,63 @@ const CM_LINHA = {
     </tr>
   `,
 };
+
+/** Permissao "Alterar responsavel" do perfil (constante definida no
+ * template contas_medicas.html; o servidor confere de novo). */
+function podeAlterarResponsavelCM() {
+  return typeof PODE_ALTERAR_RESPONSAVEL !== "undefined" && PODE_ALTERAR_RESPONSAVEL === true;
+}
+
+/** "-" na coluna de acoes do perfil sem acao na aba, a menos que a linha
+ * ainda tenha o botao Alterar Responsavel. */
+function semAcaoCM() {
+  return podeAlterarResponsavelCM() ? "" : "-";
+}
+
+/** Botao "Alterar Responsavel" (so para perfis com essa permissao - ver
+ * tela Perfis; o servidor confere de novo). */
+function botaoAlterarResponsavel(p) {
+  if (!podeAlterarResponsavelCM()) return "";
+  return `<button class="btn btn-outline btn-sm" onclick='alterarResponsavel(${esc(p.id)}, ${argJs(p.numero_prontuario)})'>Alterar Responsável</button>`;
+}
+
+let _RESPONSAVEIS_CM = null;
+
+/** Abre o modal para escolher o novo responsavel de 'ids'. Devolve o
+ * usuario_id escolhido ou null (cancelado / erro ao carregar a lista). */
+async function escolherResponsavelCM(ids, descricao) {
+  try {
+    if (!_RESPONSAVEIS_CM) _RESPONSAVEIS_CM = await apiFetch("/api/contas-medicas/responsaveis");
+  } catch (e) {
+    alert(e.message);
+    return null;
+  }
+  const select = document.getElementById("select-alterar-responsavel");
+  select.innerHTML = `<option value="">Selecione...</option>` + _RESPONSAVEIS_CM.map((u) =>
+    `<option value="${esc(u.id)}">${esc(u.nome)}</option>`).join("");
+  document.getElementById("alterar-responsavel-descricao").textContent =
+    descricao || `${ids.length} prontuário(s) selecionado(s).`;
+  const dados = await formularioModalLote("modal-alterar-responsavel", "form-alterar-responsavel");
+  return dados && dados.usuario_id ? Number(dados.usuario_id) : null;
+}
+
+function enviarAlteracaoResponsavel(id, usuarioId) {
+  return apiFetch(`/api/prontuarios/${encodeURIComponent(id)}/alterar-responsavel`, {
+    method: "POST",
+    body: JSON.stringify({ usuario_id: usuarioId }),
+  });
+}
+
+async function alterarResponsavel(id, numero) {
+  const usuarioId = await escolherResponsavelCM([id], `Prontuário ${numero}`);
+  if (!usuarioId) return;
+  try {
+    await enviarAlteracaoResponsavel(id, usuarioId);
+    carregarTudo();
+  } catch (e) {
+    alert(e.message);
+  }
+}
 
 /** Move um prontuario (mesma rota das acoes da linha). */
 function moverProntuarioCM(id, destino, observacao) {
@@ -433,6 +492,14 @@ function configurarSelecaoLoteCM() {
     aoConcluir: carregarTudo,
   }]);
 
+  const loteResponsavel = podeAlterarResponsavelCM() ? {
+    rotulo: "Alterar Responsável",
+    classe: "btn-outline",
+    antes: (ids) => escolherResponsavelCM(ids),
+    executar: (id, usuarioId) => enviarAlteracaoResponsavel(id, usuarioId),
+    aoConcluir: carregarTudo,
+  } : null;
+
   const loteNaoFaturado = {
     rotulo: "Prontuário Não Faturado",
     classe: "btn-laranja",
@@ -459,7 +526,7 @@ function configurarSelecaoLoteCM() {
       confirmar: "Confirmar envio de {n} prontuário(s) para Digitação?",
       executar: (id) => moverProntuarioCM(id, "digitacao", "Enviado para digitação"),
       aoConcluir: carregarTudo,
-    }, loteNaoFaturado]);
+    }, loteNaoFaturado, loteResponsavel]);
     configurarSelecaoLote("digitacao", [{
       rotulo: "Devolver p/ Faturamento",
       classe: "btn-verde-agua",
@@ -472,7 +539,10 @@ function configurarSelecaoLoteCM() {
       confirmar: "Confirmar que {n} prontuário(s) foram faturados? Isso finaliza o processo.",
       executar: (id) => moverProntuarioCM(id, "finalizado", "Prontuário faturado"),
       aoConcluir: carregarTudo,
-    }, loteNaoFaturado]);
+    }, loteNaoFaturado, loteResponsavel]);
+  } else {
+    configurarSelecaoLote("faturamento", [loteResponsavel]);
+    configurarSelecaoLote("digitacao", [loteResponsavel]);
   }
 
   if (USUARIO_PERFIL !== "faturista") {
@@ -482,7 +552,9 @@ function configurarSelecaoLoteCM() {
       confirmar: "Confirmar envio de {n} prontuário(s) de volta para o Faturamento?",
       executar: (id) => moverProntuarioCM(id, "pronto_faturamento", "Devolvido pela Auditoria para o Faturamento"),
       aoConcluir: carregarTudo,
-    }]);
+    }, loteResponsavel]);
+  } else {
+    configurarSelecaoLote("auditoria", [loteResponsavel]);
   }
 
   const acoesFinalizados = [{
@@ -497,7 +569,7 @@ function configurarSelecaoLoteCM() {
     confirmar: "Arquivar {n} prontuário(s)? Eles serão enviados para o NAC.",
     executar: (id) => moverProntuarioCM(id, "nac", "Arquivado por Contas Médicas"),
     aoConcluir: carregarTudo,
-  }];
+  }, loteResponsavel];
   configurarSelecaoLote("faturados", acoesFinalizados);
   configurarSelecaoLote("nao-faturado", acoesFinalizados);
 }

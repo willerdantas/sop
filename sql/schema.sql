@@ -201,6 +201,17 @@ WHERE pp.pagina = 'contas_medicas'
 ON CONFLICT DO NOTHING;
 
 -- ---------------------------------------------------------
+-- PERMISSOES ESPECIAIS por perfil (tela Perfis), alem de paginas e sessoes.
+-- Ex: "alterar_responsavel" = pode trocar o usuario responsavel por um
+-- prontuario nas etapas de Contas Medicas. O perfil admin tem todas.
+-- ---------------------------------------------------------
+CREATE TABLE IF NOT EXISTS perfil_permissoes (
+    perfil_id   INTEGER NOT NULL REFERENCES perfis(id) ON DELETE CASCADE,
+    permissao   VARCHAR(40) NOT NULL,
+    PRIMARY KEY (perfil_id, permissao)
+);
+
+-- ---------------------------------------------------------
 -- USUARIOS
 -- ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS usuarios (

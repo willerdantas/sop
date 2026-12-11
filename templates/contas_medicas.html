@@ -445,6 +445,28 @@
 {% set ns.mostrada = true %}
 {% endif %}
 
+{% if pode_alterar_responsavel %}
+<!-- Modal alterar responsavel (linha e acao em lote) -->
+<div class="modal-fundo" id="modal-alterar-responsavel">
+  <div class="modal-caixa">
+    <button class="modal-fechar" data-fechar-modal="modal-alterar-responsavel">{{ icons.icone('x') }}</button>
+    <h3>Alterar Responsável</h3>
+    <p class="texto-suave" id="alterar-responsavel-descricao"></p>
+    <form id="form-alterar-responsavel">
+      <div class="campo">
+        <label for="select-alterar-responsavel">Novo responsável *</label>
+        <select id="select-alterar-responsavel" name="usuario_id" required></select>
+        <small class="texto-suave">Em Faturamento, o prontuário passa para a lista do novo responsável.</small>
+      </div>
+      <div class="form-acoes">
+        <button type="button" class="btn btn-ghost" data-fechar-modal="modal-alterar-responsavel">Cancelar</button>
+        <button type="submit" class="btn btn-primario">Alterar Responsável</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
 <!-- Modal novo prontuario direto em contas medicas -->
 <div class="modal-fundo" id="modal-novo-prontuario-contas">
   <div class="modal-caixa">
@@ -482,6 +504,7 @@
 {% block scripts_extra %}
 <script>
   const USUARIO_PERFIL = {{ usuario_perfil | tojson }};
+  const PODE_ALTERAR_RESPONSAVEL = {{ (pode_alterar_responsavel or false) | tojson }};
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
