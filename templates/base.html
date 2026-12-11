@@ -126,7 +126,7 @@
       </div>
     </header>
 
-    <main class="area-pagina">
+    <main class="area-pagina" data-pagina="{{ active_page or '' }}">
       {% with mensagens = get_flashed_messages(with_categories=true) %}
         {% if mensagens %}
           {% for categoria, msg in mensagens %}

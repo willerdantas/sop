@@ -912,6 +912,22 @@ td.acoes-linha { display: table-cell; white-space: nowrap; }
 td.acoes-linha .btn { display: inline-block; margin: 0 6px 0 0; vertical-align: middle; }
 td.acoes-linha .btn:last-child { margin-right: 0; }
 
+/* Listas de prontuarios (SOP, Contas Medicas, Unidade, NAC): botoes de acao
+   um abaixo do outro, todos com a largura do maior; as demais celulas da
+   linha ficam centralizadas na altura da pilha de botoes. */
+main[data-pagina="sop"] table.tabela-padrao tbody td,
+main[data-pagina="contas_medicas"] table.tabela-padrao tbody td,
+main[data-pagina="unidade"] table.tabela-padrao tbody td,
+main[data-pagina="nac"] table.tabela-padrao tbody td { vertical-align: middle; }
+main[data-pagina="sop"] td.acoes-linha .btn,
+main[data-pagina="contas_medicas"] td.acoes-linha .btn,
+main[data-pagina="unidade"] td.acoes-linha .btn,
+main[data-pagina="nac"] td.acoes-linha .btn { display: block; width: 100%; margin: 0 0 6px 0; text-align: center; }
+main[data-pagina="sop"] td.acoes-linha .btn:last-child,
+main[data-pagina="contas_medicas"] td.acoes-linha .btn:last-child,
+main[data-pagina="unidade"] td.acoes-linha .btn:last-child,
+main[data-pagina="nac"] td.acoes-linha .btn:last-child { margin-bottom: 0; }
+
 /* Selecao em lote (abas do SOP e de Contas Medicas - ver configurarSelecaoLote em main.js) */
 table.tabela-padrao th.col-selecao,
 table.tabela-padrao td.col-selecao { width: 36px; padding-right: 0; text-align: center; }
