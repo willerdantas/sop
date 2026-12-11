@@ -205,7 +205,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function recalcularDiariaAcompanhante(competencia) {
     const total = somaDiariaAcompanhante(competencia);
-    document.getElementById(`soma-diaria-acompanhante-${competencia}`).textContent = total;
     const input = document.getElementById(`input-diaria-acompanhante-${competencia}`);
     if (input && input.dataset.ajustada !== "1") input.value = total;
   }
@@ -238,7 +237,6 @@ document.addEventListener("DOMContentLoaded", () => {
           inputAcompanhante.value = resultado.diaria_acompanhante;
           inputAcompanhante.dataset.ajustada = resultado.diaria_acompanhante_ajustada ? "1" : "0";
         }
-        document.getElementById(`soma-diaria-acompanhante-${competencia}`).textContent = somaDiariaAcompanhante(competencia);
         alert("Valores salvos.");
       } catch (e) {
         alert(e.message);

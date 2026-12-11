@@ -307,12 +307,7 @@
               <tr><td colspan="2" class="vazio-estado">Sem dias de internação neste mês.</td></tr>
               {% endfor %}
               <tr class="linha-diaria-acompanhante">
-                <td>
-                  Diária de Acompanhante
-                  <span class="texto-suave">· soma dos tipos com acompanhante:
-                    <span id="soma-diaria-acompanhante-{{ comp.chave }}">{{ comp.diaria_acompanhante_calculada }}</span>
-                    (em branco usa a soma)</span>
-                </td>
+                <td>Diária de Acompanhante</td>
                 <td>
                   <input type="number" min="0" class="input-diaria-acompanhante"
                          id="input-diaria-acompanhante-{{ comp.chave }}"
