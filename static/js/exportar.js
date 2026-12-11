@@ -11,9 +11,11 @@
 function extrairDadosTabela(tbodyId) {
   const tbody = document.getElementById(tbodyId);
   const tabela = tbody.closest("table");
-  const headers = Array.from(tabela.querySelectorAll("thead th")).map((th) => th.textContent.trim());
+  const ths = Array.from(tabela.querySelectorAll("thead th"));
+  const headers = ths.map((th) => th.textContent.trim());
+  // Ignora "Ações" e a coluna da caixa de selecao em lote (ver configurarSelecaoLote).
   const indicesValidos = headers
-    .map((h, i) => (h === "Ações" ? -1 : i))
+    .map((h, i) => (h === "Ações" || ths[i].classList.contains("col-selecao") ? -1 : i))
     .filter((i) => i !== -1);
   const cabecalhos = indicesValidos.map((i) => headers[i]);
 

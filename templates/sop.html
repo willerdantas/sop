@@ -340,6 +340,34 @@
     </form>
   </div>
 </div>
+<!-- Modal registrar varias altas no fluxo (selecao em lote da aba Altas) -->
+<div class="modal-fundo" id="modal-registrar-altas-lote">
+  <div class="modal-caixa">
+    <button class="modal-fechar" data-fechar-modal="modal-registrar-altas-lote">{{ icons.icone('x') }}</button>
+    <h3>Registrar Prontuários no Fluxo</h3>
+    <p class="texto-suave" id="altas-lote-quantidade"></p>
+    <form id="form-registrar-altas-lote">
+      <div class="form-grid" style="grid-template-columns: 1fr 1fr;">
+        <div class="campo">
+          <label>Prioridade</label>
+          <select name="prioridade">
+            <option value="normal">Normal</option>
+            <option value="urgente">Urgente</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label>Localização Física</label>
+          <input type="text" name="localizacao_fisica" placeholder="Ex: Armário 3, prateleira B">
+        </div>
+      </div>
+      <p class="texto-suave">A prioridade e a localização informadas valem para todas as altas selecionadas.</p>
+      <div class="form-acoes">
+        <button type="button" class="btn btn-ghost" data-fechar-modal="modal-registrar-altas-lote">Cancelar</button>
+        <button type="submit" class="btn btn-primario">Registrar no Fluxo</button>
+      </div>
+    </form>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts_extra %}

@@ -886,6 +886,278 @@ function atualizarControlesPaginacao(prefixo, pagina, totalPaginas) {
   if (proxima) proxima.disabled = pagina >= totalPaginas;
 }
 
+/* ---------------------------------------------------------
+ * SELECAO EM LOTE (abas do SOP e de Contas Medicas)
+ * configurarSelecaoLote(aba, acoes) poe uma caixa de selecao no cabecalho
+ * da tabela #tbody-<aba> (marca/desmarca todos da pagina exibida) e uma
+ * barra acima da tabela com a quantidade selecionada e os botoes das acoes.
+ * Cada linha recebe sua caixa por celulaSelecaoLote(aba, id, rotulo) no
+ * render da aba. A selecao fica so no DOM: trocar de pagina, filtrar ou
+ * recarregar a aba re-renderiza o tbody e limpa a selecao.
+ * Cada acao: { rotulo, classe, confirmar: "texto com {n}" | antes(ids) ->
+ * dados|null, executar(id, dados) -> Promise, aoConcluir() }. As acoes
+ * rodam uma por vez (mesmas rotas e validacoes do servidor que a acao da
+ * linha) e, no fim, um resumo lista as que falharam.
+ * --------------------------------------------------------- */
+const _SELECAO_LOTE = {};
+
+/** Celula <td> com a caixa de selecao da linha; "" se a aba nao tem acao em
+ * lote (ex: perfil sem acao nesta aba). 'habilitado' false deixa a caixa
+ * desabilitada (linha em que a acao nao se aplica), com 'motivo' no title. */
+function celulaSelecaoLote(aba, id, rotulo, habilitado = true, motivo = "") {
+  if (!_SELECAO_LOTE[aba]) return "";
+  const atributos = habilitado ? "" : ` disabled title="${esc(motivo)}"`;
+  return `<td class="col-selecao"><input type="checkbox" class="selecao-lote-linha"
+    value="${esc(id)}" data-rotulo="${esc(rotulo)}"
+    aria-label="Selecionar prontuário ${esc(rotulo)}"${atributos}></td>`;
+}
+
+function configurarSelecaoLote(aba, acoes) {
+  const tbody = document.getElementById(`tbody-${aba}`);
+  const acoesValidas = (acoes || []).filter(Boolean);
+  if (!tbody || !acoesValidas.length || _SELECAO_LOTE[aba]) return;
+  const tabela = tbody.closest("table");
+  _SELECAO_LOTE[aba] = { acoes: acoesValidas, executando: false };
+
+  const linhaCabecalho = tabela.querySelector("thead tr");
+  const th = document.createElement("th");
+  th.className = "col-selecao";
+  th.innerHTML = `<input type="checkbox" class="selecao-lote-todos"
+    title="Selecionar todos desta página" aria-label="Selecionar todos os prontuários desta página">`;
+  linhaCabecalho.insertBefore(th, linhaCabecalho.firstChild);
+  // Linha de "Carregando..." que ja veio no HTML: ocupa a coluna nova tambem.
+  tbody.querySelectorAll("td[colspan]").forEach((td) => {
+    td.colSpan = Number(td.colSpan) + 1;
+  });
+
+  const barra = document.createElement("div");
+  barra.className = "barra-lote";
+  barra.id = `barra-lote-${aba}`;
+  barra.hidden = true;
+  barra.innerHTML = `
+    <span class="barra-lote-contagem"></span>
+    <div class="acoes-linha">
+      ${acoesValidas.map((a, i) =>
+        `<button type="button" class="btn ${esc(a.classe || "btn-outline")} btn-sm" data-acao-lote="${i}">${esc(a.rotulo)}</button>`
+      ).join("")}
+      <button type="button" class="btn btn-ghost btn-sm" data-limpar-lote>Limpar seleção</button>
+    </div>`;
+  const wrap = tabela.closest(".tabela-wrap") || tabela;
+  wrap.parentNode.insertBefore(barra, wrap);
+
+  th.querySelector("input").addEventListener("change", (ev) => {
+    tbody.querySelectorAll(".selecao-lote-linha:not(:disabled)").forEach((cb) => {
+      cb.checked = ev.target.checked;
+    });
+    atualizarBarraLote(aba);
+  });
+  tbody.addEventListener("change", (ev) => {
+    if (ev.target.classList.contains("selecao-lote-linha")) atualizarBarraLote(aba);
+  });
+  barra.addEventListener("click", (ev) => {
+    const botao = ev.target.closest("button");
+    if (!botao) return;
+    if (botao.hasAttribute("data-limpar-lote")) {
+      limparSelecaoLote(aba);
+    } else if (botao.dataset.acaoLote !== undefined) {
+      executarAcaoLote(aba, acoesValidas[Number(botao.dataset.acaoLote)]);
+    }
+  });
+  // Re-render do tbody (pagina, filtro, recarga) zera a selecao.
+  new MutationObserver(() => atualizarBarraLote(aba)).observe(tbody, { childList: true });
+  atualizarBarraLote(aba);
+}
+
+function caixasSelecionadasLote(aba) {
+  const tbody = document.getElementById(`tbody-${aba}`);
+  return tbody ? Array.from(tbody.querySelectorAll(".selecao-lote-linha:checked:not(:disabled)")) : [];
+}
+
+function idsSelecionadosLote(aba) {
+  return caixasSelecionadasLote(aba).map((cb) => cb.value);
+}
+
+function limparSelecaoLote(aba) {
+  const tbody = document.getElementById(`tbody-${aba}`);
+  if (tbody) tbody.querySelectorAll(".selecao-lote-linha").forEach((cb) => { cb.checked = false; });
+  atualizarBarraLote(aba);
+}
+
+/** Sincroniza a caixa do cabecalho (marcada/parcial) e a barra de acoes. */
+function atualizarBarraLote(aba) {
+  const estado = _SELECAO_LOTE[aba];
+  const tbody = document.getElementById(`tbody-${aba}`);
+  if (!estado || !tbody) return;
+  const habilitadas = tbody.querySelectorAll(".selecao-lote-linha:not(:disabled)");
+  const marcadas = caixasSelecionadasLote(aba).length;
+  const todos = tbody.closest("table").querySelector(".selecao-lote-todos");
+  if (todos) {
+    todos.checked = habilitadas.length > 0 && marcadas === habilitadas.length;
+    todos.indeterminate = marcadas > 0 && marcadas < habilitadas.length;
+    todos.disabled = habilitadas.length === 0 || estado.executando;
+  }
+  const barra = document.getElementById(`barra-lote-${aba}`);
+  if (!barra || estado.executando) return;
+  barra.hidden = marcadas === 0;
+  barra.querySelector(".barra-lote-contagem").textContent =
+    `${marcadas} prontuário(s) selecionado(s)`;
+}
+
+/** Roda 'acao' para cada prontuario selecionado da aba, um por vez. */
+async function executarAcaoLote(aba, acao) {
+  const estado = _SELECAO_LOTE[aba];
+  if (!estado || estado.executando || !acao) return;
+  const caixas = caixasSelecionadasLote(aba);
+  if (!caixas.length) return;
+  const ids = caixas.map((cb) => cb.value);
+  const rotulos = Object.fromEntries(caixas.map((cb) => [cb.value, cb.dataset.rotulo || cb.value]));
+
+  let dados = null;
+  if (acao.antes) {
+    dados = await acao.antes(ids);
+    if (dados === null || dados === undefined) return;
+  } else if (!confirm((acao.confirmar || "Aplicar a ação a {n} prontuário(s)?").replace("{n}", ids.length))) {
+    return;
+  }
+
+  const barra = document.getElementById(`barra-lote-${aba}`);
+  const contagem = barra.querySelector(".barra-lote-contagem");
+  estado.executando = true;
+  barra.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+  caixas.forEach((cb) => { cb.disabled = true; });
+  atualizarBarraLote(aba);
+
+  const falhas = [];
+  for (let i = 0; i < ids.length; i++) {
+    contagem.textContent = `Processando ${i + 1} de ${ids.length}...`;
+    try {
+      await acao.executar(ids[i], dados);
+    } catch (e) {
+      falhas.push(`- ${rotulos[ids[i]]}: ${e.message}`);
+    }
+  }
+
+  estado.executando = false;
+  barra.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+  caixas.forEach((cb) => { cb.disabled = false; cb.checked = false; });
+  atualizarBarraLote(aba);
+  if (falhas.length) {
+    alert(`${ids.length - falhas.length} de ${ids.length} prontuário(s) concluído(s).\n`
+      + `Não foi possível concluir:\n${falhas.join("\n")}`);
+  }
+  if (acao.aoConcluir) acao.aoConcluir();
+}
+
+/** Abre um modal com <form> e devolve uma Promise com os campos do form
+ * (objeto) ao enviar, ou null se o modal for fechado sem enviar (Cancelar,
+ * clique fora etc). Usado pelas acoes em lote que pedem dados antes. */
+function formularioModalLote(modalId, formId) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById(modalId);
+    const formAntigo = document.getElementById(formId);
+    // Clona o form para nao acumular handlers de usos anteriores.
+    const form = formAntigo.cloneNode(true);
+    formAntigo.replaceWith(form);
+    form.querySelectorAll("[data-fechar-modal]").forEach((el) => {
+      el.addEventListener("click", () => fecharModal(el.getAttribute("data-fechar-modal")));
+    });
+    let concluido = false;
+    const observador = new MutationObserver(() => {
+      if (!modal.classList.contains("aberto") && !concluido) {
+        concluido = true;
+        observador.disconnect();
+        resolve(null);
+      }
+    });
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      if (concluido) return;
+      concluido = true;
+      observador.disconnect();
+      const dados = Object.fromEntries(new FormData(form).entries());
+      fecharModal(modalId);
+      resolve(dados);
+    });
+    abrirModal(modalId);
+    observador.observe(modal, { attributes: true, attributeFilter: ["class"] });
+  });
+}
+
+/** "Enviar p/ Unidade" em lote: busca as unidades de envio de cada
+ * prontuario e oferece "unidade atual de cada prontuario" ou uma unidade
+ * comum a todos. Devolve { unidade, observacao, atuais } ou null. */
+async function escolherUnidadeEnvioLote(ids) {
+  const opcoesPorId = {};
+  const atuais = {};
+  mostrarOverlayCarregamento();
+  try {
+    for (const id of ids) {
+      const dados = await apiFetch(`/api/prontuarios/${encodeURIComponent(id)}/unidades-envio`);
+      opcoesPorId[id] = dados.unidades;
+      atuais[id] = dados.atual;
+    }
+  } catch (e) {
+    alert(e.message);
+    return null;
+  } finally {
+    esconderOverlayCarregamento();
+  }
+  const listas = Object.values(opcoesPorId);
+  const comuns = listas.length
+    ? listas[0].filter((u) => listas.every((l) => l.some((x) => x.id === u.id)))
+    : [];
+
+  let modal = document.getElementById("modal-enviar-unidade-lote");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.className = "modal-fundo";
+    modal.id = "modal-enviar-unidade-lote";
+    modal.innerHTML = `
+      <div class="modal-caixa">
+        <h3>Enviar para a Unidade</h3>
+        <p class="texto-suave modal-lote-quantidade"></p>
+        <form id="form-enviar-unidade-lote">
+          <div class="campo">
+            <label for="select-unidade-envio-lote">Unidade de destino *</label>
+            <select id="select-unidade-envio-lote" name="unidade" required></select>
+            <small class="texto-suave">A lista mostra só as unidades disponíveis para todos os prontuários selecionados.</small>
+          </div>
+          <div class="campo">
+            <label for="obs-unidade-envio-lote">Observação</label>
+            <textarea id="obs-unidade-envio-lote" name="observacao" rows="2" maxlength="1000"></textarea>
+          </div>
+          <div class="form-acoes">
+            <button type="button" class="btn btn-ghost" data-fechar-modal="modal-enviar-unidade-lote">Cancelar</button>
+            <button type="submit" class="btn btn-primario">Enviar</button>
+          </div>
+        </form>
+      </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener("click", (ev) => { if (ev.target === modal) fecharModal(modal.id); });
+  }
+  modal.querySelector(".modal-lote-quantidade").textContent = `${ids.length} prontuário(s) selecionado(s).`;
+  document.getElementById("select-unidade-envio-lote").innerHTML =
+    `<option value="atual">Unidade atual de cada prontuário</option>`
+    + comuns.map((u) => `<option value="${esc(u.id)}">${esc(u.nome)}${u.id < 0 ? " (cadastrada no sistema)" : ""}</option>`).join("");
+  document.getElementById("obs-unidade-envio-lote").value = "";
+
+  const dados = await formularioModalLote("modal-enviar-unidade-lote", "form-enviar-unidade-lote");
+  if (!dados) return null;
+  return { unidade: dados.unidade, observacao: (dados.observacao || "").trim(), atuais };
+}
+
+/** Envia um prontuario para a unidade escolhida em escolherUnidadeEnvioLote. */
+function enviarParaUnidadeLote(id, escolha) {
+  const unidadeId = escolha.unidade === "atual" ? escolha.atuais[id] : Number(escolha.unidade);
+  if (unidadeId === null || unidadeId === undefined) {
+    return Promise.reject(new Error("prontuário sem unidade atual definida"));
+  }
+  return apiFetch(`/api/prontuarios/${encodeURIComponent(id)}/mover`, {
+    method: "POST",
+    body: JSON.stringify({ destino: "unidade", unidade_id: unidadeId, observacao: escolha.observacao }),
+  });
+}
+
 /** Liga o botao "Editar" da Localizacao Fisica na pagina de Analisar (SOP e
  * Contas Medicas/NAC - ver #localizacao-fisica-valor e
  * #btn-editar-localizacao-fisica nos templates). Exige um global

@@ -22,6 +22,7 @@ const CM_CACHE = {};
 
 document.addEventListener("DOMContentLoaded", () => {
   configurarAbas();
+  configurarSelecaoLoteCM();
   carregarTudo();
 
   [
@@ -135,7 +136,7 @@ function falhaAbaCM(aba, e) {
   renderizarAba(aba, 1);
   const tbody = document.getElementById(`tbody-${aba}`);
   if (tbody) {
-    tbody.innerHTML = `<tr><td colspan="${CM_COLSPAN[aba]}" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${colunasAbaCM(aba)}" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -185,22 +186,18 @@ function renderizarAba(aba, pagina) {
     const mensagem = temFiltroCM()
       ? "Nenhum prontuário encontrado para os filtros informados."
       : CM_MENSAGEM_VAZIO[aba];
-    tbody.innerHTML = `<tr><td colspan="${CM_COLSPAN[aba]}" class="vazio-estado">${esc(mensagem)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${colunasAbaCM(aba)}" class="vazio-estado">${esc(mensagem)}</td></tr>`;
     return;
   }
   tbody.innerHTML = itens.map(CM_LINHA[aba]).join("");
 }
 
-const CM_COLSPAN = {
-  "aguardando": 11,
-  "devolvido-nac": 11,
-  "contas": 12,
-  "faturamento": 12,
-  "auditoria": 12,
-  "faturados": 10,
-  "nao-faturado": 10,
-  "arquivado": 11,
-};
+/** Quantidade de colunas da tabela da aba (inclui a coluna de selecao em
+ * lote, quando a aba tem acao em lote para o perfil). */
+function colunasAbaCM(aba) {
+  const tbody = document.getElementById(`tbody-${aba}`);
+  return tbody ? tbody.closest("table").querySelectorAll("thead th").length : 1;
+}
 
 const CM_MENSAGEM_VAZIO = {
   "aguardando": "Nenhum prontuário aguardando confirmação.",
@@ -216,6 +213,7 @@ const CM_MENSAGEM_VAZIO = {
 const CM_LINHA = {
   "aguardando": (p) => `
     <tr>
+      ${celulaSelecaoLote("aguardando", p.id, p.numero_prontuario)}
       <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
@@ -233,6 +231,7 @@ const CM_LINHA = {
   `,
   "devolvido-nac": (p) => `
     <tr>
+      ${celulaSelecaoLote("devolvido-nac", p.id, p.numero_prontuario)}
       <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
@@ -250,6 +249,7 @@ const CM_LINHA = {
   `,
   "contas": (p) => `
     <tr>
+      ${celulaSelecaoLote("contas", p.id, p.numero_prontuario)}
       <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
@@ -268,6 +268,7 @@ const CM_LINHA = {
   `,
   "faturamento": (p) => `
     <tr>
+      ${celulaSelecaoLote("faturamento", p.id, p.numero_prontuario)}
       <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
@@ -292,6 +293,7 @@ const CM_LINHA = {
   `,
   "auditoria": (p) => `
     <tr>
+      ${celulaSelecaoLote("auditoria", p.id, p.numero_prontuario)}
       <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
@@ -313,6 +315,7 @@ const CM_LINHA = {
   `,
   "faturados": (p) => `
     <tr>
+      ${celulaSelecaoLote("faturados", p.id, p.numero_prontuario)}
       <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
@@ -331,6 +334,7 @@ const CM_LINHA = {
   `,
   "nao-faturado": (p) => `
     <tr>
+      ${celulaSelecaoLote("nao-faturado", p.id, p.numero_prontuario)}
       <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
@@ -367,6 +371,94 @@ const CM_LINHA = {
     </tr>
   `,
 };
+
+/** Move um prontuario (mesma rota das acoes da linha). */
+function moverProntuarioCM(id, destino, observacao) {
+  return apiFetch(`/api/prontuarios/${encodeURIComponent(id)}/mover`, {
+    method: "POST",
+    body: JSON.stringify({ destino, observacao }),
+  });
+}
+
+/** Acoes em lote (caixa de selecao por prontuario + "selecionar todos da
+ * pagina"): as mesmas acoes da linha de cada aba, respeitando os perfis que
+ * nao tem acao em Faturamento (auditor_c_med) e Auditoria (faturista).
+ * "Analisar" abre a tela de um prontuario e nao entra no lote; na aba Em
+ * Contas Medicas o lote faz a movimentacao que o Analisar faz (para
+ * Faturamento). Arquivado nao tem acao. */
+function configurarSelecaoLoteCM() {
+  const confirmarEntrega = {
+    rotulo: "Confirmar Entrega",
+    classe: "btn-primario",
+    confirmar: "Confirmar que {n} prontuário(s) foram entregues fisicamente?",
+    executar: (id) => apiFetch(`/api/prontuarios/${encodeURIComponent(id)}/confirmar-recebimento`, { method: "POST" }),
+    aoConcluir: () => { carregarAguardando(); carregarContas(); },
+  };
+  configurarSelecaoLote("aguardando", [confirmarEntrega]);
+  configurarSelecaoLote("devolvido-nac", [confirmarEntrega]);
+
+  configurarSelecaoLote("contas", [{
+    rotulo: "Enviar p/ Faturamento",
+    classe: "btn-primario",
+    confirmar: "Enviar {n} prontuário(s) para Faturamento? Os que tiverem pendência aberta não serão enviados.",
+    executar: (id) => moverProntuarioCM(id, "pronto_faturamento", "Movido para faturamento (seleção em lote)"),
+    aoConcluir: carregarTudo,
+  }]);
+
+  if (USUARIO_PERFIL !== "auditor_c_med") {
+    configurarSelecaoLote("faturamento", [{
+      rotulo: "Devolver p/ SOP",
+      classe: "btn-verde-agua",
+      confirmar: "Confirmar devolução de {n} prontuário(s) para o SOP?",
+      executar: (id) => moverProntuarioCM(id, "sop", "Devolvido pela equipe de Contas Médicas"),
+      aoConcluir: carregarTudo,
+    }, {
+      rotulo: "Enviar para Auditoria",
+      classe: "btn-primario",
+      confirmar: "Confirmar envio de {n} prontuário(s) para Auditoria?",
+      executar: (id) => moverProntuarioCM(id, "auditoria", "Enviado para auditoria"),
+      aoConcluir: carregarTudo,
+    }, {
+      rotulo: "Prontuário Faturado",
+      classe: "btn-secundario",
+      confirmar: "Confirmar que {n} prontuário(s) foram faturados? Isso finaliza o processo.",
+      executar: (id) => moverProntuarioCM(id, "finalizado", "Prontuário faturado"),
+      aoConcluir: carregarTudo,
+    }, {
+      rotulo: "Prontuário Não Faturado",
+      classe: "btn-laranja",
+      confirmar: "Confirmar que {n} prontuário(s) não serão faturados?",
+      executar: (id) => moverProntuarioCM(id, "nao_faturado", "Prontuário marcado como não faturado"),
+      aoConcluir: carregarTudo,
+    }]);
+  }
+
+  if (USUARIO_PERFIL !== "faturista") {
+    configurarSelecaoLote("auditoria", [{
+      rotulo: "Enviar para Faturamento",
+      classe: "btn-primario",
+      confirmar: "Confirmar envio de {n} prontuário(s) de volta para o Faturamento?",
+      executar: (id) => moverProntuarioCM(id, "pronto_faturamento", "Devolvido pela Auditoria para o Faturamento"),
+      aoConcluir: carregarTudo,
+    }]);
+  }
+
+  const acoesFinalizados = [{
+    rotulo: "Devolver p/ Faturamento",
+    classe: "btn-verde-agua",
+    confirmar: "Devolver {n} prontuário(s) para o Faturamento, para quem os marcou como Faturado/Não Faturado?",
+    executar: (id) => apiFetch(`/api/prontuarios/${encodeURIComponent(id)}/devolver-para-faturamento`, { method: "POST" }),
+    aoConcluir: carregarTudo,
+  }, {
+    rotulo: "Arquivar",
+    classe: "btn-secundario",
+    confirmar: "Arquivar {n} prontuário(s)? Eles serão enviados para o NAC.",
+    executar: (id) => moverProntuarioCM(id, "nac", "Arquivado por Contas Médicas"),
+    aoConcluir: carregarTudo,
+  }];
+  configurarSelecaoLote("faturados", acoesFinalizados);
+  configurarSelecaoLote("nao-faturado", acoesFinalizados);
+}
 
 async function carregarAguardando() {
   const tbody = document.getElementById("tbody-aguardando");

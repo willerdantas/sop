@@ -907,6 +907,26 @@ td.acoes-linha { display: table-cell; white-space: nowrap; }
 td.acoes-linha .btn { display: inline-block; margin: 0 6px 0 0; vertical-align: middle; }
 td.acoes-linha .btn:last-child { margin-right: 0; }
 
+/* Selecao em lote (abas do SOP e de Contas Medicas - ver configurarSelecaoLote em main.js) */
+table.tabela-padrao th.col-selecao,
+table.tabela-padrao td.col-selecao { width: 36px; padding-right: 0; text-align: center; }
+.col-selecao input[type="checkbox"] { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--cor-teal); }
+.col-selecao input[type="checkbox"]:disabled { cursor: not-allowed; }
+.barra-lote {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(0,161,162,0.08);
+  border: 1px solid rgba(0,161,162,0.25);
+}
+.barra-lote[hidden] { display: none; }
+.barra-lote-contagem { font-weight: 600; color: var(--cor-teal-escuro); }
+
 /* Formularios em grade (modais/paginas de cadastro) */
 .form-grid {
   display: grid;

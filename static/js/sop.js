@@ -23,6 +23,7 @@ let enviadosContasPaginaAtual = 1;
 
 document.addEventListener("DOMContentLoaded", () => {
   configurarAbas();
+  configurarSelecaoLoteSOP();
   carregarSOP();
   carregarAltas(1);
   carregarDevolvidos();
@@ -80,6 +81,49 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 });
+
+/** Acoes em lote (caixa de selecao por prontuario + "selecionar todos da
+ * pagina") nas abas que tem acao por linha: Altas, Devolvidos e SOP. As
+ * abas Enviados (Unidade / Contas Medicas) sao so consulta. */
+function configurarSelecaoLoteSOP() {
+  configurarSelecaoLote("altas", [{
+    rotulo: "Registrar no Fluxo",
+    classe: "btn-laranja",
+    antes: (ids) => {
+      const form = document.getElementById("form-registrar-altas-lote");
+      form.reset();
+      document.getElementById("altas-lote-quantidade").textContent = `${ids.length} alta(s) selecionada(s).`;
+      return formularioModalLote("modal-registrar-altas-lote", "form-registrar-altas-lote");
+    },
+    executar: (isn, dados) => apiFetch(`/api/altas/${encodeURIComponent(isn)}/registrar`, {
+      method: "POST", body: JSON.stringify(dados),
+    }),
+    aoConcluir: () => { carregarAltas(altasPaginaAtual); carregarSOP(); },
+  }]);
+  configurarSelecaoLote("devolvidos", [{
+    rotulo: "Confirmar Recebimento",
+    classe: "btn-primario",
+    confirmar: "Confirmar o recebimento de {n} prontuário(s) devolvido(s)?",
+    executar: (id) => apiFetch(`/api/prontuarios/${encodeURIComponent(id)}/confirmar-recebimento-sop`, { method: "POST" }),
+    aoConcluir: () => { carregarDevolvidos(); carregarSOP(); },
+  }]);
+  configurarSelecaoLote("sop", [{
+    rotulo: "Enviar p/ Unidade",
+    classe: "btn-outline",
+    antes: escolherUnidadeEnvioLote,
+    executar: enviarParaUnidadeLote,
+    aoConcluir: () => { carregarSOP(); carregarEnviadosUnidade(); },
+  }, {
+    rotulo: "Enviar p/ Contas Médicas",
+    classe: "btn-primario",
+    confirmar: "Confirmar envio de {n} prontuário(s) para Contas Médicas? Os que tiverem pendência aberta não serão enviados.",
+    executar: (id) => apiFetch(`/api/prontuarios/${encodeURIComponent(id)}/mover`, {
+      method: "POST",
+      body: JSON.stringify({ destino: "contas_medicas", observacao: "Conferido pelo SOP" }),
+    }),
+    aoConcluir: () => { carregarSOP(); carregarEnviadosContas(); },
+  }]);
+}
 
 /** Le os filtros do topo (nome/numero/data), comuns a todas as abas exceto Altas. */
 function obterFiltrosSOP() {
@@ -145,7 +189,7 @@ async function carregarSOP() {
     sopCache = [];
     renderizarTabela(1);
     atualizarKpis(sopCache);
-    tbody.innerHTML = `<tr><td colspan="11" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="12" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -211,12 +255,13 @@ function renderizarTabela(pagina) {
   definirContadorAba("sop", sopCache.length);
 
   if (!itens.length) {
-    tbody.innerHTML = `<tr><td colspan="11" class="vazio-estado">${esc(mensagemVazioSOP("Nenhum prontuário no SOP no momento."))}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="12" class="vazio-estado">${esc(mensagemVazioSOP("Nenhum prontuário no SOP no momento."))}</td></tr>`;
     return;
   }
 
   tbody.innerHTML = itens.map((p) => `
     <tr>
+      ${celulaSelecaoLote("sop", p.id, p.numero_prontuario)}
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
@@ -342,12 +387,14 @@ async function carregarAltas(pagina) {
       const semFiltro = document.getElementById("filtro-prazo-altas").value
         ? "Nenhuma alta pendente neste prazo."
         : "Nenhuma alta pendente de registro.";
-      tbody.innerHTML = `<tr><td colspan="11" class="vazio-estado">${esc(mensagemVazioSOP(semFiltro))}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="12" class="vazio-estado">${esc(mensagemVazioSOP(semFiltro))}</td></tr>`;
       return;
     }
 
     tbody.innerHTML = lista.map((a) => `
       <tr>
+        ${celulaSelecaoLote("altas", a.isn_internacao_leito, a.num_prontuario || a.isn_internacao,
+          !!a.num_prontuario, "Sem número de prontuário no sistema hospitalar")}
         <td>${esc(a.isn_internacao)}</td>
         <td>${a.num_prontuario ? esc(a.num_prontuario) : '<span class="texto-suave">não informado</span>'}${etiqueta24h(a.internacao_total_dias)}</td>
         <td>${esc(a.paciente_nome)}</td>
@@ -372,7 +419,7 @@ async function carregarAltas(pagina) {
     document.getElementById("kpi-total-altas").textContent = 0;
     definirContadorAba("altas", 0);
     paginacao.style.display = "none";
-    tbody.innerHTML = `<tr><td colspan="11" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="12" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -411,7 +458,7 @@ async function carregarDevolvidos() {
   } catch (e) {
     devolvidosCache = [];
     renderizarDevolvidos(1);
-    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -423,12 +470,13 @@ function renderizarDevolvidos(pagina) {
   definirContadorAba("devolvidos", devolvidosCache.length);
 
   if (!itens.length) {
-    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">${esc(mensagemVazioSOP("Nenhum prontuário devolvido aguardando recebimento."))}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" class="vazio-estado">${esc(mensagemVazioSOP("Nenhum prontuário devolvido aguardando recebimento."))}</td></tr>`;
     return;
   }
   const ORIGEM = { unidade: "Unidade", contas_medicas: "Contas Médicas" };
   tbody.innerHTML = itens.map((p) => `
     <tr>
+      ${celulaSelecaoLote("devolvidos", p.id, p.numero_prontuario)}
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td><span class="badge badge-media">${esc(ORIGEM[p.devolvido_sop_por] || p.devolvido_sop_por || "-")}</span></td>
