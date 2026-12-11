@@ -1986,6 +1986,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_texto_evolucao": ("sop", "contas_medicas"),
     "api_exames_pendencia_prontuario": ("sop", "contas_medicas"),
     "api_confirmar_recebimento_prontuario": ("contas_medicas",),
+    "api_recusar_entrega_prontuario": ("contas_medicas",),
     "api_editar_localizacao_fisica": ("sop", "contas_medicas", "nac"),
     "api_editar_valores_faturamento": ("contas_medicas",),
     "api_editar_quantidade_exame_resumo": ("contas_medicas",),
@@ -3607,6 +3608,49 @@ def register_routes(app):
             "UPDATE prontuarios SET recebido_contas_medicas_em = NOW(), recebido_contas_medicas_usuario_id = %s WHERE id = %s",
             (session["usuario_id"], prontuario_id)
         )
+        atualizado = db.query("SELECT * FROM prontuarios WHERE id = %s", (prontuario_id,), fetchone=True)
+        return jsonify(atualizado)
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/recusar-entrega", methods=["POST"])
+    @login_required
+    def api_recusar_entrega_prontuario(prontuario_id):
+        """Recusa a entrega de um prontuario enviado pelo SOP (aba "Enviados
+        pelo SOP", ainda sem confirmacao): ele volta direto para "Prontuarios
+        no SOP" (sem passar por "Devolvidos", que exigiria nova confirmacao
+        de recebimento no SOP), e a movimentacao fica em nome de quem o
+        encaminhou para Contas Medicas."""
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        if atual["status_atual"] != "contas_medicas" or atual["recebido_contas_medicas_em"]:
+            return jsonify({"erro": "prontuario nao esta aguardando confirmacao de entrega em contas medicas"}), 400
+        if "sop" not in destinos_permitidos_usuario():
+            return jsonify({"erro": "seu perfil nao pode devolver o prontuario para o SOP"}), 403
+        envio = db.query(
+            """SELECT m.origem, m.usuario_id FROM movimentacoes m
+               WHERE m.prontuario_id = %s AND m.destino = 'contas_medicas'
+               ORDER BY m.data_movimentacao DESC, m.id DESC LIMIT 1""",
+            (prontuario_id,), fetchone=True
+        )
+        if not envio or envio["origem"] != "sop":
+            return jsonify({"erro": "so e possivel recusar a entrega de prontuario enviado pelo SOP"}), 400
+        data = v.corpo_json()
+        motivo = v.texto(data.get("motivo"), "motivo", 1000, padrao="", multilinha=True)
+        observacao = (f"Entrega recusada por Contas Médicas ({session.get('nome') or 'usuário'})"
+                      + (f" - {motivo}" if motivo else ""))[:2000]
+
+        db.execute(
+            """UPDATE prontuarios SET status_atual = 'sop', aguardando_recebimento_sop = FALSE,
+                   recebido_contas_medicas_em = NULL, recebido_contas_medicas_usuario_id = NULL
+               WHERE id = %s""",
+            (prontuario_id,)
+        )
+        db.execute(
+            """INSERT INTO movimentacoes (prontuario_id, origem, destino, usuario_id, observacao)
+               VALUES (%s,'contas_medicas','sop',%s,%s)""",
+            (prontuario_id, envio["usuario_id"] or session["usuario_id"], observacao)
+        )
+        encerrar_analises_abertas(prontuario_id)
         atualizado = db.query("SELECT * FROM prontuarios WHERE id = %s", (prontuario_id,), fetchone=True)
         return jsonify(atualizado)
 

@@ -230,6 +230,7 @@ const CM_LINHA = {
       <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
       <td class="acoes-linha">
         <button class="btn btn-primario btn-sm" onclick="confirmarRecebimento(${esc(p.id)})">Confirmar Entrega</button>
+        <button class="btn btn-perigo btn-sm" onclick='recusarEntrega(${esc(p.id)}, ${argJs(p.numero_prontuario)})'>Recusar Entrega</button>
       </td>
     </tr>
   `,
@@ -481,7 +482,13 @@ function configurarSelecaoLoteCM() {
     executar: (id) => apiFetch(`/api/prontuarios/${encodeURIComponent(id)}/confirmar-recebimento`, { method: "POST" }),
     aoConcluir: () => { carregarAguardando(); carregarContas(); },
   };
-  configurarSelecaoLote("aguardando", [confirmarEntrega]);
+  configurarSelecaoLote("aguardando", [confirmarEntrega, {
+    rotulo: "Recusar Entrega",
+    classe: "btn-perigo",
+    confirmar: "Recusar a entrega de {n} prontuário(s)? Eles voltam para Prontuários no SOP, em nome de quem os encaminhou.",
+    executar: (id) => recusarEntregaCM(id),
+    aoConcluir: carregarTudo,
+  }]);
   configurarSelecaoLote("devolvido-nac", [confirmarEntrega]);
 
   configurarSelecaoLote("contas", [{
@@ -597,6 +604,25 @@ async function carregarAguardando() {
     if (contadorNac) contadorNac.textContent = "0 pendente(s)";
     falhaAbaCM("aguardando", e);
     falhaAbaCM("devolvido-nac", e);
+  }
+}
+
+function recusarEntregaCM(id, motivo) {
+  return apiFetch(`/api/prontuarios/${encodeURIComponent(id)}/recusar-entrega`, {
+    method: "POST",
+    body: JSON.stringify({ motivo: motivo || "" }),
+  });
+}
+
+/** Recusa a entrega de um prontuario enviado pelo SOP: volta para
+ * "Prontuarios no SOP", em nome de quem o encaminhou para Contas Medicas. */
+async function recusarEntrega(id, numero) {
+  if (!confirm(`Recusar a entrega do prontuário ${numero}? Ele volta para Prontuários no SOP, em nome de quem o encaminhou.`)) return;
+  try {
+    await recusarEntregaCM(id);
+    carregarTudo();
+  } catch (e) {
+    alert(e.message);
   }
 }
 
