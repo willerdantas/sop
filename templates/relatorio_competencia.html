@@ -191,11 +191,12 @@
     {% else %}
     <tr><td colspan="2" class="vazio">Sem dias de internação nesta competência.</td></tr>
     {% endfor %}
+    <tr>
+      <td>Diária de Acompanhante</td>
+      <td>{{ comp.diaria_acompanhante }}</td>
+    </tr>
   </tbody>
 </table>
-<div class="grid-dados">
-  <div class="item"><label>Diária de Acompanhante</label><span>{{ comp.diaria_acompanhante }}</span></div>
-</div>
 
 {% if modo == "resumo" %}
 <h2>Resumo de Exames</h2>

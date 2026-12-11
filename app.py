@@ -1521,9 +1521,10 @@ def mapa_tipos_diaria_clinica(isns_clinica):
 
 def valores_salvos_competencias(prontuario_id):
     """Ajustes salvos na analise de Contas Medicas, por competencia, numa
-    consulta so (as 3 tabelas tem chave primaria comecando por prontuario_id):
+    consulta so (as tabelas tem chave primaria comecando por prontuario_id):
     (dias por tipo de diaria, quantidade por exame, quantidade por
-    palavra-chave de prescricao, linhas dos exames inseridos)."""
+    palavra-chave de prescricao, linhas dos exames inseridos, diaria de
+    acompanhante ajustada {competencia: dias})."""
     linhas = db.query(
         """SELECT 'dias' AS tipo, competencia, tipo_diaria_id::bigint AS chave, dias AS valor, FALSE AS inserido
            FROM prontuario_competencia_dias_tipo WHERE prontuario_id = %(p)s
@@ -1532,16 +1533,23 @@ def valores_salvos_competencias(prontuario_id):
            FROM prontuario_competencia_exame_quantidade WHERE prontuario_id = %(p)s
            UNION ALL
            SELECT 'prescricao', competencia, palavra_chave_id::bigint, quantidade, FALSE
-           FROM prontuario_competencia_prescricao_quantidade WHERE prontuario_id = %(p)s""",
+           FROM prontuario_competencia_prescricao_quantidade WHERE prontuario_id = %(p)s
+           UNION ALL
+           SELECT 'acompanhante', competencia, 0, diaria_acompanhante, FALSE
+           FROM prontuario_competencia_faturamento
+           WHERE prontuario_id = %(p)s AND diaria_acompanhante IS NOT NULL""",
         {"p": prontuario_id}
     )
-    dias, exames, prescricao, inseridos = {}, {}, {}, []
+    dias, exames, prescricao, inseridos, acompanhante = {}, {}, {}, [], {}
     destino = {"dias": dias, "exame": exames, "prescricao": prescricao}
     for l in linhas:
+        if l["tipo"] == "acompanhante":
+            acompanhante[l["competencia"]] = l["valor"]
+            continue
         destino[l["tipo"]].setdefault(l["competencia"], {})[int(l["chave"])] = l["valor"]
         if l["tipo"] == "exame" and l["inserido"]:
             inseridos.append({"competencia": l["competencia"], "isn_exame": int(l["chave"])})
-    return dias, exames, prescricao, inseridos
+    return dias, exames, prescricao, inseridos, acompanhante
 
 
 def somar_dias_por_tipo_diaria(historico_leitos, mapa_tipos=None):
@@ -2640,7 +2648,8 @@ def register_routes(app):
         valores_salvos_competencias) e uma para os tipos de diaria de todas
         as clinicas do historico - nao uma por competencia."""
         (mapa_dias_tipo_salvos, mapa_quantidade_exames_salvos,
-         mapa_quantidade_prescricao_salvos, linhas_inseridas) = valores_salvos_competencias(prontuario_id)
+         mapa_quantidade_prescricao_salvos, linhas_inseridas,
+         mapa_acompanhante_salvo) = valores_salvos_competencias(prontuario_id)
         mapa_tipos = mapa_tipos_diaria_clinica(h.get("isn_clinica") for h in historico_leitos)
 
         historico_leitos_dividido = dividir_leitos_por_competencia(historico_leitos)
@@ -2686,7 +2695,13 @@ def register_routes(app):
                 if linha["tipo_diaria_id"] in salvos:
                     linha["dias"] = salvos[linha["tipo_diaria_id"]]
             comp["dias_por_tipo"] = dias_por_tipo
-            comp["diaria_acompanhante"] = sum(l["dias"] for l in dias_por_tipo if l["acompanhante"])
+            # Diaria de acompanhante: soma dos tipos marcados com acompanhante,
+            # a menos que tenha sido ajustada e salva na analise.
+            calculada = sum(l["dias"] for l in dias_por_tipo if l["acompanhante"])
+            ajustada = mapa_acompanhante_salvo.get(comp["chave"])
+            comp["diaria_acompanhante_calculada"] = calculada
+            comp["diaria_acompanhante_ajustada"] = ajustada is not None
+            comp["diaria_acompanhante"] = ajustada if ajustada is not None else calculada
         return {"competencias": competencias}
 
     def _ctx_form_pendencia(prontuario, historico_leitos):
@@ -3498,9 +3513,10 @@ def register_routes(app):
     @login_required
     def api_editar_valores_faturamento(prontuario_id, competencia):
         """Salva os dias de internacao do mes, um valor por tipo de diaria
-        (ver tela Clinicas); a diaria de acompanhante e somada automaticamente
-        a partir dos tipos marcados com acompanhante = TRUE, nao e salva
-        separadamente."""
+        (ver tela Clinicas), e a diaria de acompanhante do mes. A diaria de
+        acompanhante e, por padrao, a soma dos tipos marcados com
+        acompanhante = TRUE; "diaria_acompanhante" com numero grava um valor
+        ajustado, e null volta a usar a soma automatica (ausente = nao mexe)."""
         if not COMPETENCIA_VALIDA.match(competencia):
             return jsonify({"erro": "competencia invalida"}), 400
         data = v.corpo_json()
@@ -3508,9 +3524,16 @@ def register_routes(app):
         if erro:
             return erro
 
-        dias_por_tipo = data.get("dias_por_tipo")
-        if not isinstance(dias_por_tipo, dict) or not dias_por_tipo:
-            return jsonify({"erro": "dias_por_tipo e obrigatorio"}), 400
+        dias_por_tipo = data.get("dias_por_tipo") or {}
+        if not isinstance(dias_por_tipo, dict):
+            return jsonify({"erro": "dias_por_tipo invalido"}), 400
+        tem_acompanhante = "diaria_acompanhante" in data
+        if not dias_por_tipo and not tem_acompanhante:
+            return jsonify({"erro": "dias_por_tipo ou diaria_acompanhante e obrigatorio"}), 400
+        acompanhante = None
+        if tem_acompanhante and data["diaria_acompanhante"] not in (None, ""):
+            acompanhante = v.inteiro(data["diaria_acompanhante"], "diaria de acompanhante",
+                                     obrigatorio=True, minimo=0, maximo=3650)
 
         for tipo_diaria_id, dias in dias_por_tipo.items():
             db.execute(
@@ -3524,6 +3547,15 @@ def register_routes(app):
                  v.inteiro(dias, "dias", obrigatorio=True, minimo=0, maximo=3650))
             )
 
+        if tem_acompanhante:
+            db.execute(
+                """INSERT INTO prontuario_competencia_faturamento (prontuario_id, competencia, diaria_acompanhante)
+                   VALUES (%s,%s,%s)
+                   ON CONFLICT (prontuario_id, competencia) DO UPDATE SET
+                       diaria_acompanhante = EXCLUDED.diaria_acompanhante, atualizado_em = NOW()""",
+                (prontuario_id, competencia, acompanhante)
+            )
+
         salvo = db.query(
             """SELECT pcdt.tipo_diaria_id, pcdt.dias, td.nome, td.acompanhante
                FROM prontuario_competencia_dias_tipo pcdt
@@ -3532,8 +3564,16 @@ def register_routes(app):
                ORDER BY td.nome""",
             (prontuario_id, competencia)
         )
+        ajustada = db.query(
+            """SELECT diaria_acompanhante FROM prontuario_competencia_faturamento
+               WHERE prontuario_id = %s AND competencia = %s""",
+            (prontuario_id, competencia), fetchone=True
+        )
+        ajustada = ajustada["diaria_acompanhante"] if ajustada else None
+        calculada = sum(l["dias"] for l in salvo if l["acompanhante"])
         return jsonify({"dias_por_tipo": salvo,
-                         "diaria_acompanhante": sum(l["dias"] for l in salvo if l["acompanhante"])})
+                        "diaria_acompanhante": ajustada if ajustada is not None else calculada,
+                        "diaria_acompanhante_ajustada": ajustada is not None})
 
     @app.route("/api/prontuarios/<int:prontuario_id>/quantidade-exames/<competencia>", methods=["PUT"])
     @login_required

@@ -286,3 +286,16 @@ ON CONFLICT DO NOTHING;
 -- Monitoramento SOP: envios para Contas Medicas por dia (filtra destino e
 -- periodo em movimentacoes - ver buscar_envios_contas_medicas_por_dia).
 CREATE INDEX IF NOT EXISTS idx_mov_destino_data ON movimentacoes(destino, data_movimentacao);
+
+-- Diaria de acompanhante ajustada por competencia na analise de Contas
+-- Medicas (NULL = usa a soma dos tipos de diaria com acompanhante). A
+-- tabela ja existe no schema.sql; garante em bancos criados antes dela.
+CREATE TABLE IF NOT EXISTS prontuario_competencia_faturamento (
+    prontuario_id       INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    competencia         VARCHAR(7) NOT NULL,
+    dias_enfermaria      INTEGER,
+    dias_uti             INTEGER,
+    diaria_acompanhante  INTEGER,
+    atualizado_em        TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (prontuario_id, competencia)
+);

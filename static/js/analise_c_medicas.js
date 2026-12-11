@@ -177,22 +177,37 @@ document.addEventListener("DOMContentLoaded", () => {
   // abaixo sao delegados no document e valem para qualquer competencia.
 
   // Tabela "Dias de Internacao (Faturamento)" por competencia: cada input
-  // e um tipo de diaria cadastrado em Clinicas; a diaria de acompanhante e
-  // recalculada ao vivo a partir dos tipos marcados com acompanhante.
+  // e um tipo de diaria cadastrado em Clinicas; a ultima linha e a diaria
+  // de acompanhante. Enquanto nao for ajustada, ela acompanha ao vivo a
+  // soma dos tipos marcados com acompanhante; digitar um valor a ajusta
+  // (data-ajustada="1") e apagar o campo volta a usar a soma.
   document.addEventListener("input", (ev) => {
-    const input = ev.target.closest && ev.target.closest(".input-dias-tipo-diaria");
-    if (!input) return;
-    const tabela = input.closest('[id^="tabela-dias-tipo-"]');
-    if (tabela) recalcularDiariaAcompanhante(tabela.id.replace("tabela-dias-tipo-", ""));
+    if (!ev.target.closest) return;
+    const tabela = ev.target.closest('[id^="tabela-dias-tipo-"]');
+    if (!tabela) return;
+    const competencia = tabela.id.replace("tabela-dias-tipo-", "");
+    const acompanhante = ev.target.closest(".input-diaria-acompanhante");
+    if (acompanhante) {
+      acompanhante.dataset.ajustada = acompanhante.value.trim() === "" ? "0" : "1";
+      return;
+    }
+    if (ev.target.closest(".input-dias-tipo-diaria")) recalcularDiariaAcompanhante(competencia);
   });
 
-  function recalcularDiariaAcompanhante(competencia) {
+  function somaDiariaAcompanhante(competencia) {
     const tabela = document.getElementById(`tabela-dias-tipo-${competencia}`);
     let total = 0;
     tabela.querySelectorAll(".input-dias-tipo-diaria").forEach((input) => {
       if (input.dataset.acompanhante === "1") total += Number(input.value) || 0;
     });
-    document.getElementById(`total-diaria-acompanhante-${competencia}`).textContent = total;
+    return total;
+  }
+
+  function recalcularDiariaAcompanhante(competencia) {
+    const total = somaDiariaAcompanhante(competencia);
+    document.getElementById(`soma-diaria-acompanhante-${competencia}`).textContent = total;
+    const input = document.getElementById(`input-diaria-acompanhante-${competencia}`);
+    if (input && input.dataset.ajustada !== "1") input.value = total;
   }
 
   document.addEventListener("click", async (ev) => {
@@ -206,16 +221,24 @@ document.addEventListener("DOMContentLoaded", () => {
       tabela.querySelectorAll(".input-dias-tipo-diaria").forEach((input) => {
         dias_por_tipo[input.dataset.tipoDiariaId] = input.value;
       });
-      if (!Object.keys(dias_por_tipo).length) {
-        alert("Nenhuma clínica deste mês tem tipo de diária cadastrado. Classifique as clínicas na tela Clínicas.");
+      const inputAcompanhante = document.getElementById(`input-diaria-acompanhante-${competencia}`);
+      const ajustada = !!inputAcompanhante && inputAcompanhante.dataset.ajustada === "1";
+      if (!Object.keys(dias_por_tipo).length && !ajustada) {
+        alert("Nenhuma clínica deste mês tem tipo de diária cadastrado. Classifique as clínicas na tela Clínicas "
+          + "ou informe a quantidade da Diária de Acompanhante.");
         return;
       }
       try {
         const resultado = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/valores-faturamento/${competencia}`, {
           method: "PUT",
-          body: JSON.stringify({ dias_por_tipo }),
+          // null = sem ajuste: a diaria de acompanhante volta a ser a soma dos tipos.
+          body: JSON.stringify({ dias_por_tipo, diaria_acompanhante: ajustada ? inputAcompanhante.value : null }),
         });
-        document.getElementById(`total-diaria-acompanhante-${competencia}`).textContent = resultado.diaria_acompanhante;
+        if (inputAcompanhante) {
+          inputAcompanhante.value = resultado.diaria_acompanhante;
+          inputAcompanhante.dataset.ajustada = resultado.diaria_acompanhante_ajustada ? "1" : "0";
+        }
+        document.getElementById(`soma-diaria-acompanhante-${competencia}`).textContent = somaDiariaAcompanhante(competencia);
         alert("Valores salvos.");
       } catch (e) {
         alert(e.message);

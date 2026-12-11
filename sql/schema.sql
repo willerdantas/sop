@@ -401,7 +401,7 @@ CREATE TABLE IF NOT EXISTS prontuario_competencia_faturamento (
     competencia         VARCHAR(7) NOT NULL,  -- 'AAAA-MM'
     dias_enfermaria      INTEGER,
     dias_uti             INTEGER,
-    diaria_acompanhante  INTEGER,
+    diaria_acompanhante  INTEGER,  -- ajustada na analise de Contas Medicas (NULL = soma dos tipos com acompanhante)
     atualizado_em        TIMESTAMP NOT NULL DEFAULT NOW(),
     PRIMARY KEY (prontuario_id, competencia)
 );
