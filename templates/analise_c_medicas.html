@@ -23,11 +23,16 @@
         {{ icons.icone('file-check') }} Gerar Resumo
       </a>
       {% if prontuario.status_atual not in ('finalizado', 'nac', 'nao_faturado') %}
-      {% if prontuario.status_atual != 'auditoria' %}
+      {% if prontuario.status_atual not in ('auditoria', 'digitacao') %}
       <button class="btn btn-primario btn-sm" id="btn-enviar-sop">Devolver para o SOP</button>
       {% endif %}
       {% if prontuario.status_atual == 'pronto_faturamento' %}
       <button class="btn btn-outline btn-sm" id="btn-enviar-auditoria">Enviar para Auditoria</button>
+      <button class="btn btn-secundario btn-sm" id="btn-enviar-digitacao">Enviar para Digitação</button>
+      <button class="btn btn-laranja btn-sm" id="btn-prontuario-nao-faturado">Prontuário Não Faturado</button>
+      {% endif %}
+      {% if prontuario.status_atual == 'digitacao' %}
+      <button class="btn btn-verde-agua btn-sm" id="btn-devolver-faturamento-digitacao">Devolver para o Faturamento</button>
       <button class="btn btn-secundario btn-sm" id="btn-prontuario-faturado">Prontuário Faturado</button>
       <button class="btn btn-laranja btn-sm" id="btn-prontuario-nao-faturado">Prontuário Não Faturado</button>
       {% endif %}

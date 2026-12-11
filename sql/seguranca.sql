@@ -56,7 +56,7 @@ BEGIN
     -- "IF NOT EXISTS" aqui travaria a constraint antiga para sempre.
     ALTER TABLE prontuarios DROP CONSTRAINT IF EXISTS ck_prontuarios_status;
     ALTER TABLE prontuarios ADD CONSTRAINT ck_prontuarios_status CHECK (status_atual IN
-        ('unidade','sop','contas_medicas','pronto_faturamento','auditoria','finalizado','nac','nao_faturado')) NOT VALID;
+        ('unidade','sop','contas_medicas','pronto_faturamento','auditoria','digitacao','finalizado','nac','nao_faturado')) NOT VALID;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_prontuarios_prioridade') THEN
         ALTER TABLE prontuarios ADD CONSTRAINT ck_prontuarios_prioridade
             CHECK (prioridade IN ('normal','urgente')) NOT VALID;

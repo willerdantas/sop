@@ -260,7 +260,7 @@ CREATE TABLE IF NOT EXISTS prontuarios (
     data_internacao    DATE,
     data_alta          DATE,
     status_atual       VARCHAR(30) NOT NULL DEFAULT 'unidade',
-        -- unidade | sop | contas_medicas | pronto_faturamento | auditoria | finalizado | nac
+        -- unidade | sop | contas_medicas | pronto_faturamento | auditoria | digitacao | finalizado | nac | nao_faturado
     prioridade         VARCHAR(10) NOT NULL DEFAULT 'normal', -- normal, urgente
     localizacao_fisica VARCHAR(120),          -- prateleira/armario/setor onde esta fisicamente
     integra_isn_internacao_leito BIGINT UNIQUE, -- isn_internacao_leito de origem (altas ISIVITA), evita reimportar

@@ -4,7 +4,7 @@ Sistema de Fluxo e Controle de Movimentacao de Prontuarios Fisicos
 Hospital - Setor de Organizacao de Prontuarios (SOP) -> Contas Medicas
 
 Fluxo padrao do prontuario:
-    unidade -> sop -> contas_medicas -> pronto_faturamento -> auditoria -> finalizado
+    unidade -> sop -> contas_medicas -> pronto_faturamento -> (auditoria) -> digitacao -> finalizado
 
 Um prontuario so pode ser marcado como "pronto_faturamento" se nao
 houver pendencias abertas vinculadas a ele.
@@ -66,6 +66,7 @@ FLUXO_ORDEM = [
     "contas_medicas",
     "pronto_faturamento",
     "auditoria",
+    "digitacao",
     "finalizado",
     "nac",
     "nao_faturado",
@@ -77,6 +78,7 @@ STATUS_LABEL = {
     "contas_medicas": "Contas Medicas",
     "pronto_faturamento": "Prontuario em Faturamento",
     "auditoria": "Auditoria",
+    "digitacao": "Em Digitacao",
     "finalizado": "Finalizado",
     "nac": "NAC",
     "nao_faturado": "Nao Faturado",
@@ -2024,6 +2026,7 @@ SESSOES_SELECIONAVEIS = {
         ("contas", "Prontuários em Contas Médicas"),
         ("faturamento", "Prontuários em Faturamento"),
         ("auditoria", "Prontuários em Auditoria"),
+        ("digitacao", "Prontuários em Digitação"),
         ("faturados", "Prontuários Faturados"),
         ("nao_faturado", "Prontuários Não Faturados"),
         ("arquivado", "Arquivado"),
@@ -2157,7 +2160,7 @@ def destino_interno(url):
 DESTINOS_POR_PAGINA = {
     "unidade": {"sop"},
     "sop": {"sop", "unidade", "contas_medicas"},
-    "contas_medicas": {"sop", "pronto_faturamento", "auditoria", "finalizado", "nac", "nao_faturado"},
+    "contas_medicas": {"sop", "pronto_faturamento", "auditoria", "digitacao", "finalizado", "nac", "nao_faturado"},
     "nac": {"contas_medicas"},
 }
 
@@ -3214,6 +3217,9 @@ def register_routes(app):
                 (SELECT nome FROM usuarios WHERE id = p.auditoria_analisado_usuario_id)
                     AS auditoria_analisado_usuario_nome,
                 (SELECT u.nome FROM movimentacoes m JOIN usuarios u ON u.id = m.usuario_id
+                    WHERE m.prontuario_id = p.id AND m.destino = 'digitacao'
+                    ORDER BY m.data_movimentacao DESC LIMIT 1) AS digitacao_usuario_nome,
+                (SELECT u.nome FROM movimentacoes m JOIN usuarios u ON u.id = m.usuario_id
                     WHERE m.prontuario_id = p.id AND m.destino = 'finalizado'
                     ORDER BY m.data_movimentacao DESC LIMIT 1) AS finalizado_usuario_nome,
                 (SELECT u.nome FROM movimentacoes m JOIN usuarios u ON u.id = m.usuario_id
@@ -3335,7 +3341,7 @@ def register_routes(app):
         # arquivar (ir para "nac") um prontuario que ja esta em "nao_faturado"
         # sao permitidos mesmo com pendencia, pois o prontuario nao vai mais
         # avancar no faturamento.
-        bloqueia_pendencia = destino in ("contas_medicas", "pronto_faturamento", "auditoria", "finalizado", "nac")
+        bloqueia_pendencia = destino in ("contas_medicas", "pronto_faturamento", "auditoria", "digitacao", "finalizado", "nac")
         if destino == "nao_faturado":
             bloqueia_pendencia = False
         elif destino == "nac" and atual["status_atual"] == "nao_faturado":
@@ -3407,16 +3413,17 @@ def register_routes(app):
     @app.route("/api/prontuarios/<int:prontuario_id>/devolver-para-faturamento", methods=["POST"])
     @login_required
     def api_devolver_para_faturamento(prontuario_id):
-        """Devolve um prontuario Faturado ou Nao Faturado de volta para
-        Faturamento, atribuindo a movimentacao a quem o marcou como tal (nao
-        a quem clicou em devolver) - assim ele volta a aparecer na lista de
-        Faturamento de quem originalmente o analisou (ver restricao de
-        visibilidade em api_listar_prontuarios)."""
+        """Devolve um prontuario Em Digitacao, Faturado ou Nao Faturado de
+        volta para Faturamento, atribuindo a movimentacao a quem o colocou no
+        status atual (quem enviou para digitacao, ou quem marcou como
+        Faturado/Nao Faturado), nao a quem clicou em devolver - assim ele
+        volta a aparecer na lista de Faturamento de quem o analisou (ver
+        restricao de visibilidade em api_listar_prontuarios)."""
         atual, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
-        if atual["status_atual"] not in ("finalizado", "nao_faturado"):
-            return jsonify({"erro": "prontuario nao esta faturado nem marcado como nao faturado"}), 400
+        if atual["status_atual"] not in ("digitacao", "finalizado", "nao_faturado"):
+            return jsonify({"erro": "prontuario nao esta em digitacao, faturado nem marcado como nao faturado"}), 400
         if "pronto_faturamento" not in destinos_permitidos_usuario():
             return jsonify({"erro": "seu perfil nao pode devolver este prontuario para o faturamento"}), 403
 

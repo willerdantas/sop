@@ -63,6 +63,9 @@
   {% if 'auditoria' in sessoes_permitidas %}
   <button type="button" class="aba-botao" data-aba="auditoria">Em Auditoria <span class="aba-contador" id="contador-aba-auditoria">0</span></button>
   {% endif %}
+  {% if 'digitacao' in sessoes_permitidas %}
+  <button type="button" class="aba-botao" data-aba="digitacao">Em Digitação <span class="aba-contador" id="contador-aba-digitacao">0</span></button>
+  {% endif %}
   {% if 'faturados' in sessoes_permitidas %}
   <button type="button" class="aba-botao" data-aba="faturados">Faturados <span class="aba-contador" id="contador-aba-faturados">0</span></button>
   {% endif %}
@@ -278,6 +281,46 @@
       <button class="btn btn-outline btn-sm" id="btn-auditoria-anterior" type="button">Anterior</button>
       <span class="texto-suave" id="auditoria-pagina-info">Página 1 de 1</span>
       <button class="btn btn-outline btn-sm" id="btn-auditoria-proxima" type="button">Próxima</button>
+    </div>
+  </div>
+</div>
+{% set ns.mostrada = true %}
+{% endif %}
+
+{% if 'digitacao' in sessoes_permitidas %}
+<div class="aba-painel" data-aba="digitacao"{% if ns.mostrada %} style="display:none;"{% endif %}>
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Prontuários em Digitação</h3>
+      {{ exportar.botoes('tbody-digitacao', 'Prontuários em Digitação', 'prontuarios_em_digitacao') }}
+    </div>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Nº Internação</th>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Unidade</th>
+            <th>Internação</th>
+            <th>Alta</th>
+            <th>Destino</th>
+            <th>Pendências</th>
+            <th>Atualizado em</th>
+            <th>Enviado por</th>
+            <th>Dias desde Alta</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-digitacao">
+          <tr><td colspan="12" class="vazio-estado">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex-entre mt-16" id="paginacao-digitacao" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-digitacao-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="digitacao-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-digitacao-proxima" type="button">Próxima</button>
     </div>
   </div>
 </div>

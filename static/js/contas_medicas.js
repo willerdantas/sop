@@ -1,8 +1,10 @@
 /**
  * contas_medicas.js
- * Oito abas (quais aparecem depende do perfil/sessoes liberadas): enviados
+ * Nove abas (quais aparecem depende do perfil/sessoes liberadas): enviados
  * pelo SOP, devolvidos pelo NAC, em contas medicas, em faturamento, em
- * auditoria, faturados, nao faturados e arquivado. Cada aba e paginada no
+ * auditoria, em digitacao, faturados, nao faturados e arquivado.
+ * Faturamento envia para Digitacao; Digitacao marca como Faturado/Nao
+ * Faturado ou devolve para o Faturamento. Cada aba e paginada no
  * navegador a partir da lista completa ja carregada (ver paginar() em
  * main.js).
  */
@@ -27,7 +29,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   [
     "aguardando", "devolvido-nac", "contas", "faturamento", "auditoria",
-    "faturados", "nao-faturado", "arquivado",
+    "digitacao", "faturados", "nao-faturado", "arquivado",
   ].forEach((aba) => {
     const btnAnterior = document.getElementById(`btn-${aba}-anterior`);
     const btnProxima = document.getElementById(`btn-${aba}-proxima`);
@@ -153,6 +155,7 @@ async function carregarTudo() {
     carregarContas(),
     carregarFaturamento(),
     carregarAuditoria(),
+    carregarDigitacao(),
     carregarFaturados(),
     carregarNaoFaturado(),
     carregarArquivado(),
@@ -165,7 +168,7 @@ async function carregarTudo() {
     Object.keys(CM_CACHE).map((aba) => [aba, CM_CACHE[aba].length])
   );
   direcionarAbaConformeBusca(!!(nome || numero), contagens,
-    ["aguardando", "devolvido-nac", "contas", "faturamento", "auditoria", "faturados", "nao-faturado", "arquivado"]);
+    ["aguardando", "devolvido-nac", "contas", "faturamento", "auditoria", "digitacao", "faturados", "nao-faturado", "arquivado"]);
 }
 
 /** Pagina (client-side) e renderiza a aba 'aba' a partir de CM_CACHE[aba],
@@ -205,6 +208,7 @@ const CM_MENSAGEM_VAZIO = {
   "contas": "Nenhum prontuário confirmado em Contas Médicas.",
   "faturamento": "Nenhum prontuário pronto para faturamento.",
   "auditoria": "Nenhum prontuário em auditoria.",
+  "digitacao": "Nenhum prontuário em digitação.",
   "faturados": "Nenhum prontuário faturado ainda.",
   "nao-faturado": "Nenhum prontuário não faturado.",
   "arquivado": "Nenhum prontuário arquivado ainda.",
@@ -285,7 +289,7 @@ const CM_LINHA = {
         <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
         <button class="btn btn-verde-agua btn-sm" onclick="devolverParaSOP(${esc(p.id)})">Devolver p/ SOP</button>
         <button class="btn btn-primario btn-sm" onclick="enviarParaAuditoria(${esc(p.id)})">Enviar para Auditoria</button>
-        <button class="btn btn-secundario btn-sm" onclick="prontuarioFaturado(${esc(p.id)})">Prontuário Faturado</button>
+        <button class="btn btn-secundario btn-sm" onclick="enviarParaDigitacao(${esc(p.id)})">Enviar para Digitação</button>
         <button class="btn btn-laranja btn-sm" onclick="prontuarioNaoFaturado(${esc(p.id)})">Prontuário Não Faturado</button>
         `}
       </td>
@@ -309,6 +313,30 @@ const CM_LINHA = {
         ${USUARIO_PERFIL === "faturista" ? "-" : `
         <button class="btn btn-outline btn-sm" onclick="analisarAuditoria(${esc(p.id)})">Analisar</button>
         <button class="btn btn-primario btn-sm" onclick="enviarParaFaturamento(${esc(p.id)})">Enviar para Faturamento</button>
+        `}
+      </td>
+    </tr>
+  `,
+  "digitacao": (p) => `
+    <tr>
+      ${celulaSelecaoLote("digitacao", p.id, p.numero_prontuario)}
+      <td>${esc(p.isn_internacao || "-")}</td>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
+      <td>${esc(p.paciente_nome)}</td>
+      <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${esc(formatarDataSimples(p.data_internacao))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${badgeDestino(p.destino)}</td>
+      <td>${badgePendencias(p)}</td>
+      <td>${esc(formatarData(p.atualizado_em))}</td>
+      <td>${esc(p.digitacao_usuario_nome || "-")}</td>
+      <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
+      <td class="acoes-linha">
+        ${USUARIO_PERFIL === "auditor_c_med" ? "-" : `
+        <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
+        <button class="btn btn-verde-agua btn-sm" onclick="devolverDigitacaoParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
+        <button class="btn btn-secundario btn-sm" onclick="prontuarioFaturado(${esc(p.id)})">Prontuário Faturado</button>
+        <button class="btn btn-laranja btn-sm" onclick="prontuarioNaoFaturado(${esc(p.id)})">Prontuário Não Faturado</button>
         `}
       </td>
     </tr>
@@ -405,6 +433,13 @@ function configurarSelecaoLoteCM() {
     aoConcluir: carregarTudo,
   }]);
 
+  const loteNaoFaturado = {
+    rotulo: "Prontuário Não Faturado",
+    classe: "btn-laranja",
+    confirmar: "Confirmar que {n} prontuário(s) não serão faturados?",
+    executar: (id) => moverProntuarioCM(id, "nao_faturado", "Prontuário marcado como não faturado"),
+    aoConcluir: carregarTudo,
+  };
   if (USUARIO_PERFIL !== "auditor_c_med") {
     configurarSelecaoLote("faturamento", [{
       rotulo: "Devolver p/ SOP",
@@ -419,18 +454,25 @@ function configurarSelecaoLoteCM() {
       executar: (id) => moverProntuarioCM(id, "auditoria", "Enviado para auditoria"),
       aoConcluir: carregarTudo,
     }, {
+      rotulo: "Enviar para Digitação",
+      classe: "btn-secundario",
+      confirmar: "Confirmar envio de {n} prontuário(s) para Digitação?",
+      executar: (id) => moverProntuarioCM(id, "digitacao", "Enviado para digitação"),
+      aoConcluir: carregarTudo,
+    }, loteNaoFaturado]);
+    configurarSelecaoLote("digitacao", [{
+      rotulo: "Devolver p/ Faturamento",
+      classe: "btn-verde-agua",
+      confirmar: "Devolver {n} prontuário(s) da Digitação para o Faturamento, para quem os enviou?",
+      executar: (id) => apiFetch(`/api/prontuarios/${encodeURIComponent(id)}/devolver-para-faturamento`, { method: "POST" }),
+      aoConcluir: carregarTudo,
+    }, {
       rotulo: "Prontuário Faturado",
       classe: "btn-secundario",
       confirmar: "Confirmar que {n} prontuário(s) foram faturados? Isso finaliza o processo.",
       executar: (id) => moverProntuarioCM(id, "finalizado", "Prontuário faturado"),
       aoConcluir: carregarTudo,
-    }, {
-      rotulo: "Prontuário Não Faturado",
-      classe: "btn-laranja",
-      confirmar: "Confirmar que {n} prontuário(s) não serão faturados?",
-      executar: (id) => moverProntuarioCM(id, "nao_faturado", "Prontuário marcado como não faturado"),
-      aoConcluir: carregarTudo,
-    }]);
+    }, loteNaoFaturado]);
   }
 
   if (USUARIO_PERFIL !== "faturista") {
@@ -560,6 +602,41 @@ async function prontuarioNaoFaturado(id) {
       method: "POST",
       body: JSON.stringify({ destino: "nao_faturado", observacao: "Prontuário marcado como não faturado" }),
     });
+    carregarTudo();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function enviarParaDigitacao(id) {
+  if (!confirm("Confirmar envio deste prontuário para Digitação?")) return;
+  try {
+    await moverProntuarioCM(id, "digitacao", "Enviado para digitação");
+    carregarTudo();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function carregarDigitacao() {
+  const tbody = document.getElementById("tbody-digitacao");
+  if (!tbody) return;
+  try {
+    const lista = await buscarListaCM("digitacao", "digitacao");
+    if (lista === null) return;
+    CM_CACHE["digitacao"] = lista;
+    renderizarAba("digitacao", 1);
+  } catch (e) {
+    falhaAbaCM("digitacao", e);
+  }
+}
+
+/** Devolve da Digitacao para o Faturamento (para quem enviou para a
+ * digitacao - ver api_devolver_para_faturamento). */
+async function devolverDigitacaoParaFaturamento(id) {
+  if (!confirm("Devolver este prontuário da Digitação para o Faturamento, para quem o enviou?")) return;
+  try {
+    await apiFetch(`/api/prontuarios/${encodeURIComponent(id)}/devolver-para-faturamento`, { method: "POST" });
     carregarTudo();
   } catch (e) {
     alert(e.message);

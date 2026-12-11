@@ -90,6 +90,38 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  const btnEnviarDigitacao = document.getElementById("btn-enviar-digitacao");
+  if (btnEnviarDigitacao) {
+    btnEnviarDigitacao.addEventListener("click", async () => {
+      if (!confirm("Confirmar envio deste prontuário para Digitação?")) return;
+
+      try {
+        await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/mover`, {
+          method: "POST",
+          body: JSON.stringify({ destino: "digitacao", observacao: "Enviado para digitação" }),
+        });
+        window.location.href = "/contas-medicas";
+      } catch (e) {
+        alert(e.message);
+      }
+    });
+  }
+
+  // Em Digitacao: devolve para o Faturamento, para quem enviou para a digitacao.
+  const btnDevolverFaturamentoDigitacao = document.getElementById("btn-devolver-faturamento-digitacao");
+  if (btnDevolverFaturamentoDigitacao) {
+    btnDevolverFaturamentoDigitacao.addEventListener("click", async () => {
+      if (!confirm("Devolver este prontuário da Digitação para o Faturamento, para quem o enviou?")) return;
+
+      try {
+        await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/devolver-para-faturamento`, { method: "POST" });
+        window.location.href = "/contas-medicas";
+      } catch (e) {
+        alert(e.message);
+      }
+    });
+  }
+
   const btnProntuarioFaturado = document.getElementById("btn-prontuario-faturado");
   if (btnProntuarioFaturado) {
     btnProntuarioFaturado.addEventListener("click", async () => {

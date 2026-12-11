@@ -260,3 +260,25 @@ DROP TRIGGER IF EXISTS trg_limpar_isn_internacao ON prontuarios;
 CREATE TRIGGER trg_limpar_isn_internacao
     BEFORE UPDATE OF integra_isn_internacao_leito ON prontuarios
     FOR EACH ROW EXECUTE FUNCTION limpar_isn_internacao_prontuario();
+
+-- ---------------------------------------------------------
+-- Migracoes de dados que devem rodar uma unica vez (este arquivo roda a
+-- cada inicio): cada uma registra seu nome aqui e so age na primeira vez.
+-- ---------------------------------------------------------
+CREATE TABLE IF NOT EXISTS migracoes_unicas (
+    nome        VARCHAR(80) PRIMARY KEY,
+    aplicada_em TIMESTAMP NOT NULL DEFAULT now()
+);
+
+-- Contas Medicas ganhou a etapa "Em Digitacao" (Faturamento -> Digitacao ->
+-- Faturado). Perfis que ja viam "Em Faturamento" passam a ver tambem a nova
+-- aba; depois disso o admin ajusta pela tela Perfis (nao e reaplicado).
+WITH marca AS (
+    INSERT INTO migracoes_unicas (nome) VALUES ('sessao_digitacao_contas_medicas')
+    ON CONFLICT DO NOTHING RETURNING nome
+)
+INSERT INTO perfil_sessoes (perfil_id, sessao)
+SELECT DISTINCT ps.perfil_id, 'digitacao'
+FROM perfil_sessoes ps
+WHERE ps.sessao = 'faturamento' AND EXISTS (SELECT 1 FROM marca)
+ON CONFLICT DO NOTHING;

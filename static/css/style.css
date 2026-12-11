@@ -882,6 +882,7 @@ table.tabela-padrao tbody tr:hover { background: #FAFBFB; }
 .badge-contas { background: rgba(0,161,162,0.14); color: var(--cor-teal-var); }
 .badge-faturamento { background: rgba(15,150,136,0.14); color: var(--cor-teal-escuro); }
 .badge-auditoria { background: rgba(56,70,77,0.12); color: var(--cor-cinza-escuro); }
+.badge-digitacao { background: rgba(46,117,140,0.14); color: var(--cor-azul-var); }
 .badge-finalizado { background: rgba(59,181,163,0.16); color: var(--cor-teal-escuro); }
 .badge-pendencia { background: rgba(235,96,10,0.13); color: var(--cor-laranja); }
 .badge-ok { background: rgba(15,150,136,0.14); color: var(--cor-teal-var); }
