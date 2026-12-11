@@ -45,6 +45,9 @@ async function carregarPainelMonitoramento() {
     renderizarStatus(dados.por_status);
     renderizarUsuarios(dados.usuarios, dados.data_inicio, dados.data_fim);
     renderizarGraficoPorDia(dados.por_dia);
+    if (dados.envios_contas_medicas) {
+      renderizarEnviosContasMedicas(dados.envios_contas_medicas, dados.data_inicio, dados.data_fim);
+    }
   } catch (e) {
     document.getElementById("linha-kpis-status").innerHTML =
       `<div class="kpi-card"><div class="kpi-desc">Erro ao carregar: ${esc(e.message)}</div></div>`;
@@ -170,6 +173,93 @@ function montarGraficoPorDia(canvasId, linhas) {
         y: { stacked: true, beginAtZero: true, suggestedMax: Math.ceil(totalMaximo * 1.15), ticks: { precision: 0 } },
       },
       plugins: { legend: { position: "bottom" } },
+    },
+  });
+}
+
+/* Envios do SOP para Contas Medicas por dia: barras empilhadas
+ * Confirmado (base) / Nao confirmado (topo). Cores fixas por serie (nao
+ * mudam com o filtro), validadas para daltonismo. */
+const SERIES_ENVIOS_CM = [
+  { chave: "confirmados", rotulo: "Recebimento confirmado", cor: "#00A1A2" },
+  { chave: "nao_confirmados", rotulo: "Não confirmado", cor: "#EB600A" },
+];
+let graficoEnviosCM = null;
+
+function renderizarEnviosContasMedicas(linhas, dataInicio, dataFim) {
+  const canvas = document.getElementById("grafico-envios-contas-medicas");
+  if (!canvas) return;
+  const rotulo = document.getElementById("rotulo-periodo-envios-cm");
+  if (rotulo && dataInicio && dataFim) {
+    rotulo.textContent = `· ${formatarDataSimples(dataInicio)} a ${formatarDataSimples(dataFim)}`;
+  }
+
+  const total = (chave) => linhas.reduce((soma, l) => soma + Number(l[chave] || 0), 0);
+  const confirmados = total("confirmados");
+  const naoConfirmados = total("nao_confirmados");
+  document.getElementById("kpis-envios-cm").innerHTML = [
+    [confirmados + naoConfirmados, "Enviados no período"],
+    [confirmados, "Recebimento confirmado"],
+    [naoConfirmados, "Não confirmados"],
+  ].map(([n, desc]) => `
+    <div class="kpi-card">
+      <div class="kpi-num">${esc(n)}</div>
+      <div class="kpi-desc">${esc(desc)}</div>
+    </div>`).join("");
+
+  document.getElementById("tbody-envios-cm").innerHTML = linhas.length
+    ? linhas.map((l) => `
+      <tr>
+        <td>${esc(formatarDataSimples(l.dia))}</td>
+        <td>${esc(l.confirmados)}</td>
+        <td>${esc(l.nao_confirmados)}</td>
+        <td><strong>${esc(Number(l.confirmados) + Number(l.nao_confirmados))}</strong></td>
+      </tr>`).join("")
+    : `<tr><td colspan="4" class="vazio-estado">Nenhum envio no período.</td></tr>`;
+
+  if (graficoEnviosCM) {
+    graficoEnviosCM.destroy();
+    graficoEnviosCM = null;
+  }
+  const vazio = document.getElementById("vazio-envios-cm");
+  vazio.hidden = linhas.length > 0;
+  canvas.hidden = !linhas.length;
+  if (!linhas.length || typeof Chart === "undefined") return;
+
+  graficoEnviosCM = new Chart(canvas, {
+    type: "bar",
+    data: {
+      labels: linhas.map((l) => formatarDataSimples(l.dia)),
+      datasets: SERIES_ENVIOS_CM.map((s, i) => ({
+        label: s.rotulo,
+        data: linhas.map((l) => Number(l[s.chave] || 0)),
+        backgroundColor: s.cor,
+        // 2px de separacao (cor da superficie) entre os segmentos empilhados.
+        borderColor: "#fff",
+        borderWidth: { top: 2, right: 0, bottom: 0, left: 0 },
+        borderRadius: i === SERIES_ENVIOS_CM.length - 1 ? { topLeft: 4, topRight: 4 } : 0,
+        borderSkipped: false,
+        stack: "envios",
+        maxBarThickness: 26,
+        categoryPercentage: 0.5,
+        barPercentage: 0.9,
+      })),
+    },
+    options: {
+      responsive: true,
+      interaction: { mode: "index", intersect: false },
+      scales: {
+        x: { stacked: true, grid: { display: false } },
+        y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } },
+      },
+      plugins: {
+        legend: { position: "bottom" },
+        tooltip: {
+          callbacks: {
+            footer: (itens) => `Total: ${itens.reduce((soma, it) => soma + it.parsed.y, 0)}`,
+          },
+        },
+      },
     },
   });
 }

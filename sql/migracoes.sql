@@ -282,3 +282,7 @@ SELECT DISTINCT ps.perfil_id, 'digitacao'
 FROM perfil_sessoes ps
 WHERE ps.sessao = 'faturamento' AND EXISTS (SELECT 1 FROM marca)
 ON CONFLICT DO NOTHING;
+
+-- Monitoramento SOP: envios para Contas Medicas por dia (filtra destino e
+-- periodo em movimentacoes - ver buscar_envios_contas_medicas_por_dia).
+CREATE INDEX IF NOT EXISTS idx_mov_destino_data ON movimentacoes(destino, data_movimentacao);

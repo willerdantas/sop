@@ -47,6 +47,27 @@
   <h3>Prontuários Analisados por Dia · SOP</h3>
   <canvas id="grafico-analises-dia" height="90"></canvas>
 </div>
+
+<div class="card-branco">
+  <h3>Prontuários Enviados para Contas Médicas por Dia <span class="texto-suave" id="rotulo-periodo-envios-cm"></span></h3>
+  <p class="texto-suave" style="margin-top:-6px;">
+    Envios do SOP no período, pela data do envio, separados pela confirmação de recebimento em Contas Médicas.
+    Prontuário que já seguiu no fluxo conta como confirmado.
+  </p>
+  <div class="linha-kpis" id="kpis-envios-cm"></div>
+  <canvas id="grafico-envios-contas-medicas" height="90" role="img"
+          aria-label="Gráfico de barras empilhadas: prontuários enviados para Contas Médicas por dia, confirmados e não confirmados"></canvas>
+  <p class="vazio-estado" id="vazio-envios-cm" hidden>Nenhum prontuário enviado para Contas Médicas neste período.</p>
+  <details class="mt-16">
+    <summary class="texto-suave" style="cursor:pointer;">Ver em tabela</summary>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead><tr><th>Dia</th><th>Confirmados</th><th>Não confirmados</th><th>Total</th></tr></thead>
+        <tbody id="tbody-envios-cm"></tbody>
+      </table>
+    </div>
+  </details>
+</div>
 {% endblock %}
 
 {% block scripts_extra %}

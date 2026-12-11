@@ -4990,6 +4990,35 @@ def register_routes(app):
             ORDER BY dia, usuario
         """, (etapa, data_inicio, data_fim))
 
+    def buscar_envios_contas_medicas_por_dia(data_inicio, data_fim):
+        """Prontuarios enviados pelo SOP para Contas Medicas por dia do envio
+        (dentro do periodo), separados em entrega confirmada e nao
+        confirmada. A confirmacao so existe no estado atual do prontuario
+        (recebido_contas_medicas_em, zerado a cada nova chegada), entao um
+        envio e "nao confirmado" quando e a ultima movimentacao do
+        prontuario, ele continua em contas_medicas e a entrega nao foi
+        confirmada; se o prontuario ja seguiu no fluxo depois do envio, o
+        envio conta como recebido."""
+        return db.query("""
+            SELECT to_char(e.data_movimentacao, 'YYYY-MM-DD') AS dia,
+                   COUNT(*) FILTER (WHERE NOT e.pendente) AS confirmados,
+                   COUNT(*) FILTER (WHERE e.pendente) AS nao_confirmados
+            FROM (
+                SELECT m.data_movimentacao,
+                       (p.status_atual = 'contas_medicas'
+                        AND p.recebido_contas_medicas_em IS NULL
+                        AND NOT EXISTS (SELECT 1 FROM movimentacoes m2
+                                        WHERE m2.prontuario_id = m.prontuario_id AND m2.id > m.id)
+                       ) AS pendente
+                FROM movimentacoes m
+                JOIN prontuarios p ON p.id = m.prontuario_id
+                WHERE m.destino = 'contas_medicas' AND m.origem = 'sop'
+                  AND m.data_movimentacao >= %s AND m.data_movimentacao < %s
+            ) e
+            GROUP BY dia
+            ORDER BY dia
+        """, (data_inicio, data_fim + timedelta(days=1)))
+
     @app.route("/api/painel-monitoramento-sop", methods=["GET"])
     @login_required
     def api_painel_monitoramento_sop():
@@ -4998,6 +5027,7 @@ def register_routes(app):
             "por_status": montar_resumo_status_prontuarios(),
             "usuarios": buscar_usuarios_analise("sop", data_inicio, data_fim),
             "por_dia": buscar_analisados_por_dia("sop", data_inicio, data_fim),
+            "envios_contas_medicas": buscar_envios_contas_medicas_por_dia(data_inicio, data_fim),
             "data_inicio": data_inicio.isoformat(), "data_fim": data_fim.isoformat(),
         })
 
