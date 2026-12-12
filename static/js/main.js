@@ -894,8 +894,11 @@ function atualizarControlesPaginacao(prefixo, pagina, totalPaginas) {
  * da tabela #tbody-<aba> (marca/desmarca todos da pagina exibida) e uma
  * barra acima da tabela com a quantidade selecionada e os botoes das acoes.
  * Cada linha recebe sua caixa por celulaSelecaoLote(aba, id, rotulo) no
- * render da aba. A selecao fica so no DOM: trocar de pagina, filtrar ou
- * recarregar a aba re-renderiza o tbody e limpa a selecao.
+ * render da aba. A selecao fica guardada por aba (em memoria, so enquanto
+ * a tela estiver aberta): trocar de pagina, buscar/filtrar ou recarregar a
+ * aba mantem os itens ja marcados, inclusive os que nao aparecem na pagina
+ * ou na busca atual; cada aba tem a sua selecao, sem misturar com as outras.
+ * A selecao e limpa por "Limpar selecao" ou depois de rodar uma acao.
  * Cada acao: { rotulo, classe, confirmar: "texto com {n}" | antes(ids) ->
  * dados|null, executar(id, dados) -> Promise, aoConcluir() }. As acoes
  * rodam uma por vez (mesmas rotas e validacoes do servidor que a acao da
@@ -907,8 +910,14 @@ const _SELECAO_LOTE = {};
  * lote (ex: perfil sem acao nesta aba). 'habilitado' false deixa a caixa
  * desabilitada (linha em que a acao nao se aplica), com 'motivo' no title. */
 function celulaSelecaoLote(aba, id, rotulo, habilitado = true, motivo = "") {
-  if (!_SELECAO_LOTE[aba]) return "";
-  const atributos = habilitado ? "" : ` disabled title="${esc(motivo)}"`;
+  const estado = _SELECAO_LOTE[aba];
+  if (!estado) return "";
+  const chave = String(id);
+  // Linha em que a acao deixou de se aplicar sai da selecao.
+  if (!habilitado) estado.selecionados.delete(chave);
+  const marcado = habilitado && estado.selecionados.has(chave);
+  if (marcado) estado.selecionados.set(chave, String(rotulo ?? chave));
+  const atributos = (habilitado ? "" : ` disabled title="${esc(motivo)}"`) + (marcado ? " checked" : "");
   return `<td class="col-selecao"><input type="checkbox" class="selecao-lote-linha"
     value="${esc(id)}" data-rotulo="${esc(rotulo)}"
     aria-label="Selecionar prontuário ${esc(rotulo)}"${atributos}></td>`;
@@ -919,7 +928,9 @@ function configurarSelecaoLote(aba, acoes) {
   const acoesValidas = (acoes || []).filter(Boolean);
   if (!tbody || !acoesValidas.length || _SELECAO_LOTE[aba]) return;
   const tabela = tbody.closest("table");
-  _SELECAO_LOTE[aba] = { acoes: acoesValidas, executando: false };
+  // selecionados: id -> rotulo de todos os itens marcados nesta aba (de
+  // qualquer pagina/busca), nao so os da pagina exibida.
+  _SELECAO_LOTE[aba] = { acoes: acoesValidas, executando: false, selecionados: new Map() };
 
   const linhaCabecalho = tabela.querySelector("thead tr");
   const th = document.createElement("th");
@@ -950,11 +961,14 @@ function configurarSelecaoLote(aba, acoes) {
   th.querySelector("input").addEventListener("change", (ev) => {
     tbody.querySelectorAll(".selecao-lote-linha:not(:disabled)").forEach((cb) => {
       cb.checked = ev.target.checked;
+      registrarItemLote(aba, cb);
     });
     atualizarBarraLote(aba);
   });
   tbody.addEventListener("change", (ev) => {
-    if (ev.target.classList.contains("selecao-lote-linha")) atualizarBarraLote(aba);
+    if (!ev.target.classList.contains("selecao-lote-linha")) return;
+    registrarItemLote(aba, ev.target);
+    atualizarBarraLote(aba);
   });
   barra.addEventListener("click", (ev) => {
     const botao = ev.target.closest("button");
@@ -965,21 +979,35 @@ function configurarSelecaoLote(aba, acoes) {
       executarAcaoLote(aba, acoesValidas[Number(botao.dataset.acaoLote)]);
     }
   });
-  // Re-render do tbody (pagina, filtro, recarga) zera a selecao.
+  // Re-render do tbody (pagina, busca, recarga): as caixas ja vem marcadas
+  // por celulaSelecaoLote; so atualiza cabecalho e barra.
   new MutationObserver(() => atualizarBarraLote(aba)).observe(tbody, { childList: true });
   atualizarBarraLote(aba);
 }
 
+/** Guarda/remove o item da caixa 'cb' na selecao da aba. */
+function registrarItemLote(aba, cb) {
+  const estado = _SELECAO_LOTE[aba];
+  if (!estado) return;
+  if (cb.checked && !cb.disabled) estado.selecionados.set(cb.value, cb.dataset.rotulo || cb.value);
+  else estado.selecionados.delete(cb.value);
+}
+
+/** Caixas marcadas na pagina exibida da aba. */
 function caixasSelecionadasLote(aba) {
   const tbody = document.getElementById(`tbody-${aba}`);
   return tbody ? Array.from(tbody.querySelectorAll(".selecao-lote-linha:checked:not(:disabled)")) : [];
 }
 
+/** Todos os ids selecionados na aba (de todas as paginas/buscas). */
 function idsSelecionadosLote(aba) {
-  return caixasSelecionadasLote(aba).map((cb) => cb.value);
+  const estado = _SELECAO_LOTE[aba];
+  return estado ? Array.from(estado.selecionados.keys()) : [];
 }
 
 function limparSelecaoLote(aba) {
+  const estado = _SELECAO_LOTE[aba];
+  if (estado) estado.selecionados.clear();
   const tbody = document.getElementById(`tbody-${aba}`);
   if (tbody) tbody.querySelectorAll(".selecao-lote-linha").forEach((cb) => { cb.checked = false; });
   atualizarBarraLote(aba);
@@ -1000,19 +1028,22 @@ function atualizarBarraLote(aba) {
   }
   const barra = document.getElementById(`barra-lote-${aba}`);
   if (!barra || estado.executando) return;
-  barra.hidden = marcadas === 0;
+  const total = estado.selecionados.size;
+  const foraDaPagina = total - marcadas;
+  barra.hidden = total === 0;
   barra.querySelector(".barra-lote-contagem").textContent =
-    `${marcadas} prontuário(s) selecionado(s)`;
+    `${total} prontuário(s) selecionado(s)`
+    + (foraDaPagina > 0 ? ` (${foraDaPagina} em outra página ou fora da busca atual)` : "");
 }
 
 /** Roda 'acao' para cada prontuario selecionado da aba, um por vez. */
 async function executarAcaoLote(aba, acao) {
   const estado = _SELECAO_LOTE[aba];
   if (!estado || estado.executando || !acao) return;
-  const caixas = caixasSelecionadasLote(aba);
-  if (!caixas.length) return;
-  const ids = caixas.map((cb) => cb.value);
-  const rotulos = Object.fromEntries(caixas.map((cb) => [cb.value, cb.dataset.rotulo || cb.value]));
+  if (!estado.selecionados.size) return;
+  const ids = idsSelecionadosLote(aba);
+  const rotulos = Object.fromEntries(estado.selecionados);
+  const caixas = Array.from(document.querySelectorAll(`#tbody-${aba} .selecao-lote-linha`));
 
   let dados = null;
   if (acao.antes) {
@@ -1040,6 +1071,7 @@ async function executarAcaoLote(aba, acao) {
   }
 
   estado.executando = false;
+  estado.selecionados.clear();
   barra.querySelectorAll("button").forEach((b) => { b.disabled = false; });
   caixas.forEach((cb) => { cb.disabled = false; cb.checked = false; });
   atualizarBarraLote(aba);
