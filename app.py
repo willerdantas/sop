@@ -2049,6 +2049,7 @@ SESSOES_VALIDAS = {chave: label for lista in SESSOES_SELECIONAVEIS.values() for 
 # paginas e sessoes. O perfil "admin" tem todas.
 PERMISSOES_SELECIONAVEIS = [
     ("alterar_responsavel", "Alterar responsável pelo prontuário (Contas Médicas)"),
+    ("visualizar_todos", "Visualizar todos os prontuários sem assumir a responsabilidade ao analisar (Contas Médicas)"),
 ]
 PERMISSOES_VALIDAS = dict(PERMISSOES_SELECIONAVEIS)
 
@@ -2065,6 +2066,16 @@ def usuario_tem_permissao(permissao):
         return False
     if session.get("perfil") == "admin":
         return True
+    return perfil_marcou_permissao(permissao)
+
+
+def perfil_marcou_permissao(permissao):
+    """True so se o perfil do usuario logado tiver 'permissao' marcada na
+    tela Perfis - sem o atalho do admin. Usado em "visualizar_todos" para
+    nao assumir a responsabilidade ao analisar: o admin continua com o
+    comportamento normal a menos que o perfil admin a marque."""
+    if not session.get("usuario_id"):
+        return False
     row = db.query(
         """SELECT 1 FROM perfis pf
            JOIN perfil_permissoes pp ON pp.perfil_id = pf.id
@@ -2495,7 +2506,8 @@ def register_routes(app):
     @login_required
     def contas_medicas():
         return render_template("contas_medicas.html", active_page="contas_medicas",
-                               pode_alterar_responsavel=usuario_tem_permissao("alterar_responsavel"))
+                               pode_alterar_responsavel=usuario_tem_permissao("alterar_responsavel"),
+                               somente_visualizar=perfil_marcou_permissao("visualizar_todos"))
 
     @app.route("/localizacao-prontuario")
     @login_required
@@ -2849,7 +2861,10 @@ def register_routes(app):
         prontuario = _prontuario_para_analise(prontuario_id)
         if prontuario is None:
             return redirect(url_for(endpoint_volta))
-        iniciar_analise(prontuario_id, tela)
+        if not (tela == "contas_medicas" and perfil_marcou_permissao("visualizar_todos")):
+            # Quem so visualiza nao abre sessao de analise: senao apareceria
+            # como "analisando" no painel e bloquearia o registro do analista.
+            iniciar_analise(prontuario_id, tela)
         return render_template(nome_template, active_page=endpoint_volta, prontuario=prontuario,
                                parcial=True, tela_analise=tela, partes_analise=partes)
 
@@ -3323,7 +3338,9 @@ def register_routes(app):
         if session.get("perfil") not in PERFIS_SEM_RESTRICAO_UNIDADE and session.get("unidade_ids"):
             sql += " AND p.unidade_id = ANY(%s)"
             params.append(session.get("unidade_ids"))
-        if status == "pronto_faturamento" and session.get("perfil") not in PERFIS_SEM_RESTRICAO_FATURAMENTO:
+        if (status == "pronto_faturamento"
+                and session.get("perfil") not in PERFIS_SEM_RESTRICAO_FATURAMENTO
+                and not usuario_tem_permissao("visualizar_todos")):
             # So ve quem enviou por ultimo para o faturamento (exclui retornos
             # da auditoria - ver "Enviado por" em faturamento_usuario_nome).
             sql += """ AND (SELECT m.usuario_id FROM movimentacoes m
@@ -3860,6 +3877,9 @@ def register_routes(app):
         _, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
+        if perfil_marcou_permissao("visualizar_todos"):
+            # So visualiza: nao passa a ser o responsavel pela auditoria.
+            return jsonify({"ok": True, "responsavel_alterado": False})
         db.execute(
             "UPDATE prontuarios SET auditoria_analisado_em = NOW(), auditoria_analisado_usuario_id = %s WHERE id = %s",
             (session["usuario_id"], prontuario_id)

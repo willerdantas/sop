@@ -653,6 +653,12 @@ async function carregarContas() {
 }
 
 async function analisarEMigrarFaturamento(id) {
+  // Perfil com "visualizar todos": abre a analise sem mover o prontuario
+  // para o faturamento (nao assume a responsabilidade por ele).
+  if (typeof SOMENTE_VISUALIZAR !== "undefined" && SOMENTE_VISUALIZAR) {
+    navegarComCarregamento(`/analise_c_medicas/${id}`);
+    return;
+  }
   mostrarOverlayCarregamento();
   try {
     await apiFetch(`/api/prontuarios/${id}/mover`, {

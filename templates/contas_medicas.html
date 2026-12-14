@@ -505,6 +505,7 @@
 <script>
   const USUARIO_PERFIL = {{ usuario_perfil | tojson }};
   const PODE_ALTERAR_RESPONSAVEL = {{ (pode_alterar_responsavel or false) | tojson }};
+  const SOMENTE_VISUALIZAR = {{ (somente_visualizar or false) | tojson }};
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
