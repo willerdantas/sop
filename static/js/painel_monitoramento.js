@@ -18,7 +18,61 @@ document.addEventListener("DOMContentLoaded", () => {
     aplicarPeriodoPadrao();
     carregarPainelMonitoramento();
   });
+
+  // Relatorio de envios para Contas Medicas (so no Monitoramento SOP).
+  const campoDataRelatorio = document.getElementById("relatorio-envios-data");
+  if (campoDataRelatorio) {
+    campoDataRelatorio.value = formatarDataInput(new Date());
+    document.getElementById("btn-gerar-relatorio-envios").addEventListener("click", gerarRelatorioEnviosCM);
+  }
 });
+
+/** Lista dos prontuarios enviados pelo SOP para Contas Medicas na data
+ * escolhida, com exportacao para PDF/Excel. */
+async function gerarRelatorioEnviosCM() {
+  const data = document.getElementById("relatorio-envios-data").value;
+  const tbody = document.getElementById("tbody-relatorio-envios");
+  const rotulo = document.getElementById("rotulo-relatorio-envios");
+  const exportar = document.getElementById("exportar-relatorio-envios");
+  if (!data) {
+    alert("Informe a data do envio.");
+    return;
+  }
+  exportar.hidden = true;
+  rotulo.textContent = "";
+  tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>`;
+  try {
+    const dados = await apiFetch(`/api/painel-monitoramento-sop/envios-contas-medicas?data=${encodeURIComponent(data)}`);
+    renderizarRelatorioEnviosCM(dados.prontuarios || [], dados.data);
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao gerar o relatório: ${esc(e.message)}</td></tr>`;
+  }
+}
+
+function renderizarRelatorioEnviosCM(lista, data) {
+  const tbody = document.getElementById("tbody-relatorio-envios");
+  const rotulo = document.getElementById("rotulo-relatorio-envios");
+  const [ano, mes, dia] = String(data || "").split("-");
+  const dataBr = ano ? `${dia}/${mes}/${ano}` : "";
+  rotulo.textContent = `${lista.length} prontuário(s) enviado(s) em ${dataBr}.`;
+  document.getElementById("exportar-relatorio-envios").hidden = !lista.length;
+  if (!lista.length) {
+    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum prontuário enviado para Contas Médicas em ${esc(dataBr)}.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = lista.map((p) => `
+    <tr>
+      <td>${esc(p.isn_internacao || "-")}</td>
+      <td><strong>${esc(p.numero_prontuario || "-")}</strong></td>
+      <td>${esc(formatarDataSimples(p.data_internacao))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${esc(p.destino || "-")}</td>
+      <td>${esc(p.enviado_por || "-")}</td>
+      <td>${esc(formatarData(p.enviado_em))}</td>
+      <td>${esc(p.recebido_por || "-")}</td>
+      <td>${esc(p.recebido_em ? formatarData(p.recebido_em) : "-")}</td>
+    </tr>`).join("");
+}
 
 function formatarDataInput(data) {
   const dois = (n) => String(n).padStart(2, "0");

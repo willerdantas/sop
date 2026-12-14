@@ -2009,6 +2009,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_devolver_pendencia": ("sop", "pendencias", "contas_medicas"),
     "api_painel": ("painel",),
     "api_painel_monitoramento_sop": ("painel_monitoramento_sop",),
+    "api_relatorio_envios_contas_medicas": ("painel_monitoramento_sop",),
     "api_painel_monitoramento_contas_medicas": ("painel_monitoramento_contas_medicas",),
     "api_listar_profissionais": ("profissionais",),
     "api_sigtap_filtros": ("procedimentos",),
@@ -5256,6 +5257,41 @@ def register_routes(app):
             GROUP BY dia
             ORDER BY dia
         """, (data_inicio, data_fim + timedelta(days=1)))
+
+    @app.route("/api/painel-monitoramento-sop/envios-contas-medicas", methods=["GET"])
+    @login_required
+    def api_relatorio_envios_contas_medicas():
+        """Relatorio dos prontuarios enviados pelo SOP para Contas Medicas
+        em um dia (?data=AAAA-MM-DD, padrao hoje), um por envio. "Recebido
+        por/em" vem da confirmacao de entrega, que so existe no estado atual
+        do prontuario (zerada a cada nova chegada em contas_medicas): so e
+        preenchida quando este envio e a ultima chegada do prontuario em
+        Contas Medicas."""
+        dia = v.data_iso(request.args.get("data"), "data") or agora_local().date()
+        rows = db.query("""
+            SELECT p.id, p.numero_prontuario, p.paciente_nome, p.data_internacao, p.data_alta,
+                   p.destino, p.integra_isn_internacao, p.integra_isn_internacao_leito,
+                   ue.nome AS enviado_por, m.data_movimentacao AS enviado_em,
+                   CASE WHEN e.ultima THEN ur.nome END AS recebido_por,
+                   CASE WHEN e.ultima THEN p.recebido_contas_medicas_em END AS recebido_em
+            FROM movimentacoes m
+            JOIN prontuarios p ON p.id = m.prontuario_id
+            LEFT JOIN usuarios ue ON ue.id = m.usuario_id
+            LEFT JOIN usuarios ur ON ur.id = p.recebido_contas_medicas_usuario_id
+            CROSS JOIN LATERAL (
+                SELECT NOT EXISTS (SELECT 1 FROM movimentacoes m2
+                                   WHERE m2.prontuario_id = m.prontuario_id
+                                     AND m2.destino = 'contas_medicas' AND m2.id > m.id) AS ultima
+            ) e
+            WHERE m.destino = 'contas_medicas' AND m.origem = 'sop'
+              AND m.data_movimentacao >= %s AND m.data_movimentacao < %s
+            ORDER BY m.data_movimentacao, m.id
+        """, (dia, dia + timedelta(days=1)))
+        anexar_isn_internacao(rows)
+        for r in rows:
+            for campo in ("integra_isn_internacao", "integra_isn_internacao_leito"):
+                r.pop(campo, None)
+        return jsonify({"data": dia.isoformat(), "prontuarios": rows})
 
     @app.route("/api/painel-monitoramento-sop", methods=["GET"])
     @login_required

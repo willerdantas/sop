@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
+{% import "_exportar.html" as exportar %}
 {% block titulo %}Monitoramento SOP{% endblock %}
 {% block titulo_pagina %}Monitoramento SOP{% endblock %}
 {% block subtitulo_pagina %}Quantidade de prontuários por status e análises por usuário no SOP{% endblock %}
@@ -67,6 +68,39 @@
       </table>
     </div>
   </details>
+
+  <h4 class="mt-16">Relatório de prontuários enviados</h4>
+  <div class="painel-filtros">
+    <div class="campo">
+      <label for="relatorio-envios-data">Data do envio</label>
+      <input type="date" id="relatorio-envios-data">
+    </div>
+    <button class="btn btn-laranja btn-sm" id="btn-gerar-relatorio-envios" type="button">Gerar Relatório</button>
+    <div id="exportar-relatorio-envios" hidden>
+      {{ exportar.botoes('tbody-relatorio-envios', 'Prontuários Enviados para Contas Médicas', 'envios_contas_medicas') }}
+    </div>
+  </div>
+  <p class="texto-suave" id="rotulo-relatorio-envios"></p>
+  <div class="tabela-wrap">
+    <table class="tabela-padrao">
+      <thead>
+        <tr>
+          <th>Nº Internação</th>
+          <th>Nº Prontuário</th>
+          <th>Data Internação</th>
+          <th>Data Alta</th>
+          <th>Destino</th>
+          <th>Enviado por</th>
+          <th>Data Envio</th>
+          <th>Recebido por</th>
+          <th>Data Recebido</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-relatorio-envios">
+        <tr><td colspan="9" class="vazio-estado">Escolha a data e clique em Gerar Relatório.</td></tr>
+      </tbody>
+    </table>
+  </div>
 </div>
 {% endblock %}
 
@@ -76,5 +110,9 @@
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.6.2/chart.umd.min.js" integrity="sha384-wFIO1nJgUOP2XDesMi2Xqyej8+jLnzOfBrJbdvz7Pp+UI88xOiL08fKFupi2KqR0" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-datalabels/2.2.0/chartjs-plugin-datalabels.min.js" integrity="sha512-JPcRR8yFa8mmCsfrw4TNte1ZvF1e3+1SdGMslZvmrzDYxS69J7J49vkFL8u6u8PlPJK+H3voElBtUCzaXj+6ig==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" integrity="sha384-fCAW/rDWORTbQXSiB7mOg0QtQ5c+r0f544y6XoKjuVva0nMBlCpNUjiFeG5iMdS3" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="{{ url_for('static', filename='js/exportar.js') }}"></script>
 <script src="{{ url_for('static', filename='js/painel_monitoramento.js') }}"></script>
 {% endblock %}
