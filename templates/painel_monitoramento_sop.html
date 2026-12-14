@@ -76,17 +76,22 @@
       <input type="date" id="relatorio-envios-data">
     </div>
     <button class="btn btn-laranja btn-sm" id="btn-gerar-relatorio-envios" type="button">Gerar Relatório</button>
-    <div id="exportar-relatorio-envios" hidden>
+  </div>
+  <div class="linha-relatorio">
+    <p class="texto-suave" id="rotulo-relatorio-envios"></p>
+    <div id="exportar-relatorio-envios" class="acoes-relatorio" hidden>
+      <button class="btn btn-outline btn-sm" type="button" id="btn-imprimir-relatorio-envios"
+              title="Imprimir relatório (PDF)" aria-label="Imprimir relatório (PDF)">{{ icons.icone('printer') }}</button>
       {{ exportar.botoes('tbody-relatorio-envios', 'Prontuários Enviados para Contas Médicas', 'envios_contas_medicas') }}
     </div>
   </div>
-  <p class="texto-suave" id="rotulo-relatorio-envios"></p>
   <div class="tabela-wrap">
     <table class="tabela-padrao">
       <thead>
         <tr>
           <th>Nº Internação</th>
           <th>Nº Prontuário</th>
+          <th>Paciente</th>
           <th>Data Internação</th>
           <th>Data Alta</th>
           <th>Destino</th>
@@ -97,7 +102,7 @@
         </tr>
       </thead>
       <tbody id="tbody-relatorio-envios">
-        <tr><td colspan="9" class="vazio-estado">Escolha a data e clique em Gerar Relatório.</td></tr>
+        <tr><td colspan="10" class="vazio-estado">Escolha a data e clique em Gerar Relatório.</td></tr>
       </tbody>
     </table>
   </div>

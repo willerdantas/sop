@@ -1161,3 +1161,26 @@ table.tabela-padrao tbody tr td input[type="checkbox"][data-isn-exame] { width: 
 .sigtap-atributos dt { font-size: 0.75rem; color: #6b7280; text-transform: uppercase; letter-spacing: 0.02em; }
 .sigtap-atributos dd { margin: 2px 0 0; font-weight: 500; }
 .sigtap-descricao { white-space: pre-line; line-height: 1.5; }
+
+/* Relatorio de envios (Monitoramento SOP): resumo a esquerda e
+   impressora + PDF/Excel a direita, na mesma linha. */
+.linha-relatorio {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 8px 0;
+}
+.linha-relatorio p {
+  margin: 0;
+}
+.acoes-relatorio:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.acoes-relatorio .btn svg {
+  width: 14px;
+  height: 14px;
+}

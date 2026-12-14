@@ -45,6 +45,24 @@ function gerarPDF(cabecalhos, linhas, titulo, nomeArquivo) {
     alert("Nenhum dado para exportar.");
     return;
   }
+  montarDocPDF(cabecalhos, linhas, titulo).save(`${nomeArquivo}.pdf`);
+}
+
+/** Gera o PDF da tabela e abre em nova aba ja com a janela de impressao;
+ * se o navegador bloquear a nova aba, baixa o arquivo. */
+function imprimirPDF(tbodyId, titulo, nomeArquivo) {
+  const { cabecalhos, linhas } = extrairDadosTabela(tbodyId);
+  if (!linhas.length) {
+    alert("Nenhum dado para imprimir.");
+    return;
+  }
+  const doc = montarDocPDF(cabecalhos, linhas, titulo);
+  doc.autoPrint();
+  const aba = window.open(doc.output("bloburl"), "_blank");
+  if (!aba) doc.save(`${nomeArquivo || "relatorio"}.pdf`);
+}
+
+function montarDocPDF(cabecalhos, linhas, titulo) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: "landscape" });
   doc.setFontSize(14);
@@ -61,7 +79,7 @@ function gerarPDF(cabecalhos, linhas, titulo, nomeArquivo) {
     styles: { fontSize: 8 },
     headStyles: { fillColor: [0, 128, 128] },
   });
-  doc.save(`${nomeArquivo}.pdf`);
+  return doc;
 }
 
 function exportarExcel(tbodyId, nomeArquivo) {

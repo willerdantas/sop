@@ -24,6 +24,12 @@ document.addEventListener("DOMContentLoaded", () => {
   if (campoDataRelatorio) {
     campoDataRelatorio.value = formatarDataInput(new Date());
     document.getElementById("btn-gerar-relatorio-envios").addEventListener("click", gerarRelatorioEnviosCM);
+    document.getElementById("btn-imprimir-relatorio-envios").addEventListener("click", () => {
+      const data = document.getElementById("tbody-relatorio-envios").dataset.dataRelatorio || "";
+      imprimirPDF("tbody-relatorio-envios",
+        `Prontuários Enviados para Contas Médicas${data ? ` - ${data}` : ""}`,
+        `envios_contas_medicas${data ? `_${data.split("/").reverse().join("-")}` : ""}`);
+    });
   }
 });
 
@@ -40,12 +46,12 @@ async function gerarRelatorioEnviosCM() {
   }
   exportar.hidden = true;
   rotulo.textContent = "";
-  tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Carregando...</td></tr>`;
+  tbody.innerHTML = `<tr><td colspan="10" class="vazio-estado">Carregando...</td></tr>`;
   try {
     const dados = await apiFetch(`/api/painel-monitoramento-sop/envios-contas-medicas?data=${encodeURIComponent(data)}`);
     renderizarRelatorioEnviosCM(dados.prontuarios || [], dados.data);
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Erro ao gerar o relatório: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" class="vazio-estado">Erro ao gerar o relatório: ${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -55,15 +61,17 @@ function renderizarRelatorioEnviosCM(lista, data) {
   const [ano, mes, dia] = String(data || "").split("-");
   const dataBr = ano ? `${dia}/${mes}/${ano}` : "";
   rotulo.textContent = `${lista.length} prontuário(s) enviado(s) em ${dataBr}.`;
+  tbody.dataset.dataRelatorio = dataBr;
   document.getElementById("exportar-relatorio-envios").hidden = !lista.length;
   if (!lista.length) {
-    tbody.innerHTML = `<tr><td colspan="9" class="vazio-estado">Nenhum prontuário enviado para Contas Médicas em ${esc(dataBr)}.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" class="vazio-estado">Nenhum prontuário enviado para Contas Médicas em ${esc(dataBr)}.</td></tr>`;
     return;
   }
   tbody.innerHTML = lista.map((p) => `
     <tr>
       <td>${esc(p.isn_internacao || "-")}</td>
       <td><strong>${esc(p.numero_prontuario || "-")}</strong></td>
+      <td>${esc(p.paciente_nome || "-")}</td>
       <td>${esc(formatarDataSimples(p.data_internacao))}</td>
       <td>${esc(formatarDataSimples(p.data_alta))}</td>
       <td>${esc(p.destino || "-")}</td>
