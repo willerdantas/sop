@@ -98,7 +98,7 @@ async function carregarProcedimentos() {
   try {
     const lista = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/procedimentos`);
     if (!lista.length) {
-      tbody.innerHTML = `<tr><td colspan="5" class="vazio-estado">Nenhum procedimento incluído.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="3" class="vazio-estado">Nenhum procedimento incluído.</td></tr>`;
       return;
     }
     tbody.innerHTML = lista.map((p) => `
@@ -106,11 +106,9 @@ async function carregarProcedimentos() {
         <td><strong>${esc(p.codigo)}</strong></td>
         <td>${esc(p.descricao)}</td>
         <td>${esc(p.quantidade)}</td>
-        <td>${esc(formatarData(p.criado_em))}</td>
-        <td>${esc(p.usuario_nome || "-")}</td>
       </tr>
     `).join("");
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="5" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="3" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
 }

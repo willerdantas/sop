@@ -10,46 +10,50 @@
     font-family: Arial, Helvetica, sans-serif;
     color: #1a1a1a;
     margin: 0;
-    padding: 28px 36px;
-    font-size: 13px;
+    padding: 25px 32.5px;
+    font-size: 11.5px;
     line-height: 1.4;
   }
-  .barra-acoes { text-align: right; margin-bottom: 18px; }
+  .barra-acoes { text-align: right; margin-bottom: 16px; }
   .barra-acoes button {
     background: #00A1A2; color: #fff; border: none; border-radius: 6px;
-    padding: 9px 18px; font-size: 13.5px; font-weight: 600; cursor: pointer;
+    padding: 8px 16px; font-size: 12px; font-weight: 600; cursor: pointer;
   }
-  h1 { font-size: 18px; margin: 0 0 2px; }
-  h2 { font-size: 14px; margin: 24px 0 8px; border-bottom: 2px solid #00A1A2; padding-bottom: 4px; }
-  .subtitulo { color: #666; font-size: 12.5px; margin: 0 0 18px; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
-  th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; font-size: 12px; vertical-align: top; }
+  h1 { font-size: 16px; margin: 0 0 1px; }
+  h2 { font-size: 12.5px; margin: 12px 0 5px; border-bottom: 2px solid #00A1A2; padding-bottom: 2px; }
+  .subtitulo { color: #666; font-size: 11px; margin: 0 0 6px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 3.5px; }
+  th, td { border: 1px solid #ccc; padding: 4px 7px; text-align: left; font-size: 11px; vertical-align: top; }
   th { background: #f2f4f4; font-weight: 700; }
-  .vazio { color: #888; font-style: italic; font-size: 12px; padding: 6px 2px; }
+  .vazio { color: #888; font-style: italic; font-size: 11px; padding: 4px 2px; }
   .grid-dados {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 20px;
-    margin-bottom: 4px;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px 18px;
+    margin-bottom: 3.5px;
   }
   .grid-dados .item label {
-    display: block; font-size: 10.5px; color: #666; text-transform: uppercase;
+    display: block; font-size: 9.5px; color: #666; text-transform: uppercase;
     letter-spacing: 0.03em; margin-bottom: 2px;
   }
-  .grid-dados .item span { font-size: 13px; font-weight: 600; }
-  .lista-itens { margin: 4px 0 0; padding-left: 16px; }
+  .grid-dados .item span { font-size: 11.5px; font-weight: 600; }
+  .lista-itens { margin: 3.5px 0 0; padding-left: 14.5px; }
   .lista-itens li { margin-bottom: 2px; }
   .assinatura {
-    margin-top: 56px;
+    margin-top: 28px;
     display: flex;
     justify-content: center;
   }
-  .assinatura .campo-assinatura { width: 280px; text-align: center; }
-  .assinatura .linha { border-top: 1px solid #333; margin-bottom: 6px; }
-  .assinatura .rotulo { font-size: 12px; color: #444; }
-  .rodape-geracao { margin-top: 10px; font-size: 11px; color: #777; text-align: right; }
+  .assinatura .campo-assinatura { width: 252px; text-align: center; }
+  .assinatura .linha { border-top: 1px solid #333; margin-bottom: 5.5px; }
+  .assinatura .rotulo { font-size: 11px; color: #444; }
+  .rodape-geracao { margin-top: 5px; font-size: 10px; color: #777; text-align: right; }
+
+  /* Duas tabelas pequenas lado a lado (ex.: diarias no resumo). */
+  .lado-a-lado { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+  .logo-relatorio { max-height: 64px; max-width: 220px; object-fit: contain; display: block; margin-bottom: 6px; }
 
   @media print {
     .barra-acoes { display: none; }
-    body { padding: 0 16px; }
+    body { padding: 0 14.5px; }
   }
 </style>
 </head>
@@ -59,15 +63,17 @@
   <button type="button" onclick="window.print()">Imprimir / Salvar PDF</button>
 </div>
 
-<img src="{{ url_for('static', filename='img/' + logo_paginas) }}" alt="Logo" style="max-height:168px; max-width:360px; object-fit:contain; margin-bottom:10px;">
+<img src="{{ url_for('static', filename='img/' + logo_paginas) }}" alt="Logo" class="logo-relatorio">
 
 {% macro secoes_procedimentos(comp) %}
 {% for tipo_proc, rotulo_proc in TIPOS_PROCEDIMENTO %}
 {% set procs_tipo = comp.procedimentos | selectattr('tipo', 'equalto', tipo_proc) | list %}
+{# Secao sem nenhum procedimento nao aparece no relatorio (economiza espaco). #}
+{% if procs_tipo %}
 <h2>{{ rotulo_proc }}</h2>
 <table>
   <thead>
-    <tr><th>Código SIGTAP</th><th>Descrição</th><th>Quantidade</th><th>Incluído em</th><th>Incluído por</th></tr>
+    <tr><th>Código SIGTAP</th><th>Descrição</th><th>Quantidade</th></tr>
   </thead>
   <tbody>
     {% for p in procs_tipo %}
@@ -75,14 +81,11 @@
       <td>{{ p.codigo }}</td>
       <td>{{ p.descricao }}</td>
       <td>{{ p.quantidade }}</td>
-      <td>{{ p.criado_em | data_br }}</td>
-      <td>{{ p.usuario_nome or "-" }}</td>
     </tr>
-    {% else %}
-    <tr><td colspan="5" class="vazio">Nenhum {{ rotulo_proc | lower if tipo_proc != 'geral' else 'procedimento' }} nesta competência.</td></tr>
     {% endfor %}
   </tbody>
 </table>
+{% endif %}
 {% endfor %}
 {% endmacro %}
 
@@ -178,13 +181,15 @@
 {% endif %}
 
 {% for comp in competencias %}
-<h2 style="margin-top:32px; border-bottom-width:3px;">Competência: {{ comp.competencia }}</h2>
+<h2 style="margin-top:16px; border-bottom-width:3px;">Competência: {{ comp.competencia }}</h2>
 
 {% if modo == "resumo" %}
 {# Resumo: somente estas secoes, nesta ordem (dados do prontuario e CID
    ficam no topo, antes das competencias). #}
 {{ secoes_procedimentos(comp) }}
 
+<div class="lado-a-lado">
+<div>
 <h2>Diárias de Internação</h2>
 <table>
   <thead>
@@ -202,6 +207,8 @@
   </tbody>
 </table>
 
+</div>
+<div>
 <h2>Diárias de Acompanhante</h2>
 <table>
   <thead>
@@ -214,6 +221,8 @@
     </tr>
   </tbody>
 </table>
+</div>
+</div>
 
 <h2>Resumo de Prescrições</h2>
 <table>

@@ -593,8 +593,6 @@
                   <th>Código SIGTAP</th>
                   <th>Descrição</th>
                   <th>Quantidade</th>
-                  <th>Incluído em</th>
-                  <th>Incluído por</th>
                   <th>Ações</th>
                 </tr>
               </thead>
@@ -605,8 +603,6 @@
                   <td><strong>{{ p.codigo }}</strong></td>
                   <td>{{ p.descricao }}</td>
                   <td>{{ p.quantidade }}</td>
-                  <td>{{ p.criado_em | data_br }}</td>
-                  <td>{{ p.usuario_nome or "-" }}</td>
                   <td class="acoes-linha">
                     {% if prontuario.status_atual not in ('finalizado', 'nac') %}
                     <button type="button" class="btn btn-perigo btn-sm btn-excluir-procedimento" data-item-id="{{ p.id }}">Excluir</button>
@@ -616,7 +612,7 @@
                   </td>
                 </tr>
                 {% else %}
-                <tr class="linha-sem-procedimento"><td colspan="6" class="vazio-estado">Nenhum {{ rotulo_proc | lower if tipo_proc != 'geral' else 'procedimento' }} incluído nesta competência.</td></tr>
+                <tr class="linha-sem-procedimento"><td colspan="4" class="vazio-estado">Nenhum {{ rotulo_proc | lower if tipo_proc != 'geral' else 'procedimento' }} incluído nesta competência.</td></tr>
                 {% endfor %}
               </tbody>
             </table>

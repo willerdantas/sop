@@ -573,7 +573,7 @@ function atualizarContadorProcedimentos(tbody) {
   if (total && vazio) vazio.remove();
   if (!total && !vazio) {
     tbody.insertAdjacentHTML("beforeend",
-      `<tr class="linha-sem-procedimento"><td colspan="6" class="vazio-estado">${esc(VAZIO_PROCEDIMENTO_POR_TIPO[tipo] || VAZIO_PROCEDIMENTO_POR_TIPO.geral)}</td></tr>`);
+      `<tr class="linha-sem-procedimento"><td colspan="4" class="vazio-estado">${esc(VAZIO_PROCEDIMENTO_POR_TIPO[tipo] || VAZIO_PROCEDIMENTO_POR_TIPO.geral)}</td></tr>`);
   }
 }
 
@@ -588,8 +588,6 @@ function inserirLinhaProcedimento(p, competencia, tipo) {
       <td><strong>${esc(p.codigo)}</strong></td>
       <td>${esc(p.descricao)}</td>
       <td>${esc(p.quantidade)}</td>
-      <td>${esc(p.criado_em_br || "-")}</td>
-      <td>${esc(p.usuario_nome || "-")}</td>
       <td class="acoes-linha">${podeEditar
         ? `<button type="button" class="btn btn-perigo btn-sm btn-excluir-procedimento" data-item-id="${esc(p.id)}">Excluir</button>`
         : "-"}</td>
