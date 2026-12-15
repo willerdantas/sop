@@ -238,6 +238,11 @@ UPDATE prontuario_procedimentos pp
   FROM procedimentos_sigtap ps
  WHERE ps.id = pp.procedimento_id AND pp.codigo_sigtap IS NULL;
 
+-- Tipo do procedimento na tela Analisar de Contas Medicas: secoes
+-- "Procedimento Cirurgico", "Procedimento Clinico" e "Procedimentos"
+-- (geral - onde ficam os itens incluidos antes da separacao).
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS tipo VARCHAR(10) NOT NULL DEFAULT 'geral';
+
 -- Numero da internacao (isn_internacao do sistema hospitalar) gravado no
 -- prontuario e indexado: a tela Analisar (SOP e Contas Medicas) consulta
 -- tudo por ele, sem resolver de novo pelo leito (integra_isn_internacao_leito)

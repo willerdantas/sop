@@ -289,13 +289,15 @@
 </table>
 {% endif %}
 
-<h2>Procedimentos</h2>
+{% for tipo_proc, rotulo_proc in TIPOS_PROCEDIMENTO %}
+{% set procs_tipo = comp.procedimentos | selectattr('tipo', 'equalto', tipo_proc) | list %}
+<h2>{{ rotulo_proc }}</h2>
 <table>
   <thead>
     <tr><th>Código SIGTAP</th><th>Descrição</th><th>Quantidade</th><th>Incluído em</th><th>Incluído por</th></tr>
   </thead>
   <tbody>
-    {% for p in comp.procedimentos %}
+    {% for p in procs_tipo %}
     <tr>
       <td>{{ p.codigo }}</td>
       <td>{{ p.descricao }}</td>
@@ -304,10 +306,11 @@
       <td>{{ p.usuario_nome or "-" }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="5" class="vazio">Nenhum procedimento nesta competência.</td></tr>
+    <tr><td colspan="5" class="vazio">Nenhum {{ rotulo_proc | lower if tipo_proc != 'geral' else 'procedimento' }} nesta competência.</td></tr>
     {% endfor %}
   </tbody>
 </table>
+{% endfor %}
 {% endfor %}
 
 <div class="assinatura">

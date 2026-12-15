@@ -101,6 +101,14 @@ PERFIS_SEM_RESTRICAO_UNIDADE = ("admin", "contas_medicas", "faturista", "auditor
 # Em "Prontuarios em Faturamento", cada faturista so ve os prontuarios que
 # ele mesmo enviou para o faturamento - admin e supervisor veem todos.
 PERFIS_SEM_RESTRICAO_FATURAMENTO = ("admin", "supervisor")
+# Secoes de procedimentos na tela Analisar de Contas Medicas (e no
+# relatorio/resumo da competencia), nesta ordem. "geral" e a secao
+# "Procedimentos" de antes, onde ficam os itens antigos.
+TIPOS_PROCEDIMENTO = (
+    ("cirurgico", "Procedimento Cirúrgico"),
+    ("clinico", "Procedimento Clínico"),
+    ("geral", "Procedimentos"),
+)
 STATUS_PENDENCIA = ("aberta", "em_analise", "resolvida", "confirmada")
 UFS = (
     "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
@@ -431,6 +439,7 @@ def create_app():
 
     app.add_template_filter(data_br, "data_br")
     app.add_template_filter(profissional_br, "profissional_br")
+    app.jinja_env.globals["TIPOS_PROCEDIMENTO"] = TIPOS_PROCEDIMENTO
     register_routes(app)
     return app
 
@@ -4735,7 +4744,7 @@ def register_routes(app):
     def procedimentos_do_prontuario(prontuario_id, item_id=None):
         filtro = " AND pp.id = %s" if item_id else ""
         rows = db.query(
-            """SELECT pp.id, pp.quantidade, pp.criado_em, pp.competencia,
+            """SELECT pp.id, pp.quantidade, pp.criado_em, pp.competencia, pp.tipo,
                       pp.codigo_sigtap AS codigo, pp.descricao_sigtap AS descricao,
                       u.nome AS usuario_nome
                FROM prontuario_procedimentos pp
@@ -4770,6 +4779,9 @@ def register_routes(app):
         competencia = (data.get("competencia") or "").strip() or chave_competencia(date.today())
         if not COMPETENCIA_VALIDA.match(competencia):
             return jsonify({"erro": "competencia invalida"}), 400
+        tipo = str(data.get("tipo") or "").strip() or "geral"
+        if tipo not in dict(TIPOS_PROCEDIMENTO):
+            return jsonify({"erro": "tipo de procedimento invalido"}), 400
         _, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
@@ -4784,9 +4796,10 @@ def register_routes(app):
 
         novo = db.execute(
             """INSERT INTO prontuario_procedimentos
-                   (prontuario_id, codigo_sigtap, descricao_sigtap, quantidade, usuario_id, competencia)
-               VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
-            (prontuario_id, proc["codigo"], (proc["nome"] or "")[:255], quantidade, session["usuario_id"], competencia)
+                   (prontuario_id, codigo_sigtap, descricao_sigtap, quantidade, usuario_id, competencia, tipo)
+               VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (prontuario_id, proc["codigo"], (proc["nome"] or "")[:255], quantidade, session["usuario_id"],
+             competencia, tipo)
         )
         # Devolve o item como a lista o mostra: a tela insere a linha na
         # competencia sem recarregar as competencias.

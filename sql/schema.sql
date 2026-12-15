@@ -395,7 +395,8 @@ CREATE TABLE IF NOT EXISTS prontuario_procedimentos (
     quantidade      INTEGER NOT NULL DEFAULT 1,
     usuario_id      INTEGER REFERENCES usuarios(id),
     criado_em       TIMESTAMP NOT NULL DEFAULT NOW(),
-    competencia     VARCHAR(7)  -- 'AAAA-MM': mes de faturamento ao qual o procedimento pertence
+    competencia     VARCHAR(7),  -- 'AAAA-MM': mes de faturamento ao qual o procedimento pertence
+    tipo            VARCHAR(10) NOT NULL DEFAULT 'geral'  -- cirurgico, clinico ou geral (secao na tela Analisar)
 );
 
 CREATE INDEX IF NOT EXISTS idx_prontuario_procedimentos_prontuario ON prontuario_procedimentos(prontuario_id);

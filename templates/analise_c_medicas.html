@@ -573,13 +573,17 @@
         </div>
       </details>
 
+      {# Procedimento Cirurgico, Procedimento Clinico e Procedimentos (geral), nesta ordem. #}
+      {% for tipo_proc, rotulo_proc in TIPOS_PROCEDIMENTO %}
+      {% set procs_tipo = comp.procedimentos | selectattr('tipo', 'equalto', tipo_proc) | list %}
       <details class="secao-recolhivel" style="margin-bottom:10px;">
-        <summary><strong>Procedimentos</strong> &middot; <span class="contador-procedimentos" data-competencia="{{ comp.chave }}">{{ comp.procedimentos | length }}</span> procedimento(s)</summary>
+        <summary><strong>{{ rotulo_proc }}</strong> &middot; <span class="contador-procedimentos" data-competencia="{{ comp.chave }}" data-tipo="{{ tipo_proc }}">{{ procs_tipo | length }}</span> procedimento(s)</summary>
         <div style="margin-top:12px;">
           {% if prontuario.status_atual not in ('finalizado', 'nac') %}
           <button class="btn btn-laranja btn-sm btn-incluir-procedimento"
-                  data-competencia="{{ comp.chave }}" data-competencia-rotulo="{{ comp.competencia }}" type="button">
-            {{ icons.icone('plus') }} Incluir Procedimento
+                  data-competencia="{{ comp.chave }}" data-competencia-rotulo="{{ comp.competencia }}"
+                  data-tipo="{{ tipo_proc }}" data-tipo-rotulo="{{ rotulo_proc }}" type="button">
+            {{ icons.icone('plus') }} Incluir {{ 'Procedimento' if tipo_proc == 'geral' else rotulo_proc }}
           </button>
           {% endif %}
           <div class="tabela-wrap" style="margin-top:12px;">
@@ -594,9 +598,9 @@
                   <th>Ações</th>
                 </tr>
               </thead>
-              <tbody class="tbody-procedimentos-competencia" data-competencia="{{ comp.chave }}"
+              <tbody class="tbody-procedimentos-competencia" data-competencia="{{ comp.chave }}" data-tipo="{{ tipo_proc }}"
                      data-pode-editar="{{ 'sim' if prontuario.status_atual not in ('finalizado', 'nac') else 'nao' }}">
-                {% for p in comp.procedimentos %}
+                {% for p in procs_tipo %}
                 <tr data-procedimento-id="{{ p.id }}">
                   <td><strong>{{ p.codigo }}</strong></td>
                   <td>{{ p.descricao }}</td>
@@ -612,13 +616,14 @@
                   </td>
                 </tr>
                 {% else %}
-                <tr class="linha-sem-procedimento"><td colspan="6" class="vazio-estado">Nenhum procedimento incluído nesta competência.</td></tr>
+                <tr class="linha-sem-procedimento"><td colspan="6" class="vazio-estado">Nenhum {{ rotulo_proc | lower if tipo_proc != 'geral' else 'procedimento' }} incluído nesta competência.</td></tr>
                 {% endfor %}
               </tbody>
             </table>
           </div>
         </div>
       </details>
+      {% endfor %}
 
     </div>
   </details>
@@ -686,11 +691,12 @@
 <div class="modal-fundo" id="modal-incluir-procedimento">
   <div class="modal-caixa">
     <button class="modal-fechar" data-fechar-modal="modal-incluir-procedimento">{{ icons.icone('x') }}</button>
-    <h3>Incluir Procedimento</h3>
+    <h3 id="titulo-modal-incluir-procedimento">Incluir Procedimento</h3>
     <p class="texto-suave">Competência: <strong id="texto-competencia-procedimento">-</strong></p>
     <form id="form-incluir-procedimento">
       <input type="hidden" name="codigo" id="input-procedimento-codigo">
       <input type="hidden" name="competencia" id="input-competencia-procedimento">
+      <input type="hidden" name="tipo" id="input-tipo-procedimento" value="geral">
       <div class="form-grid">
         <div class="campo" style="grid-column: 1 / -1;">
           <label>Procedimento (tabela SIGTAP) *</label>

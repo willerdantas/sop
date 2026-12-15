@@ -297,13 +297,21 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    // Um botao "Incluir Procedimento" por competencia: abre o mesmo modal,
-    // marcando em qual competencia o procedimento incluido deve entrar.
+    // Um botao "Incluir ..." por competencia e por tipo (Procedimento
+    // Cirurgico, Procedimento Clinico, Procedimentos): abre o mesmo modal,
+    // marcando em qual competencia e secao o procedimento deve entrar.
     const btnProcedimento = ev.target.closest(".btn-incluir-procedimento");
     if (btnProcedimento) {
       document.getElementById("form-incluir-procedimento").reset();
       document.getElementById("input-procedimento-codigo").value = "";
       document.getElementById("input-competencia-procedimento").value = btnProcedimento.dataset.competencia;
+      const tipo = btnProcedimento.dataset.tipo || "geral";
+      const campoTipo = document.getElementById("input-tipo-procedimento");
+      if (campoTipo) campoTipo.value = tipo;
+      const tituloModal = document.getElementById("titulo-modal-incluir-procedimento");
+      if (tituloModal) {
+        tituloModal.textContent = tipo === "geral" ? "Incluir Procedimento" : `Incluir ${btnProcedimento.dataset.tipoRotulo}`;
+      }
       document.getElementById("texto-competencia-procedimento").textContent = btnProcedimento.dataset.competenciaRotulo;
       document.getElementById("resultados-procedimento").innerHTML = "";
       procedimentoSelecionadoCodigo = null;
@@ -370,6 +378,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const botao = ev.target.querySelector('button[type="submit"]');
     const competencia = document.getElementById("input-competencia-procedimento").value;
+    const tipo = (document.getElementById("input-tipo-procedimento") || {}).value || "geral";
     if (botao) botao.disabled = true;
     try {
       const resposta = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/procedimentos`, {
@@ -378,9 +387,10 @@ document.addEventListener("DOMContentLoaded", () => {
           codigo: procedimentoSelecionadoCodigo,
           quantidade: document.getElementById("input-quantidade-procedimento").value || 1,
           competencia,
+          tipo,
         }),
       });
-      inserirLinhaProcedimento(resposta.procedimento, competencia);
+      inserirLinhaProcedimento(resposta.procedimento, competencia, tipo);
       fecharModal("modal-incluir-procedimento");
       procedimentoSelecionadoCodigo = null;
     } catch (e) {
@@ -539,30 +549,38 @@ function selecionarProcedimento(codigo, rotulo) {
   document.getElementById("resultados-procedimento").innerHTML = "";
 }
 
-/** tbody da tabela de procedimentos de uma competencia ('AAAA-MM'). */
-function tbodyProcedimentos(competencia) {
+/** tbody da tabela de procedimentos de uma competencia ('AAAA-MM') e de um
+ * tipo (cirurgico, clinico ou geral). */
+function tbodyProcedimentos(competencia, tipo = "geral") {
   return [...document.querySelectorAll(".tbody-procedimentos-competencia")]
-    .find((tb) => tb.dataset.competencia === competencia) || null;
+    .find((tb) => tb.dataset.competencia === competencia && (tb.dataset.tipo || "geral") === tipo) || null;
 }
 
-/** Atualiza o "N procedimento(s)" da competencia e a linha de vazio. */
+const VAZIO_PROCEDIMENTO_POR_TIPO = {
+  cirurgico: "Nenhum procedimento cirúrgico incluído nesta competência.",
+  clinico: "Nenhum procedimento clínico incluído nesta competência.",
+  geral: "Nenhum procedimento incluído nesta competência.",
+};
+
+/** Atualiza o "N procedimento(s)" da secao (competencia + tipo) e a linha de vazio. */
 function atualizarContadorProcedimentos(tbody) {
+  const tipo = tbody.dataset.tipo || "geral";
   const total = tbody.querySelectorAll("tr[data-procedimento-id]").length;
   const contador = [...document.querySelectorAll(".contador-procedimentos")]
-    .find((el) => el.dataset.competencia === tbody.dataset.competencia);
+    .find((el) => el.dataset.competencia === tbody.dataset.competencia && (el.dataset.tipo || "geral") === tipo);
   if (contador) contador.textContent = total;
   const vazio = tbody.querySelector(".linha-sem-procedimento");
   if (total && vazio) vazio.remove();
   if (!total && !vazio) {
     tbody.insertAdjacentHTML("beforeend",
-      `<tr class="linha-sem-procedimento"><td colspan="6" class="vazio-estado">Nenhum procedimento incluído nesta competência.</td></tr>`);
+      `<tr class="linha-sem-procedimento"><td colspan="6" class="vazio-estado">${esc(VAZIO_PROCEDIMENTO_POR_TIPO[tipo] || VAZIO_PROCEDIMENTO_POR_TIPO.geral)}</td></tr>`);
   }
 }
 
 /** Coloca o procedimento incluido no topo da tabela da competencia (a lista
  * e do mais recente para o mais antigo), no mesmo formato do servidor. */
-function inserirLinhaProcedimento(p, competencia) {
-  const tbody = tbodyProcedimentos(p.competencia || competencia);
+function inserirLinhaProcedimento(p, competencia, tipo) {
+  const tbody = tbodyProcedimentos(p.competencia || competencia, p.tipo || tipo || "geral");
   if (!tbody) return;
   const podeEditar = tbody.dataset.podeEditar === "sim";
   tbody.insertAdjacentHTML("afterbegin", `

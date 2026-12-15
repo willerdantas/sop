@@ -74,6 +74,10 @@ BEGIN
         ALTER TABLE prontuario_procedimentos ADD CONSTRAINT ck_prontuario_procedimentos_qtd
             CHECK (quantidade > 0) NOT VALID;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_prontuario_procedimentos_tipo') THEN
+        ALTER TABLE prontuario_procedimentos ADD CONSTRAINT ck_prontuario_procedimentos_tipo
+            CHECK (tipo IN ('cirurgico','clinico','geral')) NOT VALID;
+    END IF;
 EXCEPTION WHEN others THEN
     RAISE WARNING 'restricoes de valores nao aplicadas: %', SQLERRM;
 END $$;
