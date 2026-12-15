@@ -61,6 +61,31 @@
 
 <img src="{{ url_for('static', filename='img/' + logo_paginas) }}" alt="Logo" style="max-height:168px; max-width:360px; object-fit:contain; margin-bottom:10px;">
 
+{% macro secoes_procedimentos(comp) %}
+{% for tipo_proc, rotulo_proc in TIPOS_PROCEDIMENTO %}
+{% set procs_tipo = comp.procedimentos | selectattr('tipo', 'equalto', tipo_proc) | list %}
+<h2>{{ rotulo_proc }}</h2>
+<table>
+  <thead>
+    <tr><th>Código SIGTAP</th><th>Descrição</th><th>Quantidade</th><th>Incluído em</th><th>Incluído por</th></tr>
+  </thead>
+  <tbody>
+    {% for p in procs_tipo %}
+    <tr>
+      <td>{{ p.codigo }}</td>
+      <td>{{ p.descricao }}</td>
+      <td>{{ p.quantidade }}</td>
+      <td>{{ p.criado_em | data_br }}</td>
+      <td>{{ p.usuario_nome or "-" }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="vazio">Nenhum {{ rotulo_proc | lower if tipo_proc != 'geral' else 'procedimento' }} nesta competência.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endfor %}
+{% endmacro %}
+
 <h1>Relatório de Auditoria</h1>
 <p class="subtitulo">Prontuário {{ prontuario.numero_prontuario }} · {{ prontuario.paciente_nome }}</p>
 
@@ -97,6 +122,7 @@
   </tbody>
 </table>
 
+{% if modo != "resumo" %}
 <h2>AIH</h2>
 <table>
   <thead>
@@ -149,10 +175,84 @@
 {% else %}
 <p class="vazio">Nenhum relatório de alta registrado para esta internação.</p>
 {% endif %}
+{% endif %}
 
 {% for comp in competencias %}
 <h2 style="margin-top:32px; border-bottom-width:3px;">Competência: {{ comp.competencia }}</h2>
 
+{% if modo == "resumo" %}
+{# Resumo: somente estas secoes, nesta ordem (dados do prontuario e CID
+   ficam no topo, antes das competencias). #}
+{{ secoes_procedimentos(comp) }}
+
+<h2>Diárias de Internação</h2>
+<table>
+  <thead>
+    <tr><th>Tipo</th><th>Diárias</th></tr>
+  </thead>
+  <tbody>
+    {% for linha in comp.dias_por_tipo %}
+    <tr>
+      <td>{{ linha.nome }}</td>
+      <td>{{ linha.dias }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="2" class="vazio">Sem diárias de internação nesta competência.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<h2>Diárias de Acompanhante</h2>
+<table>
+  <thead>
+    <tr><th>Tipo</th><th>Diárias</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Diária de Acompanhante</td>
+      <td>{{ comp.diaria_acompanhante }}</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Resumo de Prescrições</h2>
+<table>
+  <thead>
+    <tr><th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr>
+  </thead>
+  <tbody>
+    {% for r in comp.resumo_prescricao %}
+    <tr>
+      <td>{{ r.palavra }}</td>
+      <td>{{ r.codigo or "-" }}</td>
+      <td>{{ r.quantidade }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3" class="vazio">Nenhum item com palavra-chave encontrado nesta competência.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<h2>Resumo de Exames</h2>
+<table>
+  <thead>
+    <tr><th>Classificação</th><th>Exame</th><th>Quantidade</th></tr>
+  </thead>
+  <tbody>
+    {% for r in comp.resumo_exames_sem_laboratorio %}
+    {% for ex in r.exames %}
+    <tr>
+      <td>{{ r.nome }}</td>
+      <td>{{ ex.nome }}</td>
+      <td>{{ ex.quantidade }}</td>
+    </tr>
+    {% endfor %}
+    {% else %}
+    <tr><td colspan="3" class="vazio">Nenhum exame para o relatório nesta competência.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
 <h2>Histórico de Internação</h2>
 <table>
   <thead>
@@ -198,45 +298,6 @@
   </tbody>
 </table>
 
-{% if modo == "resumo" %}
-<h2>Resumo de Exames</h2>
-<table>
-  <thead>
-    <tr><th>Classificação</th><th>Exame</th><th>Quantidade</th></tr>
-  </thead>
-  <tbody>
-    {% for r in comp.resumo_exames_sem_laboratorio %}
-    {% for ex in r.exames %}
-    <tr>
-      <td>{{ r.nome }}</td>
-      <td>{{ ex.nome }}</td>
-      <td>{{ ex.quantidade }}</td>
-    </tr>
-    {% endfor %}
-    {% else %}
-    <tr><td colspan="3" class="vazio">Nenhum exame para o relatório nesta competência.</td></tr>
-    {% endfor %}
-  </tbody>
-</table>
-
-<h2>Resumo de Prescrição</h2>
-<table>
-  <thead>
-    <tr><th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr>
-  </thead>
-  <tbody>
-    {% for r in comp.resumo_prescricao %}
-    <tr>
-      <td>{{ r.palavra }}</td>
-      <td>{{ r.codigo or "-" }}</td>
-      <td>{{ r.quantidade }}</td>
-    </tr>
-    {% else %}
-    <tr><td colspan="3" class="vazio">Nenhum item com palavra-chave encontrado nesta competência.</td></tr>
-    {% endfor %}
-  </tbody>
-</table>
-{% else %}
 <h2>Histórico de Exames</h2>
 <table>
   <thead>
@@ -287,30 +348,9 @@
     {% endfor %}
   </tbody>
 </table>
-{% endif %}
 
-{% for tipo_proc, rotulo_proc in TIPOS_PROCEDIMENTO %}
-{% set procs_tipo = comp.procedimentos | selectattr('tipo', 'equalto', tipo_proc) | list %}
-<h2>{{ rotulo_proc }}</h2>
-<table>
-  <thead>
-    <tr><th>Código SIGTAP</th><th>Descrição</th><th>Quantidade</th><th>Incluído em</th><th>Incluído por</th></tr>
-  </thead>
-  <tbody>
-    {% for p in procs_tipo %}
-    <tr>
-      <td>{{ p.codigo }}</td>
-      <td>{{ p.descricao }}</td>
-      <td>{{ p.quantidade }}</td>
-      <td>{{ p.criado_em | data_br }}</td>
-      <td>{{ p.usuario_nome or "-" }}</td>
-    </tr>
-    {% else %}
-    <tr><td colspan="5" class="vazio">Nenhum {{ rotulo_proc | lower if tipo_proc != 'geral' else 'procedimento' }} nesta competência.</td></tr>
-    {% endfor %}
-  </tbody>
-</table>
-{% endfor %}
+{{ secoes_procedimentos(comp) }}
+{% endif %}
 {% endfor %}
 
 <div class="assinatura">
