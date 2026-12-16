@@ -4,7 +4,7 @@ Sistema web para controlar o fluxo de prontuários físicos dentro do hospital:
 
 ```
 Unidade → SOP (Serviço de Organização de Prontuários) → Contas Médicas
-        → Pronto para Faturamento → Auditoria → Finalizado
+        → Pronto para Faturamento → Auditoria / Conferência de Nota → Finalizado
 ```
 
 Um prontuário só avança para **Pronto para Faturamento** (e etapas seguintes)
@@ -130,7 +130,7 @@ gunicorn -w 4 -b 0.0.0.0:8000 app:app
 - Uma pendência é sempre vinculada a um prontuário e a um tipo de pendência
   (catálogo em `tipos_pendencia`, editável direto no banco).
 - O backend **bloqueia** (HTTP 409) qualquer tentativa de mover um
-  prontuário para `pronto_faturamento`, `auditoria` ou `finalizado` enquanto
+  prontuário para `pronto_faturamento`, `auditoria`, `conferencia_nota` ou `finalizado` enquanto
   existir pendência com status diferente de `resolvida`.
 - O Painel em Tempo Real consulta `/api/painel` a cada
   `PAINEL_POLL_INTERVAL_MS` milissegundos e mostra todos os prontuários que

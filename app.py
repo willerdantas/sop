@@ -4,7 +4,8 @@ Sistema de Fluxo e Controle de Movimentacao de Prontuarios Fisicos
 Hospital - Setor de Organizacao de Prontuarios (SOP) -> Contas Medicas
 
 Fluxo padrao do prontuario:
-    unidade -> sop -> contas_medicas -> pronto_faturamento -> (auditoria) -> digitacao -> finalizado
+    unidade -> sop -> contas_medicas -> pronto_faturamento -> (auditoria / conferencia_nota)
+            -> digitacao -> finalizado
 
 Um prontuario so pode ser marcado como "pronto_faturamento" se nao
 houver pendencias abertas vinculadas a ele.
@@ -66,6 +67,7 @@ FLUXO_ORDEM = [
     "contas_medicas",
     "pronto_faturamento",
     "auditoria",
+    "conferencia_nota",
     "digitacao",
     "finalizado",
     "nac",
@@ -78,6 +80,7 @@ STATUS_LABEL = {
     "contas_medicas": "Contas Medicas",
     "pronto_faturamento": "Prontuario em Faturamento",
     "auditoria": "Auditoria",
+    "conferencia_nota": "Conferencia de Nota",
     "digitacao": "Em Digitacao",
     "finalizado": "Finalizado",
     "nac": "NAC",
@@ -2111,6 +2114,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_buscar_profissionais": ("contas_medicas",),
     "api_editar_responsaveis_prontuario": ("contas_medicas",),
     "api_registrar_analise_auditoria": ("contas_medicas",),
+    "api_registrar_analise_conferencia_nota": ("contas_medicas",),
     "api_confirmar_recebimento_unidade": ("unidade",),
     "api_confirmar_recebimento_nac": ("nac",),
     "api_historico_prontuario": ("sop", "unidade", "contas_medicas", "nac", "localizacao_prontuario"),
@@ -2153,6 +2157,7 @@ SESSOES_SELECIONAVEIS = {
         ("contas", "Prontuários em Contas Médicas"),
         ("faturamento", "Prontuários em Faturamento"),
         ("auditoria", "Prontuários em Auditoria"),
+        ("conferencia_nota", "Prontuários em Conferência de Nota"),
         ("digitacao", "Prontuários em Digitação"),
         ("faturados", "Prontuários Faturados"),
         ("nao_faturado", "Prontuários Não Faturados"),
@@ -2174,7 +2179,8 @@ PERMISSOES_VALIDAS = dict(PERMISSOES_SELECIONAVEIS)
 
 # Etapas de Contas Medicas em que o responsavel pode ser trocado, e como o
 # responsavel de cada uma e definido (ver responsavel_atual_prontuario).
-ETAPAS_ALTERAR_RESPONSAVEL = ("pronto_faturamento", "auditoria", "digitacao", "finalizado", "nao_faturado")
+ETAPAS_ALTERAR_RESPONSAVEL = ("pronto_faturamento", "auditoria", "conferencia_nota", "digitacao",
+                              "finalizado", "nao_faturado")
 
 
 def usuario_tem_permissao(permissao):
@@ -2207,13 +2213,16 @@ def perfil_marcou_permissao(permissao):
 def responsavel_atual_prontuario(prontuario):
     """usuario_id do responsavel pelo prontuario na etapa atual de Contas
     Medicas (None se nao houver): em Faturamento, quem o enviou por ultimo
-    para o faturamento (exceto retornos da auditoria - mesma regra da
-    visibilidade em api_listar_prontuarios); em Auditoria, quem o analisou;
-    nas demais, quem o colocou no status atual."""
+    para o faturamento (exceto retornos da auditoria e da conferencia de
+    nota - mesma regra da visibilidade em api_listar_prontuarios); em
+    Auditoria e Conferencia de Nota, quem o analisou; nas demais, quem o
+    colocou no status atual."""
     status = prontuario["status_atual"]
     if status == "auditoria":
         return prontuario.get("auditoria_analisado_usuario_id")
-    filtro_origem = " AND m.origem != 'auditoria'" if status == "pronto_faturamento" else ""
+    if status == "conferencia_nota":
+        return prontuario.get("conferencia_nota_analisado_usuario_id")
+    filtro_origem = " AND m.origem NOT IN ('auditoria', 'conferencia_nota')" if status == "pronto_faturamento" else ""
     row = db.query(
         f"""SELECT m.usuario_id FROM movimentacoes m
             WHERE m.prontuario_id = %s AND m.destino = %s{filtro_origem}
@@ -2348,7 +2357,8 @@ def destino_interno(url):
 DESTINOS_POR_PAGINA = {
     "unidade": {"sop"},
     "sop": {"sop", "unidade", "contas_medicas"},
-    "contas_medicas": {"sop", "pronto_faturamento", "auditoria", "digitacao", "finalizado", "nac", "nao_faturado"},
+    "contas_medicas": {"sop", "pronto_faturamento", "auditoria", "conferencia_nota", "digitacao",
+                       "finalizado", "nac", "nao_faturado"},
     "nac": {"contas_medicas"},
 }
 
@@ -3528,10 +3538,12 @@ def register_routes(app):
                     ORDER BY m.data_movimentacao DESC LIMIT 1) AS origem_contas_medicas,
                 (SELECT u.nome FROM movimentacoes m JOIN usuarios u ON u.id = m.usuario_id
                     WHERE m.prontuario_id = p.id AND m.destino = 'pronto_faturamento'
-                      AND m.origem != 'auditoria'
+                      AND m.origem NOT IN ('auditoria', 'conferencia_nota')
                     ORDER BY m.data_movimentacao DESC LIMIT 1) AS faturamento_usuario_nome,
                 (SELECT nome FROM usuarios WHERE id = p.auditoria_analisado_usuario_id)
                     AS auditoria_analisado_usuario_nome,
+                (SELECT nome FROM usuarios WHERE id = p.conferencia_nota_analisado_usuario_id)
+                    AS conferencia_nota_analisado_usuario_nome,
                 (SELECT u.nome FROM movimentacoes m JOIN usuarios u ON u.id = m.usuario_id
                     WHERE m.prontuario_id = p.id AND m.destino = 'digitacao'
                     ORDER BY m.data_movimentacao DESC LIMIT 1) AS digitacao_usuario_nome,
@@ -3576,10 +3588,11 @@ def register_routes(app):
                 and session.get("perfil") not in PERFIS_SEM_RESTRICAO_FATURAMENTO
                 and not usuario_tem_permissao("visualizar_todos")):
             # So ve quem enviou por ultimo para o faturamento (exclui retornos
-            # da auditoria - ver "Enviado por" em faturamento_usuario_nome).
+            # da auditoria e da conferencia de nota - ver "Enviado por" em
+            # faturamento_usuario_nome).
             sql += """ AND (SELECT m.usuario_id FROM movimentacoes m
                             WHERE m.prontuario_id = p.id AND m.destino = 'pronto_faturamento'
-                              AND m.origem != 'auditoria'
+                              AND m.origem NOT IN ('auditoria', 'conferencia_nota')
                             ORDER BY m.data_movimentacao DESC LIMIT 1) = %s"""
             params.append(session.get("usuario_id"))
         sql += " ORDER BY p.atualizado_em DESC"
@@ -3659,7 +3672,8 @@ def register_routes(app):
         # arquivar (ir para "nac") um prontuario que ja esta em "nao_faturado"
         # sao permitidos mesmo com pendencia, pois o prontuario nao vai mais
         # avancar no faturamento.
-        bloqueia_pendencia = destino in ("contas_medicas", "pronto_faturamento", "auditoria", "digitacao", "finalizado", "nac")
+        bloqueia_pendencia = destino in ("contas_medicas", "pronto_faturamento", "auditoria", "conferencia_nota",
+                                          "digitacao", "finalizado", "nac")
         if destino == "nao_faturado":
             bloqueia_pendencia = False
         elif destino == "nac" and atual["status_atual"] == "nao_faturado":
@@ -3793,8 +3807,9 @@ def register_routes(app):
         derivado das movimentacoes (imutaveis), entao a troca grava uma nova
         movimentacao na mesma etapa (origem = destino) em nome do novo
         responsavel, com a observacao de quem fez a troca - em Faturamento o
-        prontuario passa para a lista do novo faturista. Em Auditoria tambem
-        atualiza quem analisou (coluna exibida na aba)."""
+        prontuario passa para a lista do novo faturista. Em Auditoria e
+        Conferencia de Nota tambem atualiza quem analisou (coluna exibida na
+        aba)."""
         if not usuario_tem_permissao("alterar_responsavel"):
             return jsonify({"erro": "seu perfil nao pode alterar o responsavel pelo prontuario"}), 403
         data = v.corpo_json()
@@ -3806,7 +3821,7 @@ def register_routes(app):
         status = atual["status_atual"]
         if status not in ETAPAS_ALTERAR_RESPONSAVEL:
             return jsonify({"erro": "o responsavel so pode ser alterado em Faturamento, Auditoria, "
-                                    "Digitacao, Faturados e Nao Faturados"}), 400
+                                    "Conferencia de Nota, Digitacao, Faturados e Nao Faturados"}), 400
 
         elegiveis = {u["id"]: u["nome"] for u in usuarios_responsaveis_contas_medicas()}
         if novo_id not in elegiveis:
@@ -3823,6 +3838,11 @@ def register_routes(app):
         if status == "auditoria":
             db.execute(
                 "UPDATE prontuarios SET auditoria_analisado_usuario_id = %s WHERE id = %s",
+                (novo_id, prontuario_id)
+            )
+        elif status == "conferencia_nota":
+            db.execute(
+                "UPDATE prontuarios SET conferencia_nota_analisado_usuario_id = %s WHERE id = %s",
                 (novo_id, prontuario_id)
             )
         db.execute(
@@ -4218,6 +4238,25 @@ def register_routes(app):
             return jsonify({"ok": True, "responsavel_alterado": False})
         db.execute(
             "UPDATE prontuarios SET auditoria_analisado_em = NOW(), auditoria_analisado_usuario_id = %s WHERE id = %s",
+            (session["usuario_id"], prontuario_id)
+        )
+        return jsonify({"ok": True})
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/registrar-analise-conferencia-nota", methods=["POST"])
+    @login_required
+    def api_registrar_analise_conferencia_nota(prontuario_id):
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        if atual["status_atual"] != "conferencia_nota":
+            return jsonify({"erro": "prontuario nao esta em conferencia de nota"}), 400
+        if perfil_marcou_permissao("visualizar_todos"):
+            # So visualiza: nao passa a ser o responsavel pela conferencia.
+            return jsonify({"ok": True, "responsavel_alterado": False})
+        db.execute(
+            """UPDATE prontuarios SET conferencia_nota_analisado_em = NOW(),
+                   conferencia_nota_analisado_usuario_id = %s
+               WHERE id = %s""",
             (session["usuario_id"], prontuario_id)
         )
         return jsonify({"ok": True})

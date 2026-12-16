@@ -304,7 +304,7 @@ CREATE TABLE IF NOT EXISTS prontuarios (
     data_internacao    DATE,
     data_alta          DATE,
     status_atual       VARCHAR(30) NOT NULL DEFAULT 'unidade',
-        -- unidade | sop | contas_medicas | pronto_faturamento | auditoria | digitacao | finalizado | nac | nao_faturado
+        -- unidade | sop | contas_medicas | pronto_faturamento | auditoria | conferencia_nota | digitacao | finalizado | nac | nao_faturado
     prioridade         VARCHAR(10) NOT NULL DEFAULT 'normal', -- normal, urgente
     localizacao_fisica VARCHAR(120),          -- prateleira/armario/setor onde esta fisicamente
     integra_isn_internacao_leito BIGINT UNIQUE, -- isn_internacao_leito de origem (altas ISIVITA), evita reimportar
@@ -318,6 +318,8 @@ CREATE TABLE IF NOT EXISTS prontuarios (
     diaria_acompanhante INTEGER, -- dias de diaria de acompanhante p/ faturamento (null = usar somatorio calculado)
     auditoria_analisado_em TIMESTAMP, -- quando alguem clicou Analisar estando em auditoria
     auditoria_analisado_usuario_id INTEGER REFERENCES usuarios(id), -- quem analisou em auditoria
+    conferencia_nota_analisado_em TIMESTAMP, -- quando alguem clicou Analisar estando em conferencia de nota
+    conferencia_nota_analisado_usuario_id INTEGER REFERENCES usuarios(id), -- quem analisou em conferencia de nota
     criado_em          TIMESTAMP NOT NULL DEFAULT NOW(),
     atualizado_em       TIMESTAMP NOT NULL DEFAULT NOW()
 );
@@ -336,6 +338,8 @@ ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS dias_uti INTEGER;
 ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS diaria_acompanhante INTEGER;
 ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS auditoria_analisado_em TIMESTAMP;
 ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS auditoria_analisado_usuario_id INTEGER REFERENCES usuarios(id);
+ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS conferencia_nota_analisado_em TIMESTAMP;
+ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS conferencia_nota_analisado_usuario_id INTEGER REFERENCES usuarios(id);
 
 -- Prontuarios ja existentes na unidade antes desta coluna existir nao vieram
 -- de um envio do SOP aguardando confirmacao: marca como ja recebidos.

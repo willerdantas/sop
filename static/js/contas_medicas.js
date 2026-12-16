@@ -1,8 +1,9 @@
 /**
  * contas_medicas.js
- * Nove abas (quais aparecem depende do perfil/sessoes liberadas): enviados
+ * Dez abas (quais aparecem depende do perfil/sessoes liberadas): enviados
  * pelo SOP, devolvidos pelo NAC, em contas medicas, em faturamento, em
- * auditoria, em digitacao, faturados, nao faturados e arquivado.
+ * auditoria, em conferencia de nota, em digitacao, faturados, nao faturados
+ * e arquivado.
  * Faturamento envia para Digitacao; Digitacao marca como Faturado/Nao
  * Faturado ou devolve para o Faturamento. Cada aba e paginada no
  * navegador a partir da lista completa ja carregada (ver paginar() em
@@ -29,7 +30,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   [
     "aguardando", "devolvido-nac", "contas", "faturamento", "auditoria",
-    "digitacao", "faturados", "nao-faturado", "arquivado",
+    "conferencia-nota", "digitacao", "faturados", "nao-faturado", "arquivado",
   ].forEach((aba) => {
     const btnAnterior = document.getElementById(`btn-${aba}-anterior`);
     const btnProxima = document.getElementById(`btn-${aba}-proxima`);
@@ -155,6 +156,7 @@ async function carregarTudo() {
     carregarContas(),
     carregarFaturamento(),
     carregarAuditoria(),
+    carregarConferenciaNota(),
     carregarDigitacao(),
     carregarFaturados(),
     carregarNaoFaturado(),
@@ -168,7 +170,8 @@ async function carregarTudo() {
     Object.keys(CM_CACHE).map((aba) => [aba, CM_CACHE[aba].length])
   );
   direcionarAbaConformeBusca(!!(nome || numero), contagens,
-    ["aguardando", "devolvido-nac", "contas", "faturamento", "auditoria", "digitacao", "faturados", "nao-faturado", "arquivado"]);
+    ["aguardando", "devolvido-nac", "contas", "faturamento", "auditoria", "conferencia-nota", "digitacao", "faturados",
+      "nao-faturado", "arquivado"]);
 }
 
 /** Pagina (client-side) e renderiza a aba 'aba' a partir de CM_CACHE[aba],
@@ -208,6 +211,7 @@ const CM_MENSAGEM_VAZIO = {
   "contas": "Nenhum prontuário confirmado em Contas Médicas.",
   "faturamento": "Nenhum prontuário pronto para faturamento.",
   "auditoria": "Nenhum prontuário em auditoria.",
+  "conferencia-nota": "Nenhum prontuário em conferência de nota.",
   "digitacao": "Nenhum prontuário em digitação.",
   "faturados": "Nenhum prontuário faturado ainda.",
   "nao-faturado": "Nenhum prontuário não faturado.",
@@ -290,6 +294,7 @@ const CM_LINHA = {
         <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
         <button class="acao-edicao btn btn-verde-agua btn-sm" onclick="devolverParaSOP(${esc(p.id)})">Devolver p/ SOP</button>
         <button class="acao-edicao btn btn-primario btn-sm" onclick="enviarParaAuditoria(${esc(p.id)})">Enviar para Auditoria</button>
+        <button class="acao-edicao btn btn-azul btn-sm" onclick="enviarParaConferenciaNota(${esc(p.id)})">Enviar para <br>Conferência de Nota</button>
         <button class="acao-edicao btn btn-secundario btn-sm" onclick="enviarParaDigitacao(${esc(p.id)})">Enviar para Digitação</button>
         <button class="acao-edicao btn btn-laranja btn-sm" onclick="prontuarioNaoFaturado(${esc(p.id)})">Prontuário Não Faturado</button>
         `}${botaoAlterarResponsavel(p)}
@@ -315,6 +320,29 @@ const CM_LINHA = {
         ${USUARIO_PERFIL === "faturista" ? semAcaoCM() : `
         <button class="btn btn-outline btn-sm" onclick="analisarAuditoria(${esc(p.id)})">Analisar</button>
         <button class="acao-edicao btn btn-primario btn-sm" onclick="enviarParaFaturamento(${esc(p.id)})">Enviar para Faturamento</button>
+        `}${botaoAlterarResponsavel(p)}
+      </td>
+      ${celulaRelatoriosCM(p)}
+    </tr>
+  `,
+  "conferencia-nota": (p) => `
+    <tr>
+      ${celulaSelecaoLote("conferencia-nota", p.id, p.numero_prontuario)}
+      <td>${esc(p.isn_internacao || "-")}</td>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiquetasInternacao(p)}</td>
+      <td>${esc(p.paciente_nome)}</td>
+      <td>${esc(p.unidade_nome || "-")}</td>
+      <td>${esc(formatarDataSimples(p.data_internacao))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${badgeDestino(p.destino)}</td>
+      <td>${esc(formatarData(p.atualizado_em))}</td>
+      <td>${esc(p.conferencia_nota_analisado_em ? formatarData(p.conferencia_nota_analisado_em) : "-")}</td>
+      <td>${esc(p.conferencia_nota_analisado_usuario_nome || "-")}</td>
+      <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
+      <td class="acoes-linha">
+        ${USUARIO_PERFIL === "faturista" ? semAcaoCM() : `
+        <button class="btn btn-outline btn-sm" onclick="analisarConferenciaNota(${esc(p.id)})">Analisar</button>
+        <button class="acao-edicao btn btn-verde-agua btn-sm" onclick="devolverConferenciaNotaParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
         `}${botaoAlterarResponsavel(p)}
       </td>
       ${celulaRelatoriosCM(p)}
@@ -488,7 +516,8 @@ function moverProntuarioCM(id, destino, observacao) {
 
 /** Acoes em lote (caixa de selecao por prontuario + "selecionar todos da
  * pagina"): as mesmas acoes da linha de cada aba, respeitando os perfis que
- * nao tem acao em Faturamento (auditor_c_med) e Auditoria (faturista).
+ * nao tem acao em Faturamento (auditor_c_med), Auditoria e Conferencia de Nota
+ * (faturista).
  * "Analisar" abre a tela de um prontuario e nao entra no lote; na aba Em
  * Contas Medicas o lote faz a movimentacao que o Analisar faz (para
  * Faturamento). Arquivado nao tem acao. */
@@ -546,6 +575,12 @@ function configurarSelecaoLoteCM() {
       executar: (id) => moverProntuarioCM(id, "auditoria", "Enviado para auditoria"),
       aoConcluir: carregarTudo,
     }, {
+      rotulo: "Enviar para Conferência de Nota",
+      classe: "btn-azul",
+      confirmar: "Confirmar envio de {n} prontuário(s) para Conferência de Nota?",
+      executar: (id) => moverProntuarioCM(id, "conferencia_nota", "Enviado para conferência de nota"),
+      aoConcluir: carregarTudo,
+    }, {
       rotulo: "Enviar para Digitação",
       classe: "btn-secundario",
       confirmar: "Confirmar envio de {n} prontuário(s) para Digitação?",
@@ -578,8 +613,16 @@ function configurarSelecaoLoteCM() {
       executar: (id) => moverProntuarioCM(id, "pronto_faturamento", "Devolvido pela Auditoria para o Faturamento"),
       aoConcluir: carregarTudo,
     }, loteResponsavel]);
+    configurarSelecaoLote("conferencia-nota", [{
+      rotulo: "Devolver p/ Faturamento",
+      classe: "btn-verde-agua",
+      confirmar: "Confirmar devolução de {n} prontuário(s) para o Faturamento?",
+      executar: (id) => moverProntuarioCM(id, "pronto_faturamento", "Devolvido pela Conferência de Nota para o Faturamento"),
+      aoConcluir: carregarTudo,
+    }, loteResponsavel]);
   } else {
     configurarSelecaoLote("auditoria", [loteResponsavel]);
+    configurarSelecaoLote("conferencia-nota", [loteResponsavel]);
   }
 
   const acoesFinalizados = [{
@@ -885,6 +928,49 @@ async function enviarParaFaturamento(id) {
       method: "POST",
       body: JSON.stringify({ destino: "pronto_faturamento", observacao: "Devolvido pela Auditoria para o Faturamento" }),
     });
+    carregarTudo();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function enviarParaConferenciaNota(id) {
+  if (!confirm("Confirmar envio deste prontuário para Conferência de Nota?")) return;
+  try {
+    await moverProntuarioCM(id, "conferencia_nota", "Enviado para conferência de nota");
+    carregarTudo();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function carregarConferenciaNota() {
+  const tbody = document.getElementById("tbody-conferencia-nota");
+  if (!tbody) return;
+  try {
+    const lista = await buscarListaCM("conferencia-nota", "conferencia_nota");
+    if (lista === null) return;
+    CM_CACHE["conferencia-nota"] = lista;
+    renderizarAba("conferencia-nota", 1);
+  } catch (e) {
+    falhaAbaCM("conferencia-nota", e);
+  }
+}
+
+async function analisarConferenciaNota(id) {
+  mostrarOverlayCarregamento();
+  try {
+    await apiFetch(`/api/prontuarios/${encodeURIComponent(id)}/registrar-analise-conferencia-nota`, { method: "POST" });
+  } catch (e) {
+    // Nao bloqueia a navegacao se o registro falhar.
+  }
+  navegarComCarregamento(`/analise_c_medicas/${id}`);
+}
+
+async function devolverConferenciaNotaParaFaturamento(id) {
+  if (!confirm("Confirmar devolução deste prontuário para o Faturamento?")) return;
+  try {
+    await moverProntuarioCM(id, "pronto_faturamento", "Devolvido pela Conferência de Nota para o Faturamento");
     carregarTudo();
   } catch (e) {
     alert(e.message);

@@ -26,11 +26,12 @@
         {{ icons.icone('file-check') }} Procedimentos Especiais
       </a>
       {% if prontuario.status_atual not in ('finalizado', 'nac', 'nao_faturado') %}
-      {% if prontuario.status_atual not in ('auditoria', 'digitacao') %}
+      {% if prontuario.status_atual not in ('auditoria', 'conferencia_nota', 'digitacao') %}
       <button class="acao-edicao btn btn-primario btn-sm" id="btn-enviar-sop">Devolver para o SOP</button>
       {% endif %}
       {% if prontuario.status_atual == 'pronto_faturamento' %}
       <button class="acao-edicao btn btn-outline btn-sm" id="btn-enviar-auditoria">Enviar para Auditoria</button>
+      <button class="acao-edicao btn btn-azul btn-sm" id="btn-enviar-conferencia-nota">Enviar para Conferência de Nota</button>
       <button class="acao-edicao btn btn-secundario btn-sm" id="btn-enviar-digitacao">Enviar para Digitação</button>
       <button class="acao-edicao btn btn-laranja btn-sm" id="btn-prontuario-nao-faturado">Prontuário Não Faturado</button>
       {% endif %}
@@ -41,6 +42,9 @@
       {% endif %}
       {% if prontuario.status_atual == 'auditoria' %}
       <button class="acao-edicao btn btn-outline btn-sm" id="btn-enviar-faturamento">Enviar para Faturamento</button>
+      {% endif %}
+      {% if prontuario.status_atual == 'conferencia_nota' %}
+      <button class="acao-edicao btn btn-verde-agua btn-sm" id="btn-devolver-faturamento-conferencia">Devolver para o Faturamento</button>
       {% endif %}
       {% endif %}
     </div>

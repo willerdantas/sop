@@ -380,3 +380,19 @@ ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS isn_profissional B
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_nome VARCHAR(200);
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_conselho VARCHAR(30);
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_num_conselho VARCHAR(30);
+
+-- Etapa "Conferencia de Nota" de Contas Medicas (Faturamento -> Conferencia
+-- de Nota -> Faturamento), nos moldes da Auditoria. Perfis que ja viam "Em
+-- Auditoria" passam a ver tambem a nova aba; depois disso o admin ajusta
+-- pela tela Perfis (nao e reaplicado).
+ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS conferencia_nota_analisado_em TIMESTAMP;
+ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS conferencia_nota_analisado_usuario_id INTEGER REFERENCES usuarios(id);
+WITH marca AS (
+    INSERT INTO migracoes_unicas (nome) VALUES ('sessao_conferencia_nota_contas_medicas')
+    ON CONFLICT DO NOTHING RETURNING nome
+)
+INSERT INTO perfil_sessoes (perfil_id, sessao)
+SELECT DISTINCT ps.perfil_id, 'conferencia_nota'
+FROM perfil_sessoes ps
+WHERE ps.sessao = 'auditoria' AND EXISTS (SELECT 1 FROM marca)
+ON CONFLICT DO NOTHING;

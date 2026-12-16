@@ -92,6 +92,40 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  const btnEnviarConferenciaNota = document.getElementById("btn-enviar-conferencia-nota");
+  if (btnEnviarConferenciaNota) {
+    btnEnviarConferenciaNota.addEventListener("click", async () => {
+      if (!confirm("Confirmar envio deste prontuário para Conferência de Nota?")) return;
+
+      try {
+        await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/mover`, {
+          method: "POST",
+          body: JSON.stringify({ destino: "conferencia_nota", observacao: "Enviado para conferência de nota" }),
+        });
+        window.location.href = "/contas-medicas";
+      } catch (e) {
+        alert(e.message);
+      }
+    });
+  }
+
+  const btnDevolverFaturamentoConferencia = document.getElementById("btn-devolver-faturamento-conferencia");
+  if (btnDevolverFaturamentoConferencia) {
+    btnDevolverFaturamentoConferencia.addEventListener("click", async () => {
+      if (!confirm("Confirmar devolução deste prontuário para o Faturamento?")) return;
+
+      try {
+        await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/mover`, {
+          method: "POST",
+          body: JSON.stringify({ destino: "pronto_faturamento", observacao: "Devolvido pela Conferência de Nota para o Faturamento" }),
+        });
+        window.location.href = "/contas-medicas";
+      } catch (e) {
+        alert(e.message);
+      }
+    });
+  }
+
   const btnEnviarDigitacao = document.getElementById("btn-enviar-digitacao");
   if (btnEnviarDigitacao) {
     btnEnviarDigitacao.addEventListener("click", async () => {

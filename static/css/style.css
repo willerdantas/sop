@@ -372,6 +372,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .btn-primario { background: var(--cor-teal); color: #fff; width: 100%; margin-top: 8px; padding: 12px 20px; }
 .btn-secundario { background: var(--cor-teal-escuro); color: #fff; }
 .btn-verde-agua { background: var(--cor-verde-agua); color: #fff; }
+.btn-azul { background: var(--cor-azul-var); color: #fff; }
 .btn-laranja { background: var(--cor-laranja); color: #fff; }
 .btn-outline { background: transparent; color: var(--cor-teal-escuro); border: 1px solid var(--cor-teal-escuro); }
 .btn-ghost { background: rgba(0,0,0,0.04); color: var(--cor-cinza-escuro); }
@@ -886,6 +887,7 @@ table.tabela-padrao tbody tr.prescricao-faturamento:hover > td { background: #FF
 .badge-contas { background: rgba(0,161,162,0.14); color: var(--cor-teal-var); }
 .badge-faturamento { background: rgba(15,150,136,0.14); color: var(--cor-teal-escuro); }
 .badge-auditoria { background: rgba(56,70,77,0.12); color: var(--cor-cinza-escuro); }
+.badge-conferencia-nota { background: rgba(243,161,51,0.18); color: #9a6115; }
 .badge-digitacao { background: rgba(46,117,140,0.14); color: var(--cor-azul-var); }
 .badge-finalizado { background: rgba(59,181,163,0.16); color: var(--cor-teal-escuro); }
 .badge-pendencia { background: rgba(235,96,10,0.13); color: var(--cor-laranja); }
