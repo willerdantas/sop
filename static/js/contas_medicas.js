@@ -294,6 +294,7 @@ const CM_LINHA = {
         <button class="acao-edicao btn btn-laranja btn-sm" onclick="prontuarioNaoFaturado(${esc(p.id)})">Prontuário Não Faturado</button>
         `}${botaoAlterarResponsavel(p)}
       </td>
+      ${celulaRelatoriosCM(p)}
     </tr>
   `,
   "auditoria": (p) => `
@@ -316,6 +317,7 @@ const CM_LINHA = {
         <button class="acao-edicao btn btn-primario btn-sm" onclick="enviarParaFaturamento(${esc(p.id)})">Enviar para Faturamento</button>
         `}${botaoAlterarResponsavel(p)}
       </td>
+      ${celulaRelatoriosCM(p)}
     </tr>
   `,
   "digitacao": (p) => `
@@ -340,6 +342,7 @@ const CM_LINHA = {
         <button class="acao-edicao btn btn-laranja btn-sm" onclick="prontuarioNaoFaturado(${esc(p.id)})">Prontuário Não Faturado</button>
         `}${botaoAlterarResponsavel(p)}
       </td>
+      ${celulaRelatoriosCM(p)}
     </tr>
   `,
   "faturados": (p) => `
@@ -360,6 +363,7 @@ const CM_LINHA = {
         <button class="acao-edicao btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
         ${botaoAlterarResponsavel(p)}
       </td>
+      ${celulaRelatoriosCM(p)}
     </tr>
   `,
   "nao-faturado": (p) => `
@@ -380,6 +384,7 @@ const CM_LINHA = {
         <button class="acao-edicao btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
         ${botaoAlterarResponsavel(p)}
       </td>
+      ${celulaRelatoriosCM(p)}
     </tr>
   `,
   "arquivado": (p) => `
@@ -399,9 +404,22 @@ const CM_LINHA = {
       <td class="acoes-linha">
         <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
       </td>
+      ${celulaRelatoriosCM(p)}
     </tr>
   `,
 };
+
+/** Coluna "Relatórios": os relatorios do prontuario inteiro (os mesmos do
+ * topo da tela Analisar), cada um em uma nova aba do navegador. */
+function celulaRelatoriosCM(p) {
+  const link = (rota, rotulo) =>
+    `<a class="btn btn-outline btn-sm" href="/analise_c_medicas/${esc(p.id)}/${rota}" target="_blank">${rotulo}</a>`;
+  return `<td class="acoes-linha">
+        ${link("relatorio", "Relatório")}
+        ${link("resumo", "Resumo")}
+        ${link("procedimentos-especiais", "Procedimentos Especiais")}
+      </td>`;
+}
 
 /** Permissao "Alterar responsavel" do perfil (constante definida no
  * template contas_medicas.html; o servidor confere de novo). */

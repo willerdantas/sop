@@ -1,7 +1,7 @@
 /**
  * exportar.js - exportacao de tabelas para PDF e Excel.
  * Para tabelas sem paginacao, le a tabela ja exibida na tela (respeitando
- * os filtros aplicados), ignorando a coluna "Ações" e a linha de
+ * os filtros aplicados), ignorando as colunas "Ações" e "Relatórios" e a linha de
  * "vazio-estado". Para tabelas paginadas (ex: Altas), quem chama deve
  * buscar todos os dados primeiro e usar gerarPDF/gerarExcel diretamente,
  * para nao exportar so a pagina atual.
@@ -13,9 +13,9 @@ function extrairDadosTabela(tbodyId) {
   const tabela = tbody.closest("table");
   const ths = Array.from(tabela.querySelectorAll("thead th"));
   const headers = ths.map((th) => th.textContent.trim());
-  // Ignora "Ações" e a coluna da caixa de selecao em lote (ver configurarSelecaoLote).
+  // Ignora "Ações", "Relatórios" e a coluna da caixa de selecao em lote (ver configurarSelecaoLote).
   const indicesValidos = headers
-    .map((h, i) => (h === "Ações" || ths[i].classList.contains("col-selecao") ? -1 : i))
+    .map((h, i) => (h === "Ações" || h === "Relatórios" || ths[i].classList.contains("col-selecao") ? -1 : i))
     .filter((i) => i !== -1);
   const cabecalhos = indicesValidos.map((i) => headers[i]);
 
