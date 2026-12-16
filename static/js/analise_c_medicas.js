@@ -306,6 +306,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (btnProcedimento) {
       document.getElementById("form-incluir-procedimento").reset();
       document.getElementById("input-procedimento-codigo").value = "";
+      limparBuscaMedico(document.getElementById("profissional-procedimento"));
       document.getElementById("input-competencia-procedimento").value = btnProcedimento.dataset.competencia;
       const tipo = btnProcedimento.dataset.tipo || "geral";
       const campoTipo = document.getElementById("input-tipo-procedimento");
@@ -378,6 +379,11 @@ document.addEventListener("DOMContentLoaded", () => {
       alert("Selecione um procedimento na lista de resultados.");
       return;
     }
+    const isnProfissional = document.getElementById("profissional-procedimento").dataset.isn;
+    if (!isnProfissional) {
+      alert("Selecione o profissional na lista de resultados.");
+      return;
+    }
     const botao = ev.target.querySelector('button[type="submit"]');
     const competencia = document.getElementById("input-competencia-procedimento").value;
     const tipo = (document.getElementById("input-tipo-procedimento") || {}).value || "geral";
@@ -387,6 +393,7 @@ document.addEventListener("DOMContentLoaded", () => {
         method: "POST",
         body: JSON.stringify({
           codigo: procedimentoSelecionadoCodigo,
+          isn_profissional: isnProfissional,
           quantidade: document.getElementById("input-quantidade-procedimento").value || 1,
           competencia,
           tipo,
@@ -575,7 +582,7 @@ function atualizarContadorProcedimentos(tbody) {
   if (total && vazio) vazio.remove();
   if (!total && !vazio) {
     tbody.insertAdjacentHTML("beforeend",
-      `<tr class="linha-sem-procedimento"><td colspan="4" class="vazio-estado">${esc(VAZIO_PROCEDIMENTO_POR_TIPO[tipo] || VAZIO_PROCEDIMENTO_POR_TIPO.geral)}</td></tr>`);
+      `<tr class="linha-sem-procedimento"><td colspan="7" class="vazio-estado">${esc(VAZIO_PROCEDIMENTO_POR_TIPO[tipo] || VAZIO_PROCEDIMENTO_POR_TIPO.geral)}</td></tr>`);
   }
 }
 
@@ -590,6 +597,9 @@ function inserirLinhaProcedimento(p, competencia, tipo) {
       <td><strong>${esc(p.codigo)}</strong></td>
       <td>${esc(p.descricao)}</td>
       <td>${esc(p.quantidade)}</td>
+      <td>${esc(p.profissional)}</td>
+      <td>${esc(p.profissional_cns || "-")}</td>
+      <td>${esc(p.profissional_cbo || "-")}</td>
       <td class="acoes-linha">${podeEditar
         ? `<button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-procedimento" data-item-id="${esc(p.id)}">Excluir</button>`
         : "-"}</td>
@@ -785,9 +795,31 @@ function configurarAih() {
   });
 }
 
-/** Responsaveis (medico solicitante, responsavel e autorizador): busca so
- * profissionais com CRM (ver /api/medicos/buscar). data-isn guarda o medico
- * escolhido na lista; digitar de novo desfaz a escolha. */
+/** CNS e CBO do profissional escolhido, nos campos cns-<tipo> e cbo-<tipo>
+ * que existirem (so leitura: vem do cadastro de Profissionais). */
+function mostrarCadastroMedico(tipo, isn, dados) {
+  ["cns", "cbo"].forEach((nome) => {
+    const campo = document.getElementById(`${nome}-${tipo}`);
+    if (!campo) return;
+    campo.value = (dados && dados[nome]) || "";
+    campo.placeholder = isn ? "Não cadastrado" : "";
+  });
+}
+
+function limparBuscaMedico(input) {
+  const campo = input.closest(".campo-medico");
+  const resultados = campo.querySelector(".resultados-medico");
+  input.value = "";
+  input.dataset.isn = "";
+  resultados.hidden = true;
+  resultados.innerHTML = "";
+  mostrarCadastroMedico(campo.dataset.tipo, "", null);
+}
+
+/** Campos de busca de profissional (.campo-medico): os tres Responsaveis (so
+ * CRM, /api/medicos/buscar) e o de Incluir Procedimento (data-busca com
+ * outra rota: qualquer conselho). data-isn guarda o escolhido na lista;
+ * digitar de novo desfaz a escolha. */
 function configurarResponsaveis() {
   const timers = {};
   const lista = (input) => input.closest(".campo-medico").querySelector(".resultados-medico");
@@ -799,6 +831,7 @@ function configurarResponsaveis() {
     if (!input.classList || !input.classList.contains("input-busca-medico")) return;
     const tipo = tipoDe(input);
     input.dataset.isn = "";
+    mostrarCadastroMedico(tipo, "", null);
     clearTimeout(timers[tipo]);
     const termo = input.value.trim();
     if (termo.length < 2) {
@@ -807,14 +840,15 @@ function configurarResponsaveis() {
     }
     timers[tipo] = setTimeout(async () => {
       const div = lista(input);
+      const rota = input.closest(".campo-medico").dataset.busca || "/api/medicos/buscar";
       const mostrar = (html) => { div.innerHTML = html; div.hidden = false; };
       try {
-        const medicos = await apiFetchMaisRecente(`medico-${tipo}`, `/api/medicos/buscar?q=${encodeURIComponent(termo)}`);
+        const medicos = await apiFetchMaisRecente(`medico-${tipo}`, `${rota}?q=${encodeURIComponent(termo)}`);
         // Descarta a resposta se o campo mudou (ou um medico foi escolhido) enquanto ela vinha.
         if (!medicos || input.value.trim() !== termo || input.dataset.isn) return;
         mostrar(medicos.length
-          ? medicos.map((m) => `<div class="item-resultado-medico" tabindex="0" data-isn="${esc(m.isn_profissional)}">${esc(m.rotulo)}</div>`).join("")
-          : "<div>Nenhum médico com CRM encontrado.</div>");
+          ? medicos.map((m) => `<div class="item-resultado-medico" tabindex="0" data-isn="${esc(m.isn_profissional)}" data-cns="${esc(m.cns || "")}" data-cbo="${esc(m.cbo || "")}">${esc(m.rotulo)}</div>`).join("")
+          : `<div>${tipo === "procedimento" ? "Nenhum profissional encontrado." : "Nenhum médico com CRM encontrado."}</div>`);
       } catch (e) {
         mostrar(`<div>Erro: ${esc(e.message)}</div>`);
       }
@@ -825,6 +859,7 @@ function configurarResponsaveis() {
     const input = item.closest(".campo-medico").querySelector(".input-busca-medico");
     input.value = item.textContent;
     input.dataset.isn = item.dataset.isn;
+    mostrarCadastroMedico(tipoDe(input), item.dataset.isn, item.dataset);
     fechar(lista(input));
   };
   document.addEventListener("click", (ev) => {
@@ -862,6 +897,7 @@ function configurarResponsaveis() {
         const input = document.getElementById(`medico-${r.tipo}`);
         input.value = r.nome;
         input.dataset.isn = r.isn_profissional || "";
+        mostrarCadastroMedico(r.tipo, r.isn_profissional, r);
       });
       alert("Responsáveis salvos.");
     } catch (e) {

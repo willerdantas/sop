@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_icons.html" as icons %}
 {% block titulo %}Profissionais{% endblock %}
 {% block titulo_pagina %}Profissionais{% endblock %}
 {% block subtitulo_pagina %}Profissionais cadastrados no sistema hospitalar{% endblock %}
@@ -6,15 +7,15 @@
 {% block conteudo %}
 <div class="flex-entre mb-16">
   <p class="texto-suave">
-    Lista lida diretamente do sistema hospitalar (somente consulta). Para incluir ou
-    corrigir um profissional, faça o ajuste no sistema hospitalar.
+    Lista lida diretamente do sistema hospitalar: para incluir ou corrigir um profissional,
+    faça o ajuste lá. Somente o CNS e o CBO são informados aqui.
   </p>
 </div>
 
 <div class="card-branco">
   <div class="flex-entre mb-16">
     <h3>Profissionais (<span id="total-profissionais">0</span>)</h3>
-    <input type="search" id="busca-profissional" placeholder="Buscar por nome, conselho ou número" autocomplete="off" style="max-width:320px;">
+    <input type="search" id="busca-profissional" placeholder="Buscar por nome, conselho, CNS ou CBO" autocomplete="off" style="max-width:320px;">
   </div>
   <div class="tabela-wrap">
     <table class="tabela-padrao">
@@ -24,12 +25,41 @@
           <th>Nome</th>
           <th>Conselho</th>
           <th>Número do Conselho</th>
+          <th>CNS</th>
+          <th>CBO</th>
+          <th class="acao-edicao">Ações</th>
         </tr>
       </thead>
       <tbody id="tbody-profissionais">
-        <tr><td colspan="4" class="vazio-estado">Carregando...</td></tr>
+        <tr><td colspan="7" class="vazio-estado">Carregando...</td></tr>
       </tbody>
     </table>
+  </div>
+</div>
+
+<div class="modal-fundo" id="modal-profissional">
+  <div class="modal-caixa">
+    <button class="modal-fechar" data-fechar-modal="modal-profissional">{{ icons.icone('x') }}</button>
+    <h3>Editar Profissional</h3>
+    <p class="texto-suave" id="texto-profissional"></p>
+    <form id="form-profissional">
+      <div class="form-grid">
+        <div class="campo">
+          <label for="profissional-cns">CNS</label>
+          <input type="text" id="profissional-cns" name="cns" inputmode="numeric" maxlength="15"
+                 pattern="[0-9]{15}" title="15 números" placeholder="15 números" autocomplete="off">
+        </div>
+        <div class="campo">
+          <label for="profissional-cbo">CBO</label>
+          <input type="text" id="profissional-cbo" name="cbo" inputmode="numeric" maxlength="6"
+                 pattern="[0-9]{6}" title="6 números" placeholder="6 números" autocomplete="off">
+        </div>
+      </div>
+      <div class="form-acoes">
+        <button type="button" class="btn btn-ghost" data-fechar-modal="modal-profissional">Cancelar</button>
+        <button type="submit" class="btn btn-primario">Salvar</button>
+      </div>
+    </form>
   </div>
 </div>
 {% endblock %}

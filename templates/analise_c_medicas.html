@@ -235,12 +235,20 @@
   <form id="form-responsaveis">
     <div class="grade-tres mt-16">
       {% for r in responsaveis %}
+      <div>
       <div class="campo campo-medico" data-tipo="{{ r.tipo }}">
         <label for="medico-{{ r.tipo }}">{{ r.tipo_label }}</label>
         <input type="text" id="medico-{{ r.tipo }}" class="input-busca-medico" autocomplete="off"
                placeholder="Busque por nome ou CRM" value="{{ r.nome }}"
                data-isn="{{ r.isn_profissional or '' }}"{% if somente_leitura %} disabled{% endif %}>
         <div class="resultados-medico" hidden></div>
+      </div>
+      <div class="campo">
+        <label for="cns-{{ r.tipo }}">CNS</label>
+        <input type="text" id="cns-{{ r.tipo }}" value="{{ r.cns or '' }}" disabled style="background:#F3F5F6;"
+               title="Informado em Cadastros &gt; Profissionais"
+               placeholder="{{ 'Não cadastrado' if r.isn_profissional else '' }}">
+      </div>
       </div>
       {% endfor %}
     </div>
@@ -643,6 +651,9 @@
                   <th>Código SIGTAP</th>
                   <th>Descrição</th>
                   <th>Quantidade</th>
+                  <th>Profissional</th>
+                  <th>CNS</th>
+                  <th>CBO</th>
                   <th>Ações</th>
                 </tr>
               </thead>
@@ -653,6 +664,9 @@
                   <td><strong>{{ p.codigo }}</strong></td>
                   <td>{{ p.descricao }}</td>
                   <td>{{ p.quantidade }}</td>
+                  <td>{{ p.profissional }}</td>
+                  <td>{{ p.profissional_cns or "-" }}</td>
+                  <td>{{ p.profissional_cbo or "-" }}</td>
                   <td class="acoes-linha">
                     {% if prontuario.status_atual not in ('finalizado', 'nac') %}
                     <button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-procedimento" data-item-id="{{ p.id }}">Excluir</button>
@@ -662,7 +676,7 @@
                   </td>
                 </tr>
                 {% else %}
-                <tr class="linha-sem-procedimento"><td colspan="4" class="vazio-estado">Nenhum {{ rotulo_proc | lower if tipo_proc != 'geral' else 'procedimento' }} incluído nesta competência.</td></tr>
+                <tr class="linha-sem-procedimento"><td colspan="7" class="vazio-estado">Nenhum {{ rotulo_proc | lower if tipo_proc != 'geral' else 'procedimento' }} incluído nesta competência.</td></tr>
                 {% endfor %}
               </tbody>
             </table>
@@ -748,6 +762,20 @@
           <label>Procedimento (tabela SIGTAP) *</label>
           <input type="text" id="input-busca-procedimento" placeholder="Digite o código (ex: 03.01.01.007-2) ou o nome" autocomplete="off" required>
           <div id="resultados-procedimento" class="texto-suave" style="margin-top:6px; max-height:180px; overflow-y:auto;"></div>
+        </div>
+        <div class="campo campo-medico" data-tipo="procedimento" data-busca="/api/profissionais/buscar" style="grid-column: 1 / -1;">
+          <label for="profissional-procedimento">Profissional *</label>
+          <input type="text" id="profissional-procedimento" class="input-busca-medico" data-isn="" autocomplete="off"
+                 placeholder="Busque por nome ou número do conselho" required>
+          <div class="resultados-medico" hidden></div>
+        </div>
+        <div class="campo">
+          <label for="cns-procedimento">CNS</label>
+          <input type="text" id="cns-procedimento" disabled style="background:#F3F5F6;" title="Informado em Cadastros &gt; Profissionais">
+        </div>
+        <div class="campo">
+          <label for="cbo-procedimento">CBO</label>
+          <input type="text" id="cbo-procedimento" disabled style="background:#F3F5F6;" title="Informado em Cadastros &gt; Profissionais">
         </div>
         <div class="campo">
           <label>Quantidade</label>

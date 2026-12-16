@@ -520,3 +520,21 @@ ON CONFLICT DO NOTHING;
 
 -- Usuario admin padrao (login: admin / senha definida via app.py seed_admin)
 -- A senha eh gerada por hash no primeiro start da aplicacao (ver README).
+
+-- CNS e CBO dos profissionais, informados na tela Profissionais (o cadastro
+-- em si vem do sistema hospitalar, so leitura; isn_profissional e o
+-- t_profissional.isn_usuario de la, sem FK local).
+CREATE TABLE IF NOT EXISTS profissionais_complemento (
+    isn_profissional BIGINT PRIMARY KEY,
+    cns              VARCHAR(15) CHECK (cns ~ '^[0-9]{15}$'),
+    cbo              VARCHAR(6) CHECK (cbo ~ '^[0-9]{6}$'),
+    atualizado_em    TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+-- Profissional que realizou o procedimento (obrigatorio ao incluir; itens
+-- antigos ficam sem). Nome e conselho sao copiados do sistema hospitalar;
+-- CNS e CBO vem sempre de profissionais_complemento.
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS isn_profissional BIGINT;
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_nome VARCHAR(200);
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_conselho VARCHAR(30);
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_num_conselho VARCHAR(30);
