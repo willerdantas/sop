@@ -1,0 +1,24 @@
+{# Secoes de procedimentos (cirurgico, clinico, geral) comuns aos relatorios impressos. #}
+{% macro secoes_procedimentos(procedimentos) %}
+{% for tipo_proc, rotulo_proc in TIPOS_PROCEDIMENTO %}
+{% set procs_tipo = procedimentos | selectattr('tipo', 'equalto', tipo_proc) | list %}
+{# Secao sem nenhum procedimento nao aparece no relatorio (economiza espaco). #}
+{% if procs_tipo %}
+<h2>{{ rotulo_proc }}</h2>
+<table>
+  <thead>
+    <tr><th>Código SIGTAP</th><th>Descrição</th><th>Quantidade</th></tr>
+  </thead>
+  <tbody>
+    {% for p in procs_tipo %}
+    <tr>
+      <td>{{ p.codigo }}</td>
+      <td>{{ p.descricao }}</td>
+      <td>{{ p.quantidade }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endfor %}
+{% endmacro %}

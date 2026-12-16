@@ -19,6 +19,9 @@
 
 {% include "_relatorio_dados_prontuario.html" %}
 
+{% from "_relatorio_procedimentos.html" import secoes_procedimentos %}
+{{ secoes_procedimentos(procedimentos) }}
+
 <div class="lado-a-lado">
 <div>
 <h2>Diárias de Internação</h2>

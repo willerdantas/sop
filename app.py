@@ -3035,7 +3035,8 @@ def register_routes(app):
     def _renderizar_procedimentos_especiais(contexto, competencias, prescricoes, exames, competencia=None):
         """Relatorio de Procedimentos Especiais (ver
         templates/relatorio_procedimentos_especiais.html): dados do
-        prontuario, prescricoes so com os itens que tem palavra-chave (com
+        prontuario, procedimentos lancados (so as secoes que tiverem algum),
+        prescricoes so com os itens que tem palavra-chave (com
         quem prescreveu e quem aprazou) e os exames solicitados e nao
         cancelados (todos, nao so os marcados na tela Exames), seguidos da
         assinatura do medico responsavel. Diarias de internacao (por tipo) e
@@ -3048,6 +3049,14 @@ def register_routes(app):
                 total = dias_por_tipo.setdefault(linha["tipo_diaria_id"], {
                     "nome": linha["nome"], "codigo": linha["codigo"], "dias": 0})
                 total["dias"] += linha["dias"] or 0
+        # Mesmo procedimento lancado mais de uma vez: uma linha com o total.
+        procedimentos = {}
+        for comp in competencias:
+            for p in comp["procedimentos"]:
+                linha = procedimentos.setdefault(
+                    (p["tipo"], p["codigo"], p["descricao"]),
+                    {"tipo": p["tipo"], "codigo": p["codigo"], "descricao": p["descricao"], "quantidade": 0})
+                linha["quantidade"] += p["quantidade"] or 0
         prescricoes_palavra_chave = []
         for p in prescricoes:
             itens = [item for item in p["itens"] if item["faturamento"]]
@@ -3058,6 +3067,7 @@ def register_routes(app):
             prontuario=contexto["prontuario"],
             dat_nascimento=contexto["dat_nascimento"], idade=contexto["idade"],
             dsc_mae=contexto["dsc_mae"], num_cpf=contexto["num_cpf"], num_cns=contexto["num_cns"],
+            procedimentos=list(procedimentos.values()),
             dias_por_tipo=list(dias_por_tipo.values()),
             diaria_acompanhante=sum(comp["diaria_acompanhante"] or 0 for comp in competencias),
             # O codigo e o mesmo em todas as competencias (idade ate a alta).
