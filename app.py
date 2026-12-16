@@ -3102,6 +3102,9 @@ def register_routes(app):
             dsc_mae=contexto["dsc_mae"], num_cpf=contexto["num_cpf"], num_cns=contexto["num_cns"],
             competencias=[_enriquecer_competencia_relatorio(c, exames_marcados) for c in competencias],
             modo=modo, gerado_em=agora_local(),
+            # Informados em Analisar; so o resumo mostra.
+            dados_aih=dados_aih_prontuario(contexto["prontuario"]) if modo == "resumo" else None,
+            responsaveis=listar_responsaveis_prontuario(contexto["prontuario"]["id"]) if modo == "resumo" else [],
         )
 
     def _renderizar_procedimentos_especiais(contexto, competencias, prescricoes, exames, competencia=None):
