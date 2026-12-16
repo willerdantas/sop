@@ -33,13 +33,16 @@
   .lista-itens { margin: 3.5px 0 0; padding-left: 14.5px; }
   .lista-itens li { margin-bottom: 2px; }
   .assinatura {
-    margin-top: 28px;
+    margin-top: 56px;
     display: flex;
     justify-content: center;
   }
   .assinatura .campo-assinatura { width: 252px; text-align: center; }
   .assinatura .linha { border-top: 1px solid #333; margin-bottom: 5.5px; }
   .assinatura .rotulo { font-size: 11px; color: #444; }
+  /* Coluna em branco para assinar a mao, ao lado de cada exame. */
+  th.col-assinatura { width: 30%; }
+  td.col-assinatura { height: 30px; }
   .rodape-geracao { margin-top: 5px; font-size: 10px; color: #777; text-align: right; }
 
   /* Duas tabelas pequenas lado a lado (ex.: diarias no resumo). */
@@ -49,5 +52,7 @@
   @media print {
     .barra-acoes { display: none; }
     body { padding: 0 14.5px; }
+    /* Compensa o espaco da assinatura para o resumo caber em 1 pagina A4. */
+    th, td { padding-top: 3px; padding-bottom: 3px; }
   }
 </style>

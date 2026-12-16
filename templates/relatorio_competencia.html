@@ -161,19 +161,16 @@
 <h2>Resumo de Exames</h2>
 <table>
   <thead>
-    <tr><th>Classificação</th><th>Exame</th><th>Quantidade</th></tr>
+    <tr><th>Exame</th><th>Quantidade</th></tr>
   </thead>
   <tbody>
-    {% for r in comp.resumo_exames_sem_laboratorio %}
-    {% for ex in r.exames %}
+    {% for ex in comp.resumo_exames_sem_laboratorio | map(attribute="exames") | sum(start=[]) | sort(attribute="nome") %}
     <tr>
-      <td>{{ r.nome }}</td>
       <td>{{ ex.nome }}</td>
       <td>{{ ex.quantidade }}</td>
     </tr>
-    {% endfor %}
     {% else %}
-    <tr><td colspan="3" class="vazio">Nenhum exame para o relatório nesta competência.</td></tr>
+    <tr><td colspan="2" class="vazio">Nenhum exame para o relatório nesta competência.</td></tr>
     {% endfor %}
   </tbody>
 </table>

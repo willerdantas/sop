@@ -121,43 +121,31 @@
 {% endif %}{% endblock %}
 </div>
 
-{% block parte_cid %}{% if parcial %}{{ partes.placeholder("cid", "CID") }}{% else %}
-<div class="card-branco">
-  <h3>CID</h3>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Tipo</th>
-          <th>CID10</th>
-          <th>Descrição</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-cids">
-        {% for c in cids %}
-        <tr>
-          <td>{{ c.tipo_label }}</td>
-          <td id="cid-codigo-{{ c.tipo }}">{{ c.cod_cid10 or "-" }}</td>
-          <td id="cid-descricao-{{ c.tipo }}">{{ c.dsc_cid10 or "-" }}</td>
-          <td class="acoes-linha">
-            <button class="acao-edicao btn btn-outline btn-sm" type="button"
-                    onclick='editarCidProntuario({{ c.tipo | tojson }}, {{ c.tipo_label | tojson }}, {{ c.isn_cid10 | tojson }}, {{ c.cod_cid10 | tojson }}, {{ c.dsc_cid10 | tojson }})'>
-              Editar
-            </button>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-{% endif %}{% endblock %}
-
 {% block parte_aih %}{% if parcial %}{{ partes.placeholder("aih", "AIH") }}{% else %}
 <div class="card-branco">
+  <h3>AIH</h3>
+  <form id="form-aih">
+    <div class="grade-tres mt-16">
+      <div class="campo">
+        <label for="aih-numero">Número da AIH</label>
+        <input type="text" id="aih-numero" name="numero" inputmode="numeric" maxlength="13" autocomplete="off"
+               placeholder="Somente números" value="{{ dados_aih.numero }}"{% if somente_leitura %} disabled{% endif %}>
+      </div>
+      <div class="campo">
+        <label for="aih-data-internacao">Data da Internação</label>
+        <input type="date" id="aih-data-internacao" name="data_internacao"
+               value="{{ dados_aih.data_internacao }}"{% if somente_leitura %} disabled{% endif %}>
+      </div>
+      <div class="campo">
+        <label for="aih-data-alta">Data de Alta</label>
+        <input type="date" id="aih-data-alta" name="data_alta"
+               value="{{ dados_aih.data_alta }}"{% if somente_leitura %} disabled{% endif %}>
+      </div>
+    </div>
+    <button type="submit" class="acao-edicao btn btn-primario btn-sm mb-16" style="width:auto;">Salvar AIH</button>
+  </form>
   <details class="secao-recolhivel">
-    <summary><h3 style="display:inline;">AIH</h3></summary>
+    <summary><strong>Admissão e Anamnese</strong></summary>
     <div class="tabela-wrap" style="margin-top:16px;">
       <table class="tabela-padrao">
         <thead>
@@ -205,6 +193,59 @@
       </table>
     </div>
   </details>
+</div>
+{% endif %}{% endblock %}
+
+{% block parte_cid %}{% if parcial %}{{ partes.placeholder("cid", "CID") }}{% else %}
+<div class="card-branco">
+  <h3>CID</h3>
+  <div class="tabela-wrap">
+    <table class="tabela-padrao">
+      <thead>
+        <tr>
+          <th>Tipo</th>
+          <th>CID10</th>
+          <th>Descrição</th>
+          <th>Ações</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-cids">
+        {% for c in cids %}
+        <tr>
+          <td>{{ c.tipo_label }}</td>
+          <td id="cid-codigo-{{ c.tipo }}">{{ c.cod_cid10 or "-" }}</td>
+          <td id="cid-descricao-{{ c.tipo }}">{{ c.dsc_cid10 or "-" }}</td>
+          <td class="acoes-linha">
+            <button class="acao-edicao btn btn-outline btn-sm" type="button"
+                    onclick='editarCidProntuario({{ c.tipo | tojson }}, {{ c.tipo_label | tojson }}, {{ c.isn_cid10 | tojson }}, {{ c.cod_cid10 | tojson }}, {{ c.dsc_cid10 | tojson }})'>
+              Editar
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}{% endblock %}
+
+{% block parte_responsaveis %}{% if parcial %}{{ partes.placeholder("responsaveis", "responsáveis") }}{% else %}
+<div class="card-branco">
+  <h3>Responsáveis</h3>
+  <form id="form-responsaveis">
+    <div class="grade-tres mt-16">
+      {% for r in responsaveis %}
+      <div class="campo campo-medico" data-tipo="{{ r.tipo }}">
+        <label for="medico-{{ r.tipo }}">{{ r.tipo_label }}</label>
+        <input type="text" id="medico-{{ r.tipo }}" class="input-busca-medico" autocomplete="off"
+               placeholder="Busque por nome ou CRM" value="{{ r.nome }}"
+               data-isn="{{ r.isn_profissional or '' }}"{% if somente_leitura %} disabled{% endif %}>
+        <div class="resultados-medico" hidden></div>
+      </div>
+      {% endfor %}
+    </div>
+    <button type="submit" class="acao-edicao btn btn-primario btn-sm" style="width:auto;">Salvar Responsáveis</button>
+  </form>
 </div>
 {% endif %}{% endblock %}
 

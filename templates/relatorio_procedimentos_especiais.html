@@ -66,17 +66,16 @@
 <h2>Resumo de Exames</h2>
 <table>
   <thead>
-    <tr><th>Classificação</th><th>Exame</th><th>Quantidade</th></tr>
+    <tr><th>Exame</th><th>Quantidade</th></tr>
   </thead>
   <tbody>
     {% for r in resumo_exames %}
     <tr>
-      <td>{{ r.classificacao }}</td>
       <td>{{ r.nome }}</td>
       <td>{{ r.quantidade }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="3" class="vazio">Nenhum exame para o resumo.</td></tr>
+    <tr><td colspan="2" class="vazio">Nenhum exame para o resumo.</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -84,16 +83,16 @@
 <h2>Exames</h2>
 <table>
   <thead>
-    <tr><th>Exame</th><th>Classificação</th><th>Solicitante</th><th>Data de Solicitação</th><th>Data de Realização</th></tr>
+    <tr><th>Exame</th><th>Solicitante</th><th>Data de Solicitação</th><th>Data de Realização</th><th class="col-assinatura">Assinatura</th></tr>
   </thead>
   <tbody>
     {% for ex in exames %}
     <tr>
       <td>{{ ex.dsc_exame or "-" }}</td>
-      <td>{{ ex.classificacao or "Sem classificação" }}</td>
       <td>{{ ex.solicitante_nome | profissional_br(ex.solicitante_conselho, ex.solicitante_num_conselho) }}</td>
       <td>{{ ex.dat_solicitacao | data_br }}</td>
       <td>{{ ex.dat_realizacao | data_br }}</td>
+      <td class="col-assinatura"></td>
     </tr>
     {% else %}
     <tr><td colspan="5" class="vazio">Nenhum exame solicitado (não cancelado).</td></tr>
@@ -144,7 +143,7 @@
   </tbody>
 </table>
 
-<div class="assinatura" style="margin-top:56px;">
+<div class="assinatura">
   <div class="campo-assinatura">
     <div class="linha">&nbsp;</div>
     <div class="rotulo">Assinatura e Carimbo do Médico Responsável</div>

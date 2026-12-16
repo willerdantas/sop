@@ -507,6 +507,58 @@ def listar_profissionais_integra():
              "conselho": r["conselho"], "numero_conselho": r["num_conselho"]} for r in rows]
 
 
+# Medicos responsaveis pelo prontuario, na ordem em que aparecem em Analisar.
+TIPOS_RESPONSAVEL = (
+    ("solicitante", "Médico Solicitante"),
+    ("responsavel", "Médico Responsável"),
+    ("autorizador", "Médico Autorizador"),
+)
+
+# Somente medicos: conselho CRM (inclui "CRM-CE", "CRM/CE"; nao o CRMV).
+SQL_MEDICOS_CRM = """SELECT p.isn_usuario AS isn_profissional, TRIM(p.dsc_usuario) AS nome,
+                  TRIM(c.cod_conselho::text) AS conselho, TRIM(p.num_conselho::text) AS numero_conselho
+           FROM t_profissional p
+           JOIN t_conselho c ON c.isn_conselho = p.isn_conselho
+           WHERE COALESCE(TRIM(p.dsc_usuario), '') <> ''
+             AND TRIM(c.cod_conselho::text) ~* '^CRM([^A-Z]|$)'"""
+
+_ACENTOS_BUSCA = ("ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇáàâãäéèêëíìîïóòôõöúùûüç",
+                  "AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc")
+
+
+def buscar_medicos_crm(termo):
+    """Ate 20 medicos (CRM) por nome, em qualquer ordem e sem acento, ou
+    pelo inicio do numero do CRM. "termo" ja com os curingas escapados."""
+    sem_acento = termo.translate(str.maketrans(*_ACENTOS_BUSCA))
+    filtros, params = [], []
+    for parte in sem_acento.split():
+        filtros.append("(translate(p.dsc_usuario, %s, %s) ILIKE %s OR TRIM(p.num_conselho::text) ILIKE %s)")
+        params += [*_ACENTOS_BUSCA, f"%{parte}%", f"{parte}%"]
+    return db.query_integra(
+        SQL_MEDICOS_CRM + " AND " + " AND ".join(filtros) + " ORDER BY 2 LIMIT 20", tuple(params))
+
+
+def listar_responsaveis_prontuario(prontuario_id):
+    """Os tres medicos responsaveis (ver TIPOS_RESPONSAVEL), vazios se nao informados."""
+    salvos = {r["tipo"]: r for r in db.query(
+        "SELECT * FROM prontuario_responsaveis WHERE prontuario_id = %s", (prontuario_id,))}
+    return [{
+        "tipo": tipo, "tipo_label": rotulo,
+        "isn_profissional": salvos[tipo]["isn_profissional"] if tipo in salvos else None,
+        "nome": profissional_br(salvos[tipo]["nome"], salvos[tipo]["conselho"],
+                                salvos[tipo]["numero_conselho"]) if tipo in salvos else "",
+    } for tipo, rotulo in TIPOS_RESPONSAVEL]
+
+
+def dados_aih_prontuario(prontuario):
+    """Numero e datas da AIH; data nao informada = a do prontuario."""
+    salvo = db.query("SELECT * FROM prontuario_aih WHERE prontuario_id = %s",
+                     (prontuario["id"],), fetchone=True) or {}
+    datas = {c: salvo.get(c) or prontuario[c] for c in ("data_internacao", "data_alta")}
+    return {"numero": salvo.get("numero") or "",
+            **{c: d.isoformat() if d else "" for c, d in datas.items()}}
+
+
 # Erros de tabela/coluna inexistente ou sem permissao no sistema hospitalar:
 # usados nas funcoes que dependem das tabelas opcionais (db.TABELAS_INTEGRA_OPCIONAIS).
 ERROS_TABELA_OPCIONAL = (psycopg2.errors.UndefinedTable, psycopg2.errors.UndefinedColumn,
@@ -2042,6 +2094,9 @@ ENDPOINT_PARA_PAGINAS = {
     "api_editar_quantidade_prescricao_resumo": ("contas_medicas",),
     "api_buscar_cid10": ("contas_medicas",),
     "api_editar_cid_prontuario": ("contas_medicas",),
+    "api_editar_aih_prontuario": ("contas_medicas",),
+    "api_buscar_medicos_crm": ("contas_medicas",),
+    "api_editar_responsaveis_prontuario": ("contas_medicas",),
     "api_registrar_analise_auditoria": ("contas_medicas",),
     "api_confirmar_recebimento_unidade": ("unidade",),
     "api_confirmar_recebimento_nac": ("nac",),
@@ -2892,6 +2947,9 @@ def register_routes(app):
             ctx["cids"] = montar_lista_cids(isn_internacao, prontuario["id"])
         elif parte == "aih":
             ctx["aih"] = listar_aih_internacao(isn_internacao)
+            ctx["dados_aih"] = dados_aih_prontuario(prontuario)
+        elif parte == "responsaveis":
+            ctx["responsaveis"] = listar_responsaveis_prontuario(prontuario["id"])
         elif parte == "relatorio_alta":
             ctx["relatorio_alta"] = listar_relatorio_alta_internacao(isn_internacao)
         elif parte == "exames":
@@ -2921,7 +2979,7 @@ def register_routes(app):
             "dados", "form_pendencia", "cid", "aih", "relatorio_alta", "historico_internacao",
             "exames", "prescricoes", "evolucoes")),
         "contas_medicas": ("analise_c_medicas.html", "contas_medicas", (
-            "dados", "form_pendencia", "cid", "aih", "relatorio_alta", "competencias")),
+            "dados", "form_pendencia", "aih", "cid", "responsaveis", "relatorio_alta", "competencias")),
     }
 
     def renderizar_bloco_template(nome_template, bloco, contexto):
@@ -3064,8 +3122,7 @@ def register_routes(app):
             for grupo in comp["resumo_exames"]:
                 for ex in grupo["exames"]:
                     linha = resumo_exames.setdefault(
-                        (grupo["nome"], ex["nome"]),
-                        {"classificacao": grupo["nome"], "nome": ex["nome"], "quantidade": 0})
+                        ex["nome"], {"nome": ex["nome"], "quantidade": 0})
                     linha["quantidade"] += ex["quantidade"] or 0
             for r in comp["resumo_prescricao"]:
                 linha = resumo_prescricao.setdefault(
@@ -4030,6 +4087,95 @@ def register_routes(app):
         if not cid:
             return jsonify({"erro": "CID10 nao encontrado no sistema hospitalar"}), 404
         return jsonify({"tipo": tipo, **cid})
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/aih", methods=["PUT"])
+    @login_required
+    def api_editar_aih_prontuario(prontuario_id):
+        prontuario, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        data = v.corpo_json()
+        numero = v.texto(data.get("numero"), "numero da AIH", 13)
+        if numero and not re.fullmatch(r"[0-9]+", numero):
+            return jsonify({"erro": "o numero da AIH deve ter somente numeros"}), 400
+        internacao = v.data_iso(data.get("data_internacao"), "data da internacao")
+        alta = v.data_iso(data.get("data_alta"), "data de alta")
+        # Igual a do prontuario = nao grava: continua acompanhando o prontuario.
+        if internacao == prontuario["data_internacao"]:
+            internacao = None
+        if alta == prontuario["data_alta"]:
+            alta = None
+        inicio = internacao or prontuario["data_internacao"]
+        fim = alta or prontuario["data_alta"]
+        if inicio and fim and fim < inicio:
+            return jsonify({"erro": "a data de alta nao pode ser anterior a data da internacao"}), 400
+        db.execute(
+            """INSERT INTO prontuario_aih (prontuario_id, numero, data_internacao, data_alta)
+               VALUES (%s,%s,%s,%s)
+               ON CONFLICT (prontuario_id) DO UPDATE SET
+                   numero = EXCLUDED.numero, data_internacao = EXCLUDED.data_internacao,
+                   data_alta = EXCLUDED.data_alta, atualizado_em = NOW()""",
+            (prontuario_id, numero, internacao, alta)
+        )
+        return jsonify(dados_aih_prontuario(prontuario))
+
+    @app.route("/api/medicos/buscar", methods=["GET"])
+    @login_required
+    def api_buscar_medicos_crm():
+        """Busca de medicos (somente CRM) para os Responsaveis do prontuario."""
+        termo = v.termo_busca(request.args.get("q"))
+        if not termo or len(termo) < 2:
+            return jsonify([])
+        try:
+            return jsonify([{**r, "rotulo": profissional_br(r["nome"], r["conselho"], r["numero_conselho"])}
+                            for r in buscar_medicos_crm(termo)])
+        except ERROS_TABELA_OPCIONAL as exc:
+            return resposta_tabela_indisponivel("Médicos", exc)
+        except ERROS_INTEGRA_LENTO as exc:
+            return resposta_consulta_lenta("Médicos", exc)
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/responsaveis", methods=["PUT"])
+    @login_required
+    def api_editar_responsaveis_prontuario(prontuario_id):
+        """Grava os medicos enviados ({tipo: isn_profissional}); vazio remove."""
+        _, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        data = v.corpo_json()
+        enviados = {tipo: v.inteiro(data.get(tipo), rotulo, minimo=1)
+                    for tipo, rotulo in TIPOS_RESPONSAVEL if tipo in data}
+        salvos = {r["tipo"]: r["isn_profissional"] for r in listar_responsaveis_prontuario(prontuario_id)}
+        mudou = {tipo: isn for tipo, isn in enviados.items() if isn != salvos[tipo]}
+        isns = sorted({isn for isn in mudou.values() if isn})
+        medicos = {}
+        if isns:
+            try:
+                medicos = {int(r["isn_profissional"]): r for r in db.query_integra(
+                    SQL_MEDICOS_CRM + " AND p.isn_usuario = ANY(%s)", (isns,))}
+            except ERROS_TABELA_OPCIONAL as exc:
+                return resposta_tabela_indisponivel("Médicos", exc)
+            except ERROS_INTEGRA_LENTO as exc:
+                return resposta_consulta_lenta("Médicos", exc)
+        # Confere todos antes de gravar qualquer um.
+        if any(isn not in medicos for isn in isns):
+            return jsonify({"erro": "medico nao encontrado com CRM no sistema hospitalar"}), 400
+        for tipo, isn in mudou.items():
+            if not isn:
+                db.execute("DELETE FROM prontuario_responsaveis WHERE prontuario_id = %s AND tipo = %s",
+                           (prontuario_id, tipo))
+                continue
+            medico = medicos[isn]
+            db.execute(
+                """INSERT INTO prontuario_responsaveis
+                       (prontuario_id, tipo, isn_profissional, nome, conselho, numero_conselho)
+                   VALUES (%s,%s,%s,%s,%s,%s)
+                   ON CONFLICT (prontuario_id, tipo) DO UPDATE SET
+                       isn_profissional = EXCLUDED.isn_profissional, nome = EXCLUDED.nome,
+                       conselho = EXCLUDED.conselho, numero_conselho = EXCLUDED.numero_conselho,
+                       atualizado_em = NOW()""",
+                (prontuario_id, tipo, isn, medico["nome"], medico["conselho"], medico["numero_conselho"])
+            )
+        return jsonify(listar_responsaveis_prontuario(prontuario_id))
 
     @app.route("/api/prontuarios/<int:prontuario_id>/registrar-analise-auditoria", methods=["POST"])
     @login_required

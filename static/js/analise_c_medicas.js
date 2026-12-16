@@ -18,6 +18,8 @@ document.addEventListener("DOMContentLoaded", () => {
   configurarToggleItensPrescricao();
   configurarFiltroHistoricoExames();
   configurarEdicaoCid();
+  configurarAih();
+  configurarResponsaveis();
   configurarEdicaoLocalizacaoFisica();
   configurarInserirExameResumo();
 
@@ -753,6 +755,115 @@ function configurarEdicaoCid() {
       document.getElementById(`cid-codigo-${tipo}`).textContent = resultado.cod_cid10;
       document.getElementById(`cid-descricao-${tipo}`).textContent = resultado.dsc_cid10 || "-";
       fecharModal("modal-editar-cid");
+    } catch (e) {
+      alert(e.message);
+    }
+  });
+}
+
+/** Numero e datas da AIH. Eventos delegados: a secao chega depois (tela
+ * carregada por partes). */
+function configurarAih() {
+  document.addEventListener("input", (ev) => {
+    if (ev.target.id === "aih-numero") ev.target.value = ev.target.value.replace(/\D/g, "");
+  });
+  document.addEventListener("submit", async (ev) => {
+    if (ev.target.id !== "form-aih") return;
+    ev.preventDefault();
+    const campo = (nome) => ev.target.querySelector(`[name="${nome}"]`);
+    const nomes = ["numero", "data_internacao", "data_alta"];
+    try {
+      const salvo = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/aih`, {
+        method: "PUT",
+        body: JSON.stringify(Object.fromEntries(nomes.map((n) => [n, campo(n).value]))),
+      });
+      nomes.forEach((n) => { campo(n).value = salvo[n]; });
+      alert("AIH salva.");
+    } catch (e) {
+      alert(e.message);
+    }
+  });
+}
+
+/** Responsaveis (medico solicitante, responsavel e autorizador): busca so
+ * profissionais com CRM (ver /api/medicos/buscar). data-isn guarda o medico
+ * escolhido na lista; digitar de novo desfaz a escolha. */
+function configurarResponsaveis() {
+  const timers = {};
+  const lista = (input) => input.closest(".campo-medico").querySelector(".resultados-medico");
+  const tipoDe = (input) => input.closest(".campo-medico").dataset.tipo;
+  const fechar = (div) => { div.hidden = true; div.innerHTML = ""; };
+
+  document.addEventListener("input", (ev) => {
+    const input = ev.target;
+    if (!input.classList || !input.classList.contains("input-busca-medico")) return;
+    const tipo = tipoDe(input);
+    input.dataset.isn = "";
+    clearTimeout(timers[tipo]);
+    const termo = input.value.trim();
+    if (termo.length < 2) {
+      fechar(lista(input));
+      return;
+    }
+    timers[tipo] = setTimeout(async () => {
+      const div = lista(input);
+      const mostrar = (html) => { div.innerHTML = html; div.hidden = false; };
+      try {
+        const medicos = await apiFetchMaisRecente(`medico-${tipo}`, `/api/medicos/buscar?q=${encodeURIComponent(termo)}`);
+        // Descarta a resposta se o campo mudou (ou um medico foi escolhido) enquanto ela vinha.
+        if (!medicos || input.value.trim() !== termo || input.dataset.isn) return;
+        mostrar(medicos.length
+          ? medicos.map((m) => `<div class="item-resultado-medico" tabindex="0" data-isn="${esc(m.isn_profissional)}">${esc(m.rotulo)}</div>`).join("")
+          : "<div>Nenhum médico com CRM encontrado.</div>");
+      } catch (e) {
+        mostrar(`<div>Erro: ${esc(e.message)}</div>`);
+      }
+    }, 300);
+  });
+
+  const escolher = (item) => {
+    const input = item.closest(".campo-medico").querySelector(".input-busca-medico");
+    input.value = item.textContent;
+    input.dataset.isn = item.dataset.isn;
+    fechar(lista(input));
+  };
+  document.addEventListener("click", (ev) => {
+    const item = ev.target.closest(".item-resultado-medico");
+    if (item) escolher(item);
+    const campoAtual = ev.target.closest(".campo-medico");
+    document.querySelectorAll(".resultados-medico:not([hidden])").forEach((div) => {
+      if (div.closest(".campo-medico") !== campoAtual) fechar(div);
+    });
+  });
+  document.addEventListener("keydown", (ev) => {
+    const item = ev.target.closest && ev.target.closest(".item-resultado-medico");
+    if (item && ev.key === "Enter") {
+      ev.preventDefault();
+      escolher(item);
+    }
+  });
+
+  document.addEventListener("submit", async (ev) => {
+    if (ev.target.id !== "form-responsaveis") return;
+    ev.preventDefault();
+    const inputs = [...ev.target.querySelectorAll(".input-busca-medico")];
+    const semEscolha = inputs.find((i) => i.value.trim() && !i.dataset.isn);
+    if (semEscolha) {
+      alert("Selecione o médico na lista de resultados ou apague o campo.");
+      semEscolha.focus();
+      return;
+    }
+    try {
+      const salvos = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/responsaveis`, {
+        method: "PUT",
+        body: JSON.stringify(Object.fromEntries(inputs.map((i) => [tipoDe(i), i.dataset.isn || null]))),
+      });
+      salvos.forEach((r) => {
+        const input = document.getElementById(`medico-${r.tipo}`);
+        input.value = r.nome;
+        input.dataset.isn = r.isn_profissional || "";
+      });
+      alert("Responsáveis salvos.");
     } catch (e) {
       alert(e.message);
     }

@@ -339,3 +339,26 @@ CREATE TABLE IF NOT EXISTS diaria_acompanhante_config (
     atualizado_em TIMESTAMP NOT NULL DEFAULT NOW()
 );
 INSERT INTO diaria_acompanhante_config (id) VALUES (1) ON CONFLICT DO NOTHING;
+
+-- Dados da AIH informados em Analisar (Contas Medicas): numero e datas
+-- (data NULL = a mesma do prontuario).
+CREATE TABLE IF NOT EXISTS prontuario_aih (
+    prontuario_id   INTEGER PRIMARY KEY REFERENCES prontuarios(id) ON DELETE CASCADE,
+    numero          VARCHAR(13) CHECK (numero ~ '^[0-9]+$'),
+    data_internacao DATE,
+    data_alta       DATE,
+    atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+-- Medicos responsaveis informados em Analisar (Contas Medicas). O nome e o
+-- CRM sao copiados do sistema hospitalar (t_profissional) ao salvar.
+CREATE TABLE IF NOT EXISTS prontuario_responsaveis (
+    prontuario_id    INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    tipo             VARCHAR(20) NOT NULL CHECK (tipo IN ('solicitante','responsavel','autorizador')),
+    isn_profissional BIGINT NOT NULL,
+    nome             VARCHAR(200) NOT NULL,
+    conselho         VARCHAR(30),
+    numero_conselho  VARCHAR(30),
+    atualizado_em    TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (prontuario_id, tipo)
+);
