@@ -46,7 +46,17 @@ CREATE TABLE IF NOT EXISTS tipos_diaria_clinica (
     id              SERIAL PRIMARY KEY,
     nome            VARCHAR(80) NOT NULL, -- nome do tipo (ja identifica UTI/Enfermaria, ex: "UTI Adulto tipo II sem acompanhante")
     acompanhante    BOOLEAN NOT NULL DEFAULT FALSE,
-    ativo           BOOLEAN NOT NULL DEFAULT TRUE
+    ativo           BOOLEAN NOT NULL DEFAULT TRUE,
+    codigo          VARCHAR(20), -- codigo de faturamento da diaria
+    codigo_60       VARCHAR(20)  -- substitui "codigo" para paciente com 60 anos ou mais (NULL = usa "codigo")
+);
+
+-- Codigos da diaria de acompanhante (uma linha so).
+CREATE TABLE IF NOT EXISTS diaria_acompanhante_config (
+    id            SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    codigo        VARCHAR(20),
+    codigo_60     VARCHAR(20),
+    atualizado_em TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS clinica_tipo_diaria (

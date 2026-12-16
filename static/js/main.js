@@ -906,6 +906,13 @@ function atualizarControlesPaginacao(prefixo, pagina, totalPaginas) {
  * --------------------------------------------------------- */
 const _SELECAO_LOTE = {};
 
+/** Perfil sem a permissao "Incluir e editar" (classe posta no <body> pelo
+ * base.html). Os botoes de gravacao tem a classe .acao-edicao e somem por
+ * CSS; o servidor recusa a gravacao de qualquer forma. */
+function somenteLeitura() {
+  return document.body.classList.contains("somente-leitura");
+}
+
 /** Celula <td> com a caixa de selecao da linha; "" se a aba nao tem acao em
  * lote (ex: perfil sem acao nesta aba). 'habilitado' false deixa a caixa
  * desabilitada (linha em que a acao nao se aplica), com 'motivo' no title. */
@@ -924,6 +931,7 @@ function celulaSelecaoLote(aba, id, rotulo, habilitado = true, motivo = "") {
 }
 
 function configurarSelecaoLote(aba, acoes) {
+  if (somenteLeitura()) return; // todas as acoes em lote gravam
   const tbody = document.getElementById(`tbody-${aba}`);
   const acoesValidas = (acoes || []).filter(Boolean);
   if (!tbody || !acoesValidas.length || _SELECAO_LOTE[aba]) return;

@@ -313,3 +313,29 @@ CREATE TABLE IF NOT EXISTS perfil_permissoes (
     permissao   VARCHAR(40) NOT NULL,
     PRIMARY KEY (perfil_id, permissao)
 );
+
+-- Permissao "incluir_editar" (sem ela o perfil so visualiza): os perfis que
+-- ja existiam continuam podendo incluir/editar. Roda uma unica vez; depois o
+-- admin ajusta pela tela Perfis (desmarcar nao e desfeito no proximo inicio).
+WITH marca AS (
+    INSERT INTO migracoes_unicas (nome) VALUES ('permissao_incluir_editar')
+    ON CONFLICT DO NOTHING RETURNING nome
+)
+INSERT INTO perfil_permissoes (perfil_id, permissao)
+SELECT pf.id, 'incluir_editar' FROM perfis pf
+WHERE EXISTS (SELECT 1 FROM marca)
+ON CONFLICT DO NOTHING;
+
+-- Codigo de faturamento da diaria e o que o substitui quando o paciente tem
+-- 60 anos completos ate a alta (vazio = usa o codigo normal).
+ALTER TABLE tipos_diaria_clinica ADD COLUMN IF NOT EXISTS codigo VARCHAR(20);
+ALTER TABLE tipos_diaria_clinica ADD COLUMN IF NOT EXISTS codigo_60 VARCHAR(20);
+
+-- Codigos da diaria de acompanhante: uma linha so (id = 1).
+CREATE TABLE IF NOT EXISTS diaria_acompanhante_config (
+    id            SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    codigo        VARCHAR(20),
+    codigo_60     VARCHAR(20),
+    atualizado_em TIMESTAMP NOT NULL DEFAULT NOW()
+);
+INSERT INTO diaria_acompanhante_config (id) VALUES (1) ON CONFLICT DO NOTHING;

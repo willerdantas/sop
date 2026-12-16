@@ -31,8 +31,8 @@
           <td>{{ u.tipo or "-" }}</td>
           <td>{{ u.tipo_diaria_nome or "-" }}</td>
           <td class="acoes-linha">
-            <button class="btn btn-outline btn-sm" onclick='editarTipoClinica({{ u.isn_clinica }}, {{ u.dsc_clinica | tojson }}, {{ u.tipo | tojson }})'>Editar Tipo</button>
-            <button class="btn btn-outline btn-sm" onclick='editarTipoDiariaClinica({{ u.isn_clinica }}, {{ u.dsc_clinica | tojson }}, {{ u.tipo_diaria_id | tojson }})'>Editar Diária</button>
+            <button class="acao-edicao btn btn-outline btn-sm" onclick='editarTipoClinica({{ u.isn_clinica }}, {{ u.dsc_clinica | tojson }}, {{ u.tipo | tojson }})'>Editar Tipo</button>
+            <button class="acao-edicao btn btn-outline btn-sm" onclick='editarTipoDiariaClinica({{ u.isn_clinica }}, {{ u.dsc_clinica | tojson }}, {{ u.tipo_diaria_id | tojson }})'>Editar Diária</button>
           </td>
         </tr>
         {% else %}
@@ -56,7 +56,7 @@
 <div class="card-branco">
   <div class="flex-entre">
     <h3>Tipos de Diária</h3>
-    <button class="btn btn-laranja btn-sm" id="btn-novo-tipo-diaria" type="button">
+    <button class="acao-edicao btn btn-laranja btn-sm" id="btn-novo-tipo-diaria" type="button">
       {{ icons.icone('plus') }} Novo Tipo
     </button>
   </div>
@@ -68,6 +68,8 @@
     <table class="tabela-padrao">
       <thead>
         <tr>
+          <th>Código</th>
+          <th>Cód. 60+</th>
           <th>Nome</th>
           <th>Acompanhante</th>
           <th>Ações</th>
@@ -76,16 +78,27 @@
       <tbody>
         {% for t in tipos_diaria %}
         <tr>
+          <td>{{ t.codigo or "-" }}</td>
+          <td>{{ t.codigo_60 or "-" }}</td>
           <td>{{ t.nome }}</td>
           <td>{{ "Sim" if t.acompanhante else "Não" }}</td>
           <td class="acoes-linha">
-            <button class="btn btn-outline btn-sm" onclick='editarTipoDiaria({{ t | tojson }})'>Editar</button>
-            <button class="btn btn-perigo btn-sm" onclick='excluirTipoDiaria({{ t.id }})'>Excluir</button>
+            <button class="acao-edicao btn btn-outline btn-sm" onclick='editarTipoDiaria({{ t | tojson }})'>Editar</button>
+            <button class="acao-edicao btn btn-perigo btn-sm" onclick='excluirTipoDiaria({{ t.id }})'>Excluir</button>
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="3" class="vazio-estado">Nenhum tipo de diária cadastrado.</td></tr>
+        <tr><td colspan="5" class="vazio-estado">Nenhum tipo de diária cadastrado.</td></tr>
         {% endfor %}
+        <tr id="linha-diaria-acompanhante">
+          <td>{{ diaria_acompanhante.codigo or "-" }}</td>
+          <td>{{ diaria_acompanhante.codigo_60 or "-" }}</td>
+          <td><strong>Diária de Acompanhante</strong></td>
+          <td>-</td>
+          <td class="acoes-linha">
+            <button class="acao-edicao btn btn-outline btn-sm" onclick='editarDiariaAcompanhante({{ diaria_acompanhante | tojson }})'>Editar</button>
+          </td>
+        </tr>
       </tbody>
     </table>
   </div>
@@ -94,7 +107,7 @@
 <div class="card-branco">
   <div class="flex-entre">
     <h3>Clínicas Locais</h3>
-    <button class="btn btn-laranja btn-sm" id="btn-nova-clinica-local" type="button">
+    <button class="acao-edicao btn btn-laranja btn-sm" id="btn-nova-clinica-local" type="button">
       {{ icons.icone('plus') }} Nova Clínica
     </button>
   </div>
@@ -180,12 +193,52 @@
           <label>Nome *</label>
           <input type="text" name="nome" placeholder="Ex: UTI Adulto tipo II sem acompanhante" required>
         </div>
+        <div class="campo">
+          <label>Código</label>
+          <input type="text" name="codigo" maxlength="20">
+        </div>
+        <div class="campo">
+          <label>Cód. 60+</label>
+          <input type="text" name="codigo_60" maxlength="20">
+        </div>
+        <small class="texto-suave" style="grid-column: 1 / -1;">
+          O Cód. 60+ substitui o código quando o paciente completa 60 anos até a data da alta.
+          Em branco, vale o código normal.
+        </small>
         <div class="campo" style="grid-column: 1 / -1;">
           <label><input type="checkbox" name="acompanhante"> Conta diária de acompanhante</label>
         </div>
       </div>
       <div class="form-acoes">
         <button type="button" class="btn btn-ghost" data-fechar-modal="modal-tipo-diaria">Cancelar</button>
+        <button type="submit" class="btn btn-primario">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal dos codigos da diaria de acompanhante -->
+<div class="modal-fundo" id="modal-diaria-acompanhante">
+  <div class="modal-caixa">
+    <button class="modal-fechar" data-fechar-modal="modal-diaria-acompanhante">{{ icons.icone('x') }}</button>
+    <h3>Diária de Acompanhante</h3>
+    <form id="form-diaria-acompanhante">
+      <div class="form-grid">
+        <div class="campo">
+          <label>Código</label>
+          <input type="text" name="codigo" maxlength="20">
+        </div>
+        <div class="campo">
+          <label>Cód. 60+</label>
+          <input type="text" name="codigo_60" maxlength="20">
+        </div>
+        <small class="texto-suave" style="grid-column: 1 / -1;">
+          O Cód. 60+ substitui o código quando o paciente completa 60 anos até a data da alta.
+          Em branco, vale o código normal.
+        </small>
+      </div>
+      <div class="form-acoes">
+        <button type="button" class="btn btn-ghost" data-fechar-modal="modal-diaria-acompanhante">Cancelar</button>
         <button type="submit" class="btn btn-primario">Salvar</button>
       </div>
     </form>

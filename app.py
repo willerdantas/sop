@@ -1510,22 +1510,54 @@ def encerrar_analises_abertas(prontuario_id):
 TIPO_DIARIA_NAO_CLASSIFICADO = "Não classificado"
 
 
+# Idade (anos completos ate a alta) a partir da qual vale o
+# "Cod. 60+" das diarias no lugar do codigo normal.
+IDADE_CODIGO_60 = 60
+
+
+def paciente_60_ou_mais(dat_nascimento, data_alta):
+    """True se o paciente completou 60 anos ate a alta (inclusive no dia).
+    data_alta None = ainda internado: conta ate hoje. Depois da alta (ou do
+    obito) a idade para de contar, e o codigo nao muda ao reimprimir o
+    relatorio. Sem nascimento: False."""
+    def so_data(valor):
+        return valor.date() if isinstance(valor, datetime) else valor
+    idade = calcular_idade(so_data(dat_nascimento), so_data(data_alta) or date.today())
+    return bool(idade) and idade["anos"] >= IDADE_CODIGO_60
+
+
+def codigo_da_diaria(codigos, idoso):
+    """{"codigo", "codigo_e_60"} que vale para o paciente: o codigo_60 no
+    lugar do codigo quando ele tem 60 anos ou mais e o codigo_60 esta
+    cadastrado; senao o codigo normal."""
+    usa_60 = bool(idoso and codigos.get("codigo_60"))
+    return {"codigo": codigos["codigo_60"] if usa_60 else codigos.get("codigo"), "codigo_e_60": usa_60}
+
+
+def codigos_diaria_acompanhante():
+    """Codigos {codigo, codigo_60} da diaria de acompanhante (tela Clinicas)."""
+    return db.query("SELECT codigo, codigo_60 FROM diaria_acompanhante_config WHERE id = 1",
+                    fetchone=True) or {"codigo": None, "codigo_60": None}
+
+
 def mapa_tipos_diaria_clinica(isns_clinica):
     """Busca, para cada isn_clinica informado, o tipo de diaria cadastrado
     (ver tela Clinicas). Retorna um dict isn_clinica -> {"tipo_diaria_id",
-    "nome", "acompanhante"}."""
+    "nome", "acompanhante", "codigo", "codigo_60"}."""
     isns = [int(i) for i in isns_clinica if i is not None]
     if not isns:
         return {}
     linhas = db.query(
-        """SELECT ctd.isn_clinica, td.id AS tipo_diaria_id, td.nome, td.acompanhante
+        """SELECT ctd.isn_clinica, td.id AS tipo_diaria_id, td.nome, td.acompanhante,
+                  td.codigo, td.codigo_60
            FROM clinica_tipo_diaria ctd
            JOIN tipos_diaria_clinica td ON td.id = ctd.tipo_diaria_id
            WHERE ctd.isn_clinica = ANY(%s)""",
         (isns,)
     )
     return {int(l["isn_clinica"]): {"tipo_diaria_id": l["tipo_diaria_id"], "nome": l["nome"],
-                                     "acompanhante": l["acompanhante"]} for l in linhas}
+                                     "acompanhante": l["acompanhante"], "codigo": l["codigo"],
+                                     "codigo_60": l["codigo_60"]} for l in linhas}
 
 
 def valores_salvos_competencias(prontuario_id):
@@ -1561,11 +1593,12 @@ def valores_salvos_competencias(prontuario_id):
     return dias, exames, prescricao, inseridos, acompanhante
 
 
-def somar_dias_por_tipo_diaria(historico_leitos, mapa_tipos=None):
+def somar_dias_por_tipo_diaria(historico_leitos, mapa_tipos=None, idoso=False):
     """Soma os dias de internacao (dias_clinica) do historico agrupando por
     tipo de diaria cadastrado para cada clinica (ver tela Clinicas). Clinicas
     sem tipo cadastrado caem num grupo "Nao classificado". Retorna uma lista
-    de linhas {tipo_diaria_id, nome, acompanhante, dias}, ordenada por nome
+    de linhas {tipo_diaria_id, nome, acompanhante, dias, codigo, codigo_e_60},
+    com o codigo ja trocado pelo de 60+ se 'idoso', ordenada por nome
     (nao classificado por ultimo). mapa_tipos: o de mapa_tipos_diaria_clinica,
     se quem chama ja o leu (ex.: uma vez para todas as competencias)."""
     if mapa_tipos is None:
@@ -1579,10 +1612,12 @@ def somar_dias_por_tipo_diaria(historico_leitos, mapa_tipos=None):
             chave = tipo["tipo_diaria_id"]
             linha = dias_por_tipo.setdefault(chave, {
                 "tipo_diaria_id": chave, "nome": tipo["nome"], "acompanhante": tipo["acompanhante"], "dias": 0,
+                **codigo_da_diaria(tipo, idoso),
             })
         else:
             linha = dias_por_tipo.setdefault(None, {
                 "tipo_diaria_id": None, "nome": TIPO_DIARIA_NAO_CLASSIFICADO, "acompanhante": False, "dias": 0,
+                "codigo": None, "codigo_e_60": False,
             })
         linha["dias"] += dias
     return sorted(dias_por_tipo.values(), key=lambda r: (r["tipo_diaria_id"] is None, r["nome"]))
@@ -2060,6 +2095,9 @@ SESSOES_VALIDAS = {chave: label for lista in SESSOES_SELECIONAVEIS.values() for 
 # Permissoes especiais (tela Perfis, gravadas em perfil_permissoes), alem de
 # paginas e sessoes. O perfil "admin" tem todas.
 PERMISSOES_SELECIONAVEIS = [
+    # Sem esta, o perfil so visualiza: toda gravacao (POST/PUT/DELETE) nas
+    # paginas do perfil e recusada (ver restringir_acesso_por_perfil).
+    ("incluir_editar", "Incluir e editar nas páginas permitidas (desmarcada = somente visualizar)"),
     ("alterar_responsavel", "Alterar responsável pelo prontuário (Contas Médicas)"),
     ("visualizar_todos", "Visualizar todos os prontuários sem assumir a responsabilidade ao analisar (Contas Médicas)"),
 ]
@@ -2324,7 +2362,11 @@ def register_routes(app):
                             WHERE uu.usuario_id = u.id ORDER BY 1) AS unidade_ids,
                       ARRAY(SELECT pp.pagina FROM perfis pf
                             JOIN perfil_paginas pp ON pp.perfil_id = pf.id
-                            WHERE pf.nome = u.perfil AND pf.ativo ORDER BY 1) AS paginas
+                            WHERE pf.nome = u.perfil AND pf.ativo ORDER BY 1) AS paginas,
+                      EXISTS(SELECT 1 FROM perfis pf
+                             JOIN perfil_permissoes pp ON pp.perfil_id = pf.id
+                             WHERE pf.nome = u.perfil AND pf.ativo
+                                   AND pp.permissao = 'incluir_editar') AS pode_editar
                FROM usuarios u WHERE u.id = %s""",
             (session["usuario_id"],), fetchone=True
         )
@@ -2339,6 +2381,8 @@ def register_routes(app):
             "perfil": usuario["perfil"],
             "unidade_ids": list(usuario["unidade_ids"]),
             "paginas_permitidas": [] if usuario["perfil"] == "admin" else list(usuario["paginas"]),
+            # Sem a permissao "incluir_editar" o perfil so visualiza (admin edita sempre).
+            "somente_leitura": usuario["perfil"] != "admin" and not usuario["pode_editar"],
         }
         for chave, valor in atual.items():
             if session.get(chave) != valor:
@@ -2359,6 +2403,9 @@ def register_routes(app):
 
         paginas_do_usuario = session.get("paginas_permitidas") or []
         if any(p in paginas_do_usuario for p in paginas_requeridas):
+            if session.get("somente_leitura") and request.method not in ("GET", "HEAD", "OPTIONS"):
+                return jsonify({"erro": "seu perfil tem permissão somente para visualizar - "
+                                        "não é possível incluir ou editar"}), 403
             return None
 
         if request.path.startswith("/api/"):
@@ -2578,7 +2625,7 @@ def register_routes(app):
         return render_template(
             "clinicas.html", unidades=unidades, active_page="clinicas",
             pagina=pagina, total_paginas=total_paginas, total=total,
-            tipos_diaria=tipos_diaria
+            tipos_diaria=tipos_diaria, diaria_acompanhante=codigos_diaria_acompanhante()
         )
 
     @app.route("/unidade")
@@ -2680,6 +2727,18 @@ def register_routes(app):
             passou_centro_cirurgico=any(h.get("isn_clinica") in (40, 57) for h in historico_leitos),
         )
 
+    def _paciente_idoso(prontuario, base):
+        """Paciente que completou 60 anos ate a alta (ver paciente_60_ou_mais).
+        Em obito vale a data da alta por obito; senao a alta do prontuario
+        ou, sem ela, a ultima do historico de leitos (se nenhum leito estiver
+        em aberto)."""
+        dados = buscar_dados_paciente(base["isn_internacao"])
+        data_alta = dados["data_obito"] or prontuario["data_alta"]
+        altas = [h["dat_alta"] for h in base["historico_leitos"]]
+        if not data_alta and altas and all(altas):
+            data_alta = max(altas)
+        return paciente_60_ou_mais(dados["dat_nascimento"], data_alta)
+
     def _exames_classificados(isn_internacao):
         exames = listar_exames_internacao(isn_internacao)
         mapa_classif_exames = mapa_classificacao_exames(ex.get("isn_exame") for ex in exames)
@@ -2717,16 +2776,19 @@ def register_routes(app):
         return {"procedimentos": procedimentos_do_prontuario(prontuario_id)}
 
     def _ctx_competencias(prontuario_id, historico_leitos, exames, prescricoes, evolucoes, procedimentos,
-                          exames_marcados=None):
+                          exames_marcados=None, idoso=False):
         """Separa historico/exames/prescricoes/evolucoes/procedimentos por
         competencia (mes), com os valores de faturamento ja salvos. Consultas
         ao banco do SOP: uma para todos os valores salvos (ver
         valores_salvos_competencias) e uma para os tipos de diaria de todas
-        as clinicas do historico - nao uma por competencia."""
+        as clinicas do historico - nao uma por competencia. idoso: paciente
+        com 60 anos ou mais (ver _paciente_idoso), usa o codigo 60+ das diarias."""
         (mapa_dias_tipo_salvos, mapa_quantidade_exames_salvos,
          mapa_quantidade_prescricao_salvos, linhas_inseridas,
          mapa_acompanhante_salvo) = valores_salvos_competencias(prontuario_id)
         mapa_tipos = mapa_tipos_diaria_clinica(h.get("isn_clinica") for h in historico_leitos)
+
+        codigo_acompanhante = codigo_da_diaria(codigos_diaria_acompanhante(), idoso)
 
         historico_leitos_dividido = dividir_leitos_por_competencia(historico_leitos)
         procedimentos_por_competencia = agrupar_por_chave_competencia(procedimentos, "competencia")
@@ -2765,7 +2827,7 @@ def register_routes(app):
                 if linha["palavra_chave_id"] in salvos_prescricao:
                     linha["quantidade"] = salvos_prescricao[linha["palavra_chave_id"]]
             comp["resumo_prescricao"] = resumo_prescricao
-            dias_por_tipo = somar_dias_por_tipo_diaria(comp["historico_leitos"], mapa_tipos)
+            dias_por_tipo = somar_dias_por_tipo_diaria(comp["historico_leitos"], mapa_tipos, idoso)
             salvos = mapa_dias_tipo_salvos.get(comp["chave"], {})
             for linha in dias_por_tipo:
                 if linha["tipo_diaria_id"] in salvos:
@@ -2775,6 +2837,8 @@ def register_routes(app):
             # a menos que tenha sido ajustada e salva na analise.
             calculada = sum(l["dias"] for l in dias_por_tipo if l["acompanhante"])
             ajustada = mapa_acompanhante_salvo.get(comp["chave"])
+            comp["diaria_acompanhante_codigo"] = codigo_acompanhante["codigo"]
+            comp["diaria_acompanhante_codigo_e_60"] = codigo_acompanhante["codigo_e_60"]
             comp["diaria_acompanhante_calculada"] = calculada
             comp["diaria_acompanhante_ajustada"] = ajustada is not None
             comp["diaria_acompanhante"] = ajustada if ajustada is not None else calculada
@@ -2809,7 +2873,7 @@ def register_routes(app):
         ctx.update(_ctx_procedimentos(prontuario_id))
         ctx.update(_ctx_competencias(prontuario_id, ctx["historico_leitos"], ctx["exames"],
                                      ctx["prescricoes"], ctx["evolucoes"], ctx["procedimentos"],
-                                     exames_marcados))
+                                     exames_marcados, idoso=_paciente_idoso(prontuario, base)))
         ctx.update(_ctx_form_pendencia(prontuario, ctx["historico_leitos"]))
         ctx.update(_ctx_dados(prontuario, base))
         ctx.update(cids=montar_lista_cids(isn_internacao, prontuario_id),
@@ -2844,7 +2908,8 @@ def register_routes(app):
             ctx.update(_ctx_evolucoes(isn_internacao))
             ctx.update(_ctx_procedimentos(prontuario["id"]))
             ctx.update(_ctx_competencias(prontuario["id"], ctx["historico_leitos"], ctx["exames"],
-                                         ctx["prescricoes"], ctx["evolucoes"], ctx["procedimentos"]))
+                                         ctx["prescricoes"], ctx["evolucoes"], ctx["procedimentos"],
+                                         idoso=_paciente_idoso(prontuario, base)))
         elif parte == "form_pendencia":
             ctx.update(_ctx_form_pendencia(prontuario, ctx["historico_leitos"]))
         # "historico_internacao" so usa o historico_leitos ja carregado.
@@ -2873,8 +2938,10 @@ def register_routes(app):
         prontuario = _prontuario_para_analise(prontuario_id)
         if prontuario is None:
             return redirect(url_for(endpoint_volta))
-        if not (tela == "contas_medicas" and perfil_marcou_permissao("visualizar_todos")):
-            # Quem so visualiza nao abre sessao de analise: senao apareceria
+        if not (session.get("somente_leitura")
+                or (tela == "contas_medicas" and perfil_marcou_permissao("visualizar_todos"))):
+            # Quem so visualiza (perfil sem "incluir_editar" ou com
+            # "visualizar_todos") nao abre sessao de analise: senao apareceria
             # como "analisando" no painel e bloquearia o registro do analista.
             iniciar_analise(prontuario_id, tela)
         return render_template(nome_template, active_page=endpoint_volta, prontuario=prontuario,
@@ -2978,7 +3045,8 @@ def register_routes(app):
         dias_por_tipo = {}
         for comp in competencias:
             for linha in comp["dias_por_tipo"]:
-                total = dias_por_tipo.setdefault(linha["tipo_diaria_id"], {"nome": linha["nome"], "dias": 0})
+                total = dias_por_tipo.setdefault(linha["tipo_diaria_id"], {
+                    "nome": linha["nome"], "codigo": linha["codigo"], "dias": 0})
                 total["dias"] += linha["dias"] or 0
         prescricoes_palavra_chave = []
         for p in prescricoes:
@@ -2992,6 +3060,8 @@ def register_routes(app):
             dsc_mae=contexto["dsc_mae"], num_cpf=contexto["num_cpf"], num_cns=contexto["num_cns"],
             dias_por_tipo=list(dias_por_tipo.values()),
             diaria_acompanhante=sum(comp["diaria_acompanhante"] or 0 for comp in competencias),
+            # O codigo e o mesmo em todas as competencias (idade ate a alta).
+            diaria_acompanhante_codigo=competencias[0]["diaria_acompanhante_codigo"] if competencias else None,
             prescricoes=prescricoes_palavra_chave,
             exames=[ex for ex in exames if not ex.get("dat_cancelamento")],
             competencia=competencia, gerado_em=agora_local(),
@@ -4636,10 +4706,11 @@ def register_routes(app):
     def api_criar_tipo_diaria_clinica():
         data = v.corpo_json()
         novo = db.execute(
-            """INSERT INTO tipos_diaria_clinica (nome, acompanhante)
-               VALUES (%s,%s) RETURNING *""",
+            """INSERT INTO tipos_diaria_clinica (nome, acompanhante, codigo, codigo_60)
+               VALUES (%s,%s,%s,%s) RETURNING *""",
             (v.texto(data.get("nome"), "nome", 80, obrigatorio=True),
-             v.booleano(data.get("acompanhante"), "acompanhante", False))
+             v.booleano(data.get("acompanhante"), "acompanhante", False),
+             v.texto(data.get("codigo"), "codigo", 20), v.texto(data.get("codigo_60"), "codigo 60+", 20))
         )
         return jsonify(novo), 201
 
@@ -4650,11 +4721,12 @@ def register_routes(app):
         data = v.corpo_json()
         atualizado = db.execute(
             """UPDATE tipos_diaria_clinica
-               SET nome=%s, acompanhante=%s, ativo=%s
+               SET nome=%s, acompanhante=%s, ativo=%s, codigo=%s, codigo_60=%s
                WHERE id=%s RETURNING *""",
             (v.texto(data.get("nome"), "nome", 80, obrigatorio=True),
              v.booleano(data.get("acompanhante"), "acompanhante", False),
-             v.booleano(data.get("ativo"), "ativo", True), tipo_id)
+             v.booleano(data.get("ativo"), "ativo", True),
+             v.texto(data.get("codigo"), "codigo", 20), v.texto(data.get("codigo_60"), "codigo 60+", 20), tipo_id)
         )
         if not atualizado:
             return jsonify({"erro": "tipo de diaria nao encontrado"}), 404
@@ -4666,6 +4738,20 @@ def register_routes(app):
     def api_excluir_tipo_diaria_clinica(tipo_id):
         db.execute("UPDATE tipos_diaria_clinica SET ativo = FALSE WHERE id = %s", (tipo_id,))
         return jsonify({"ok": True})
+
+    @app.route("/api/diaria-acompanhante", methods=["PUT"])
+    @login_required
+    @perfil_required("admin")
+    def api_editar_diaria_acompanhante():
+        """Codigos (normal e 60+) da diaria de acompanhante."""
+        data = v.corpo_json()
+        return jsonify(db.execute(
+            """INSERT INTO diaria_acompanhante_config (id, codigo, codigo_60) VALUES (1, %s, %s)
+               ON CONFLICT (id) DO UPDATE SET
+                   codigo = EXCLUDED.codigo, codigo_60 = EXCLUDED.codigo_60, atualizado_em = NOW()
+               RETURNING codigo, codigo_60""",
+            (v.texto(data.get("codigo"), "codigo", 20), v.texto(data.get("codigo_60"), "codigo 60+", 20))
+        ))
 
     @app.route("/api/clinicas/<int:isn_clinica>/tipo-diaria", methods=["PUT"])
     @login_required
@@ -5395,6 +5481,7 @@ def register_routes(app):
             "usuario_perfil": session.get("perfil"),
             "paginas_permitidas": paginas_permitidas,
             "sessoes_permitidas": sessoes_permitidas,
+            "somente_leitura": bool(session.get("somente_leitura")),
             "abas_cadastros": abas_cadastros_permitidas(paginas_permitidas, session.get("perfil")),
             "paginas_cadastros": PAGINAS_CADASTROS,
             "status_label": STATUS_LABEL,

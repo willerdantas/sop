@@ -83,7 +83,7 @@ async function buscarInternacoesPorProntuarioContas() {
         <td class="acoes-linha">
           ${i.status_atual
             ? badgeStatus(i.status_atual)
-            : `<button class="btn btn-laranja btn-sm" onclick="registrarInternacaoContas(${esc(i.isn_internacao_leito)})">Registrar em Contas Médicas</button>`}
+            : `<button class="acao-edicao btn btn-laranja btn-sm" onclick="registrarInternacaoContas(${esc(i.isn_internacao_leito)})">Registrar em Contas Médicas</button>`}
         </td>
       </tr>
     `).join("");
@@ -229,8 +229,8 @@ const CM_LINHA = {
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
       <td class="acoes-linha">
-        <button class="btn btn-primario btn-sm" onclick="confirmarRecebimento(${esc(p.id)})">Confirmar Entrega</button>
-        <button class="btn btn-perigo btn-sm" onclick='recusarEntrega(${esc(p.id)}, ${argJs(p.numero_prontuario)})'>Recusar Entrega</button>
+        <button class="acao-edicao btn btn-primario btn-sm" onclick="confirmarRecebimento(${esc(p.id)})">Confirmar Entrega</button>
+        <button class="acao-edicao btn btn-perigo btn-sm" onclick='recusarEntrega(${esc(p.id)}, ${argJs(p.numero_prontuario)})'>Recusar Entrega</button>
       </td>
     </tr>
   `,
@@ -248,7 +248,7 @@ const CM_LINHA = {
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
       <td class="acoes-linha">
-        <button class="btn btn-primario btn-sm" onclick="confirmarRecebimento(${esc(p.id)})">Confirmar Entrega</button>
+        <button class="acao-edicao btn btn-primario btn-sm" onclick="confirmarRecebimento(${esc(p.id)})">Confirmar Entrega</button>
       </td>
     </tr>
   `,
@@ -288,10 +288,10 @@ const CM_LINHA = {
       <td class="acoes-linha">
         ${USUARIO_PERFIL === "auditor_c_med" ? semAcaoCM() : `
         <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
-        <button class="btn btn-verde-agua btn-sm" onclick="devolverParaSOP(${esc(p.id)})">Devolver p/ SOP</button>
-        <button class="btn btn-primario btn-sm" onclick="enviarParaAuditoria(${esc(p.id)})">Enviar para Auditoria</button>
-        <button class="btn btn-secundario btn-sm" onclick="enviarParaDigitacao(${esc(p.id)})">Enviar para Digitação</button>
-        <button class="btn btn-laranja btn-sm" onclick="prontuarioNaoFaturado(${esc(p.id)})">Prontuário Não Faturado</button>
+        <button class="acao-edicao btn btn-verde-agua btn-sm" onclick="devolverParaSOP(${esc(p.id)})">Devolver p/ SOP</button>
+        <button class="acao-edicao btn btn-primario btn-sm" onclick="enviarParaAuditoria(${esc(p.id)})">Enviar para Auditoria</button>
+        <button class="acao-edicao btn btn-secundario btn-sm" onclick="enviarParaDigitacao(${esc(p.id)})">Enviar para Digitação</button>
+        <button class="acao-edicao btn btn-laranja btn-sm" onclick="prontuarioNaoFaturado(${esc(p.id)})">Prontuário Não Faturado</button>
         `}${botaoAlterarResponsavel(p)}
       </td>
     </tr>
@@ -313,7 +313,7 @@ const CM_LINHA = {
       <td class="acoes-linha">
         ${USUARIO_PERFIL === "faturista" ? semAcaoCM() : `
         <button class="btn btn-outline btn-sm" onclick="analisarAuditoria(${esc(p.id)})">Analisar</button>
-        <button class="btn btn-primario btn-sm" onclick="enviarParaFaturamento(${esc(p.id)})">Enviar para Faturamento</button>
+        <button class="acao-edicao btn btn-primario btn-sm" onclick="enviarParaFaturamento(${esc(p.id)})">Enviar para Faturamento</button>
         `}${botaoAlterarResponsavel(p)}
       </td>
     </tr>
@@ -335,9 +335,9 @@ const CM_LINHA = {
       <td class="acoes-linha">
         ${USUARIO_PERFIL === "auditor_c_med" ? semAcaoCM() : `
         <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
-        <button class="btn btn-verde-agua btn-sm" onclick="devolverDigitacaoParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
-        <button class="btn btn-secundario btn-sm" onclick="prontuarioFaturado(${esc(p.id)})">Prontuário Faturado</button>
-        <button class="btn btn-laranja btn-sm" onclick="prontuarioNaoFaturado(${esc(p.id)})">Prontuário Não Faturado</button>
+        <button class="acao-edicao btn btn-verde-agua btn-sm" onclick="devolverDigitacaoParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
+        <button class="acao-edicao btn btn-secundario btn-sm" onclick="prontuarioFaturado(${esc(p.id)})">Prontuário Faturado</button>
+        <button class="acao-edicao btn btn-laranja btn-sm" onclick="prontuarioNaoFaturado(${esc(p.id)})">Prontuário Não Faturado</button>
         `}${botaoAlterarResponsavel(p)}
       </td>
     </tr>
@@ -356,8 +356,8 @@ const CM_LINHA = {
       <td>${esc(p.finalizado_usuario_nome || "-")}</td>
       <td class="acoes-linha">
         <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
-        <button class="btn btn-verde-agua btn-sm" onclick="devolverParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
-        <button class="btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
+        <button class="acao-edicao btn btn-verde-agua btn-sm" onclick="devolverParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
+        <button class="acao-edicao btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
         ${botaoAlterarResponsavel(p)}
       </td>
     </tr>
@@ -376,8 +376,8 @@ const CM_LINHA = {
       <td>${esc(p.nao_faturado_usuario_nome || "-")}</td>
       <td class="acoes-linha">
         <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}')">Analisar</button>
-        <button class="btn btn-verde-agua btn-sm" onclick="devolverParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
-        <button class="btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
+        <button class="acao-edicao btn btn-verde-agua btn-sm" onclick="devolverParaFaturamento(${esc(p.id)})">Devolver p/ Faturamento</button>
+        <button class="acao-edicao btn btn-secundario btn-sm" onclick="arquivarProntuario(${esc(p.id)})">Arquivar</button>
         ${botaoAlterarResponsavel(p)}
       </td>
     </tr>
@@ -419,7 +419,7 @@ function semAcaoCM() {
  * tela Perfis; o servidor confere de novo). */
 function botaoAlterarResponsavel(p) {
   if (!podeAlterarResponsavelCM()) return "";
-  return `<button class="btn btn-outline btn-sm" onclick='alterarResponsavel(${esc(p.id)}, ${argJs(p.numero_prontuario)})'>Alterar Responsável</button>`;
+  return `<button class="acao-edicao btn btn-outline btn-sm" onclick='alterarResponsavel(${esc(p.id)}, ${argJs(p.numero_prontuario)})'>Alterar Responsável</button>`;
 }
 
 let _RESPONSAVEIS_CM = null;

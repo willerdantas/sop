@@ -59,10 +59,10 @@ async function carregar() {
         <td>${esc(p.codigo || "-")}</td>
         <td>${p.ativo ? '<span class="badge badge-ok">Ativa</span>' : '<span class="badge badge-pendencia">Inativa</span>'}</td>
         <td class="acoes-linha">
-          <button class="btn btn-outline btn-sm" onclick='editarPalavraChave(${argJs(p)})'>Editar</button>
+          <button class="acao-edicao btn btn-outline btn-sm" onclick='editarPalavraChave(${argJs(p)})'>Editar</button>
           ${p.ativo
-            ? `<button class="btn btn-perigo btn-sm" onclick="excluirPalavraChave(${esc(p.id)})">Desativar</button>`
-            : `<button class="btn btn-primario btn-sm" onclick="ativarPalavraChave(${esc(p.id)})">Ativar</button>`}
+            ? `<button class="acao-edicao btn btn-perigo btn-sm" onclick="excluirPalavraChave(${esc(p.id)})">Desativar</button>`
+            : `<button class="acao-edicao btn btn-primario btn-sm" onclick="ativarPalavraChave(${esc(p.id)})">Ativar</button>`}
         </td>
       </tr>
     `).join("");

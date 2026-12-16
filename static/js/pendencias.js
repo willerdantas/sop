@@ -49,10 +49,10 @@ async function carregar() {
         <td>${badgeCriticidade(t.criticidade)}</td>
         <td>${t.ativo ? '<span class="badge badge-ok">Ativo</span>' : '<span class="badge badge-pendencia">Inativo</span>'}</td>
         <td class="acoes-linha">
-          <button class="btn btn-outline btn-sm" onclick='editarTipoPendencia(${argJs(t)})'>Editar</button>
+          <button class="acao-edicao btn btn-outline btn-sm" onclick='editarTipoPendencia(${argJs(t)})'>Editar</button>
           ${t.ativo
-            ? `<button class="btn btn-perigo btn-sm" onclick="excluirTipoPendencia(${esc(t.id)})">Desativar</button>`
-            : `<button class="btn btn-primario btn-sm" onclick="ativarTipoPendencia(${esc(t.id)})">Ativar</button>`}
+            ? `<button class="acao-edicao btn btn-perigo btn-sm" onclick="excluirTipoPendencia(${esc(t.id)})">Desativar</button>`
+            : `<button class="acao-edicao btn btn-primario btn-sm" onclick="ativarTipoPendencia(${esc(t.id)})">Ativar</button>`}
         </td>
       </tr>
     `).join("");

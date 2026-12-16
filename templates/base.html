@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 {% block head_extra %}{% endblock %}
 </head>
-<body>
+<body{% if somente_leitura %} class="somente-leitura"{% endif %}>
 {% import "_icons.html" as icons %}
 
 {% if ambiente_homolog %}
@@ -127,6 +127,11 @@
     </header>
 
     <main class="area-pagina" data-pagina="{{ active_page or '' }}">
+      {% if somente_leitura %}
+      <div class="aviso-somente-leitura" role="status">
+        Seu perfil tem permissão somente para <strong>visualizar</strong>: não é possível incluir ou editar.
+      </div>
+      {% endif %}
       {% with mensagens = get_flashed_messages(with_categories=true) %}
         {% if mensagens %}
           {% for categoria, msg in mensagens %}

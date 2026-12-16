@@ -79,6 +79,18 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  document.getElementById("form-diaria-acompanhante").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const dados = Object.fromEntries(new FormData(ev.target).entries());
+    try {
+      await apiFetch("/api/diaria-acompanhante", { method: "PUT", body: JSON.stringify(dados) });
+      fecharModal("modal-diaria-acompanhante");
+      window.location.reload();
+    } catch (e) {
+      alert(e.message);
+    }
+  });
+
   document.getElementById("form-tipo-diaria-clinica").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const form = ev.target;
@@ -111,9 +123,18 @@ function editarTipoDiaria(tipo) {
   form.reset();
   form.querySelector('[name="id"]').value = tipo.id;
   form.querySelector('[name="nome"]').value = tipo.nome || "";
+  form.querySelector('[name="codigo"]').value = tipo.codigo || "";
+  form.querySelector('[name="codigo_60"]').value = tipo.codigo_60 || "";
   form.querySelector('[name="acompanhante"]').checked = !!tipo.acompanhante;
   document.getElementById("titulo-modal-tipo-diaria").textContent = "Editar Tipo de Diária";
   abrirModal("modal-tipo-diaria");
+}
+
+function editarDiariaAcompanhante(codigos) {
+  const form = document.getElementById("form-diaria-acompanhante");
+  form.querySelector('[name="codigo"]').value = codigos.codigo || "";
+  form.querySelector('[name="codigo_60"]').value = codigos.codigo_60 || "";
+  abrirModal("modal-diaria-acompanhante");
 }
 
 async function excluirTipoDiaria(id) {
@@ -148,8 +169,8 @@ async function carregar() {
         <td>${esc(u.codigo || "-")}</td>
         <td>${esc(u.tipo || "-")}</td>
         <td class="acoes-linha">
-          <button class="btn btn-outline btn-sm" onclick='editarClinicaLocal(${argJs(u)})'>Editar</button>
-          <button class="btn btn-perigo btn-sm" onclick="excluirClinicaLocal(${esc(u.id)})">Desativar</button>
+          <button class="acao-edicao btn btn-outline btn-sm" onclick='editarClinicaLocal(${argJs(u)})'>Editar</button>
+          <button class="acao-edicao btn btn-perigo btn-sm" onclick="excluirClinicaLocal(${esc(u.id)})">Desativar</button>
         </td>
       </tr>
     `).join("");

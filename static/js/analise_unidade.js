@@ -26,7 +26,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 function acoesPendencia(p) {
   if (p.status === "aberta" || p.status === "em_analise") {
-    return `<button class="btn btn-primario btn-sm" onclick="resolverPendencia(${esc(p.id)})">Resolver</button>`;
+    return `<button class="acao-edicao btn btn-primario btn-sm" onclick="resolverPendencia(${esc(p.id)})">Resolver</button>`;
   }
   return `<span class="texto-suave">${esc(p.usuario_resolucao_nome || "-")} · ${esc(formatarData(p.data_resolucao))}</span>`;
 }

@@ -589,7 +589,7 @@ function inserirLinhaProcedimento(p, competencia, tipo) {
       <td>${esc(p.descricao)}</td>
       <td>${esc(p.quantidade)}</td>
       <td class="acoes-linha">${podeEditar
-        ? `<button type="button" class="btn btn-perigo btn-sm btn-excluir-procedimento" data-item-id="${esc(p.id)}">Excluir</button>`
+        ? `<button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-procedimento" data-item-id="${esc(p.id)}">Excluir</button>`
         : "-"}</td>
     </tr>`);
   atualizarContadorProcedimentos(tbody);
@@ -599,15 +599,15 @@ function inserirLinhaProcedimento(p, competencia, tipo) {
 
 function acoesPendencia(p) {
   if (p.status === "aberta" || p.status === "em_analise") {
-    return `<button class="btn btn-primario btn-sm" onclick="resolverPendencia(${esc(p.id)})">Resolver</button>`;
+    return `<button class="acao-edicao btn btn-primario btn-sm" onclick="resolverPendencia(${esc(p.id)})">Resolver</button>`;
   }
   if (p.status === "resolvida") {
     const info = `<div class="texto-suave" style="margin-bottom:6px;">
       ${esc(p.usuario_resolucao_nome || "-")} · ${esc(formatarData(p.data_resolucao))}
     </div>`;
     return `${info}
-      <button class="btn btn-primario btn-sm" onclick="confirmarPendencia(${esc(p.id)})">Confirmar</button>
-      <button class="btn btn-perigo btn-sm" onclick="devolverPendencia(${esc(p.id)})">Devolver</button>`;
+      <button class="acao-edicao btn btn-primario btn-sm" onclick="confirmarPendencia(${esc(p.id)})">Confirmar</button>
+      <button class="acao-edicao btn btn-perigo btn-sm" onclick="devolverPendencia(${esc(p.id)})">Devolver</button>`;
   }
   // confirmada
   return `<span class="texto-suave">${esc(p.usuario_resolucao_nome || "-")} · ${esc(formatarData(p.data_resolucao))}</span>`;

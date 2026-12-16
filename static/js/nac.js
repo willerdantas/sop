@@ -86,7 +86,7 @@ function renderizarEnviadosNac(pagina) {
       <td>${badgeDestino(p.destino)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td class="acoes-linha">
-        <button class="btn btn-primario btn-sm" onclick="confirmarRecebimentoNac(${esc(p.id)})">Recebido</button>
+        <button class="acao-edicao btn btn-primario btn-sm" onclick="confirmarRecebimentoNac(${esc(p.id)})">Recebido</button>
       </td>
     </tr>
   `).join("");
@@ -125,12 +125,12 @@ function renderizarTabelaNac(pagina) {
       <td>${badgeDestino(p.destino)}</td>
       <td>
         ${esc(p.localizacao_fisica || "-")}
-        <button class="btn btn-ghost btn-sm" style="margin-left:6px;" type="button"
+        <button class="acao-edicao btn btn-ghost btn-sm" style="margin-left:6px;" type="button"
                 onclick="editarLocalizacaoFisicaNac(${esc(p.id)}, ${argJs(p.localizacao_fisica || "")})">Editar</button>
       </td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td class="acoes-linha">
-        <button class="btn btn-verde-agua btn-sm" onclick="devolverParaContasMedicas(${esc(p.id)})">Devolver p/ Contas Médicas</button>
+        <button class="acao-edicao btn btn-verde-agua btn-sm" onclick="devolverParaContasMedicas(${esc(p.id)})">Devolver p/ Contas Médicas</button>
       </td>
     </tr>
   `).join("");

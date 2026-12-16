@@ -129,16 +129,17 @@
 <h2>Diárias de Internação</h2>
 <table>
   <thead>
-    <tr><th>Tipo</th><th>Diárias</th></tr>
+    <tr><th>Código</th><th>Tipo</th><th>Diárias</th></tr>
   </thead>
   <tbody>
     {% for linha in comp.dias_por_tipo %}
     <tr>
+      <td>{{ linha.codigo or "-" }}</td>
       <td>{{ linha.nome }}</td>
       <td>{{ linha.dias }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="2" class="vazio">Sem diárias de internação nesta competência.</td></tr>
+    <tr><td colspan="3" class="vazio">Sem diárias de internação nesta competência.</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -148,10 +149,11 @@
 <h2>Diárias de Acompanhante</h2>
 <table>
   <thead>
-    <tr><th>Tipo</th><th>Diárias</th></tr>
+    <tr><th>Código</th><th>Tipo</th><th>Diárias</th></tr>
   </thead>
   <tbody>
     <tr>
+      <td>{{ comp.diaria_acompanhante_codigo or "-" }}</td>
       <td>Diária de Acompanhante</td>
       <td>{{ comp.diaria_acompanhante }}</td>
     </tr>
@@ -225,18 +227,20 @@
 <h2>Dias de Internação (Faturamento)</h2>
 <table>
   <thead>
-    <tr><th>Tipo</th><th>Dias</th></tr>
+    <tr><th>Código</th><th>Tipo</th><th>Dias</th></tr>
   </thead>
   <tbody>
     {% for linha in comp.dias_por_tipo %}
     <tr>
+      <td>{{ linha.codigo or "-" }}</td>
       <td>{{ linha.nome }}</td>
       <td>{{ linha.dias }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="2" class="vazio">Sem dias de internação nesta competência.</td></tr>
+    <tr><td colspan="3" class="vazio">Sem dias de internação nesta competência.</td></tr>
     {% endfor %}
     <tr>
+      <td>{{ comp.diaria_acompanhante_codigo or "-" }}</td>
       <td>Diária de Acompanhante</td>
       <td>{{ comp.diaria_acompanhante }}</td>
     </tr>

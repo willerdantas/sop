@@ -27,20 +27,20 @@
       </a>
       {% if prontuario.status_atual not in ('finalizado', 'nac', 'nao_faturado') %}
       {% if prontuario.status_atual not in ('auditoria', 'digitacao') %}
-      <button class="btn btn-primario btn-sm" id="btn-enviar-sop">Devolver para o SOP</button>
+      <button class="acao-edicao btn btn-primario btn-sm" id="btn-enviar-sop">Devolver para o SOP</button>
       {% endif %}
       {% if prontuario.status_atual == 'pronto_faturamento' %}
-      <button class="btn btn-outline btn-sm" id="btn-enviar-auditoria">Enviar para Auditoria</button>
-      <button class="btn btn-secundario btn-sm" id="btn-enviar-digitacao">Enviar para Digitação</button>
-      <button class="btn btn-laranja btn-sm" id="btn-prontuario-nao-faturado">Prontuário Não Faturado</button>
+      <button class="acao-edicao btn btn-outline btn-sm" id="btn-enviar-auditoria">Enviar para Auditoria</button>
+      <button class="acao-edicao btn btn-secundario btn-sm" id="btn-enviar-digitacao">Enviar para Digitação</button>
+      <button class="acao-edicao btn btn-laranja btn-sm" id="btn-prontuario-nao-faturado">Prontuário Não Faturado</button>
       {% endif %}
       {% if prontuario.status_atual == 'digitacao' %}
-      <button class="btn btn-verde-agua btn-sm" id="btn-devolver-faturamento-digitacao">Devolver para o Faturamento</button>
-      <button class="btn btn-secundario btn-sm" id="btn-prontuario-faturado">Prontuário Faturado</button>
-      <button class="btn btn-laranja btn-sm" id="btn-prontuario-nao-faturado">Prontuário Não Faturado</button>
+      <button class="acao-edicao btn btn-verde-agua btn-sm" id="btn-devolver-faturamento-digitacao">Devolver para o Faturamento</button>
+      <button class="acao-edicao btn btn-secundario btn-sm" id="btn-prontuario-faturado">Prontuário Faturado</button>
+      <button class="acao-edicao btn btn-laranja btn-sm" id="btn-prontuario-nao-faturado">Prontuário Não Faturado</button>
       {% endif %}
       {% if prontuario.status_atual == 'auditoria' %}
-      <button class="btn btn-outline btn-sm" id="btn-enviar-faturamento">Enviar para Faturamento</button>
+      <button class="acao-edicao btn btn-outline btn-sm" id="btn-enviar-faturamento">Enviar para Faturamento</button>
       {% endif %}
       {% endif %}
     </div>
@@ -114,7 +114,7 @@
       <label>Localização Física</label>
       <span>
         <span id="localizacao-fisica-valor" data-valor="{{ prontuario.localizacao_fisica or '' }}">{{ prontuario.localizacao_fisica or "-" }}</span>
-        <button class="btn btn-ghost btn-sm" type="button" id="btn-editar-localizacao-fisica" style="margin-left:6px;">Editar</button>
+        <button class="acao-edicao btn btn-ghost btn-sm" type="button" id="btn-editar-localizacao-fisica" style="margin-left:6px;">Editar</button>
       </span>
     </div>
   </div>
@@ -141,7 +141,7 @@
           <td id="cid-codigo-{{ c.tipo }}">{{ c.cod_cid10 or "-" }}</td>
           <td id="cid-descricao-{{ c.tipo }}">{{ c.dsc_cid10 or "-" }}</td>
           <td class="acoes-linha">
-            <button class="btn btn-outline btn-sm" type="button"
+            <button class="acao-edicao btn btn-outline btn-sm" type="button"
                     onclick='editarCidProntuario({{ c.tipo | tojson }}, {{ c.tipo_label | tojson }}, {{ c.isn_cid10 | tojson }}, {{ c.cod_cid10 | tojson }}, {{ c.dsc_cid10 | tojson }})'>
               Editar
             </button>
@@ -290,6 +290,7 @@
           <table class="tabela-padrao">
             <thead>
               <tr>
+                <th>Código</th>
                 <th>Tipo</th>
                 <th style="width:140px;">Dias</th>
               </tr>
@@ -297,10 +298,11 @@
             <tbody>
               {% for linha in comp.dias_por_tipo %}
               <tr>
+                <td>{{ linha.codigo or "-" }}{% if linha.codigo_e_60 %} <span class="badge badge-unidade" title="Paciente com 60 anos completos até a alta">60+</span>{% endif %}</td>
                 <td>{{ linha.nome }}</td>
                 <td>
                   {% if linha.tipo_diaria_id is not none %}
-                  <input type="number" min="0" class="input-dias-tipo-diaria"
+                  <input type="number" min="0" class="input-dias-tipo-diaria"{% if somente_leitura %} disabled{% endif %}
                          data-tipo-diaria-id="{{ linha.tipo_diaria_id }}"
                          data-acompanhante="{{ '1' if linha.acompanhante else '0' }}"
                          value="{{ linha.dias }}">
@@ -310,12 +312,13 @@
                 </td>
               </tr>
               {% else %}
-              <tr><td colspan="2" class="vazio-estado">Sem dias de internação neste mês.</td></tr>
+              <tr><td colspan="3" class="vazio-estado">Sem dias de internação neste mês.</td></tr>
               {% endfor %}
               <tr class="linha-diaria-acompanhante">
+                <td>{{ comp.diaria_acompanhante_codigo or "-" }}{% if comp.diaria_acompanhante_codigo_e_60 %} <span class="badge badge-unidade" title="Paciente com 60 anos completos até a alta">60+</span>{% endif %}</td>
                 <td>Diária de Acompanhante</td>
                 <td>
-                  <input type="number" min="0" class="input-diaria-acompanhante"
+                  <input type="number" min="0" class="input-diaria-acompanhante"{% if somente_leitura %} disabled{% endif %}
                          id="input-diaria-acompanhante-{{ comp.chave }}"
                          data-ajustada="{{ '1' if comp.diaria_acompanhante_ajustada else '0' }}"
                          value="{{ comp.diaria_acompanhante }}">
@@ -324,7 +327,7 @@
             </tbody>
           </table>
         </div>
-        <button type="button" class="btn btn-primario btn-salvar-valores-faturamento" data-competencia="{{ comp.chave }}">
+        <button type="button" class="acao-edicao btn btn-primario btn-salvar-valores-faturamento" data-competencia="{{ comp.chave }}">
           Salvar Valores
         </button>
       </details>
@@ -365,7 +368,7 @@
         <summary><strong>Resumo de Exames</strong> &middot; {{ comp.resumo_exames | length }} classificação(ões)</summary>
         <div style="margin-top:12px; padding-left:8px;" id="resumo-exames-{{ comp.chave }}">
           {% if prontuario.status_atual not in ('finalizado', 'nac') %}
-          <button class="btn btn-laranja btn-sm btn-inserir-exame-resumo" style="margin-bottom:12px;"
+          <button class="acao-edicao btn btn-laranja btn-sm btn-inserir-exame-resumo" style="margin-bottom:12px;"
                   data-competencia="{{ comp.chave }}" data-competencia-rotulo="{{ comp.competencia }}" type="button">
             {{ icons.icone('plus') }} Inserir Exame
           </button>
@@ -389,14 +392,14 @@
                       {% if ex.inserido %}
                       <span class="badge badge-exame-inserido" title="Inserido manualmente no resumo">Inserido</span>
                       {% if prontuario.status_atual not in ('finalizado', 'nac') %}
-                      <button type="button" class="btn btn-ghost btn-sm btn-remover-exame-inserido"
+                      <button type="button" class="acao-edicao btn btn-ghost btn-sm btn-remover-exame-inserido"
                               data-competencia="{{ comp.chave }}" data-isn-exame="{{ ex.isn_exame }}">Remover</button>
                       {% endif %}
                       {% endif %}
                     </td>
                     <td>
                       {% if ex.isn_exame is not none %}
-                      <input type="number" min="0" class="input-quantidade-exame"
+                      <input type="number" min="0" class="input-quantidade-exame"{% if somente_leitura %} disabled{% endif %}
                              data-isn-exame="{{ ex.isn_exame }}" value="{{ ex.quantidade }}">
                       {% else %}
                       {{ ex.quantidade }}
@@ -413,7 +416,7 @@
           {% endfor %}
           {% if comp.resumo_exames %}
           <p class="texto-suave" style="margin:4px 0 10px;">Exames com quantidade 0 não saem nos relatórios.</p>
-          <button type="button" class="btn btn-primario btn-salvar-quantidade-exames" data-competencia="{{ comp.chave }}">
+          <button type="button" class="acao-edicao btn btn-primario btn-salvar-quantidade-exames" data-competencia="{{ comp.chave }}">
             Salvar Quantidades
           </button>
           {% endif %}
@@ -480,7 +483,7 @@
                 <td>{{ r.palavra }}</td>
                 <td>{{ r.codigo or "-" }}</td>
                 <td>
-                  <input type="number" min="0" class="input-quantidade-prescricao"
+                  <input type="number" min="0" class="input-quantidade-prescricao"{% if somente_leitura %} disabled{% endif %}
                          data-palavra-chave-id="{{ r.palavra_chave_id }}" value="{{ r.quantidade }}">
                 </td>
               </tr>
@@ -491,7 +494,7 @@
           </table>
         </div>
         {% if comp.resumo_prescricao %}
-        <button type="button" class="btn btn-primario btn-salvar-quantidade-prescricao" data-competencia="{{ comp.chave }}" style="margin-top:12px;">
+        <button type="button" class="acao-edicao btn btn-primario btn-salvar-quantidade-prescricao" data-competencia="{{ comp.chave }}" style="margin-top:12px;">
           Salvar Quantidades
         </button>
         {% endif %}
@@ -586,7 +589,7 @@
         <summary><strong>{{ rotulo_proc }}</strong> &middot; <span class="contador-procedimentos" data-competencia="{{ comp.chave }}" data-tipo="{{ tipo_proc }}">{{ procs_tipo | length }}</span> procedimento(s)</summary>
         <div style="margin-top:12px;">
           {% if prontuario.status_atual not in ('finalizado', 'nac') %}
-          <button class="btn btn-laranja btn-sm btn-incluir-procedimento"
+          <button class="acao-edicao btn btn-laranja btn-sm btn-incluir-procedimento"
                   data-competencia="{{ comp.chave }}" data-competencia-rotulo="{{ comp.competencia }}"
                   data-tipo="{{ tipo_proc }}" data-tipo-rotulo="{{ rotulo_proc }}" type="button">
             {{ icons.icone('plus') }} Incluir {{ 'Procedimento' if tipo_proc == 'geral' else rotulo_proc }}
@@ -611,7 +614,7 @@
                   <td>{{ p.quantidade }}</td>
                   <td class="acoes-linha">
                     {% if prontuario.status_atual not in ('finalizado', 'nac') %}
-                    <button type="button" class="btn btn-perigo btn-sm btn-excluir-procedimento" data-item-id="{{ p.id }}">Excluir</button>
+                    <button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-procedimento" data-item-id="{{ p.id }}">Excluir</button>
                     {% else %}
                     -
                     {% endif %}
@@ -722,7 +725,7 @@
   <div class="flex-entre">
     <h3>Pendências do Prontuário</h3>
     {% if prontuario.status_atual not in ('finalizado', 'nac', 'nao_faturado') %}
-    <button class="btn btn-laranja btn-sm" id="btn-nova-pendencia" type="button"{% if parcial %} disabled title="Aguarde o carregamento do formulário"{% endif %}>
+    <button class="acao-edicao btn btn-laranja btn-sm" id="btn-nova-pendencia" type="button"{% if parcial %} disabled title="Aguarde o carregamento do formulário"{% endif %}>
       {{ icons.icone('plus') }} Registrar Pendência
     </button>
     {% endif %}

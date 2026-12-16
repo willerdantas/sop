@@ -95,7 +95,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 function acoesPendencia(p) {
   if (p.status === "aberta" || p.status === "em_analise") {
-    return `<button class="btn btn-primario btn-sm" onclick="resolverPendencia(${esc(p.id)})">Resolver</button>`;
+    return `<button class="acao-edicao btn btn-primario btn-sm" onclick="resolverPendencia(${esc(p.id)})">Resolver</button>`;
   }
   if (p.status === "resolvida") {
     const info = `<div class="texto-suave" style="margin-bottom:6px;">
@@ -103,8 +103,8 @@ function acoesPendencia(p) {
     </div>`;
     if (USUARIO_PERFIL === "operador") return info;
     return `${info}
-      <button class="btn btn-primario btn-sm" onclick="confirmarPendencia(${esc(p.id)})">Confirmar</button>
-      <button class="btn btn-perigo btn-sm" onclick="devolverPendencia(${esc(p.id)})">Devolver</button>`;
+      <button class="acao-edicao btn btn-primario btn-sm" onclick="confirmarPendencia(${esc(p.id)})">Confirmar</button>
+      <button class="acao-edicao btn btn-perigo btn-sm" onclick="devolverPendencia(${esc(p.id)})">Devolver</button>`;
   }
   // confirmada
   return `<span class="texto-suave">${esc(p.usuario_resolucao_nome || "-")} · ${esc(formatarData(p.data_resolucao))}</span>`;

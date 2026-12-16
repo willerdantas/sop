@@ -224,7 +224,7 @@ async function buscarInternacoesPorProntuario() {
         <td class="acoes-linha">
           ${i.status_atual
             ? badgeStatus(i.status_atual)
-            : `<button class="btn btn-laranja btn-sm" onclick="registrarInternacao(${esc(i.isn_internacao_leito)})">Registrar no Fluxo</button>`}
+            : `<button class="acao-edicao btn btn-laranja btn-sm" onclick="registrarInternacao(${esc(i.isn_internacao_leito)})">Registrar no Fluxo</button>`}
         </td>
       </tr>
     `).join("");
@@ -276,8 +276,8 @@ function renderizarTabela(pagina) {
       <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
       <td class="acoes-linha">
         <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise/${esc(p.id)}')">Analisar</button>
-        <button class="btn btn-outline btn-sm" onclick="enviarParaUnidade(${esc(p.id)})">Enviar p/ Unidade</button>
-        <button class="btn btn-primario btn-sm" onclick="enviarParaContasMedicas(${esc(p.id)}, ${esc(p.pendencias_abertas)})">
+        <button class="acao-edicao btn btn-outline btn-sm" onclick="enviarParaUnidade(${esc(p.id)})">Enviar p/ Unidade</button>
+        <button class="acao-edicao btn btn-primario btn-sm" onclick="enviarParaContasMedicas(${esc(p.id)}, ${esc(p.pendencias_abertas)})">
           Enviar p/ Contas Médicas
         </button>
       </td>
@@ -407,8 +407,8 @@ async function carregarAltas(pagina) {
         <td>${badgeDiasAlta(a.dias_desde_alta)}</td>
         <td class="acoes-linha">
           ${a.num_prontuario
-            ? `<button class="btn btn-laranja btn-sm" onclick="abrirModalRegistrarAlta(${esc(a.isn_internacao_leito)})">Registrar no Fluxo</button>`
-            : `<button class="btn btn-ghost btn-sm" disabled title="Sem número de prontuário no sistema hospitalar">Registrar no Fluxo</button>`}
+            ? `<button class="acao-edicao btn btn-laranja btn-sm" onclick="abrirModalRegistrarAlta(${esc(a.isn_internacao_leito)})">Registrar no Fluxo</button>`
+            : `<button class="acao-edicao btn btn-ghost btn-sm" disabled title="Sem número de prontuário no sistema hospitalar">Registrar no Fluxo</button>`}
         </td>
       </tr>
     `).join("");
@@ -488,7 +488,7 @@ function renderizarDevolvidos(pagina) {
           : `<span class="badge badge-ok">Sem pendência</span>`}</td>
       <td>${esc(formatarData(p.entrou_sop_em || p.atualizado_em))}</td>
       <td class="acoes-linha">
-        <button class="btn btn-primario btn-sm" onclick="confirmarRecebimentoSop(${esc(p.id)})">Confirmar Recebimento</button>
+        <button class="acao-edicao btn btn-primario btn-sm" onclick="confirmarRecebimentoSop(${esc(p.id)})">Confirmar Recebimento</button>
       </td>
     </tr>
   `).join("");

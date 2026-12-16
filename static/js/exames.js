@@ -121,7 +121,7 @@ function linhaExame(ex) {
     : "-";
   return `
     <tr${ex.no_relatorio ? ' class="exame-no-relatorio"' : ""}>
-      <td><input type="checkbox" id="${id}" data-isn-exame="${esc(ex.isn_exame)}"${ex.no_relatorio ? " checked" : ""}
+      <td><input type="checkbox" id="${id}" data-isn-exame="${esc(ex.isn_exame)}"${ex.no_relatorio ? " checked" : ""}${somenteLeitura() ? " disabled" : ""}
            aria-label="Incluir ${esc(ex.dsc_exame || "exame")} no relatório"></td>
       <td>${esc(ex.isn_exame)}</td>
       <td><label for="${id}" style="cursor:pointer;"><strong>${esc(ex.dsc_exame || "Sem nome")}</strong></label></td>

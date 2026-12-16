@@ -89,7 +89,7 @@ function renderizarEnviados(pagina) {
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
       <td class="acoes-linha">
-        <button class="btn btn-primario btn-sm" onclick="confirmarRecebimentoUnidade(${esc(p.id)})">Recebido</button>
+        <button class="acao-edicao btn btn-primario btn-sm" onclick="confirmarRecebimentoUnidade(${esc(p.id)})">Recebido</button>
       </td>
     </tr>
   `).join("");
@@ -138,7 +138,7 @@ function renderizarTabela(pagina) {
       <td>${formatarTimerHorasUteis(p.horas_uteis_na_unidade)}</td>
       <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
       <td class="acoes-linha">
-        <button class="btn btn-primario btn-sm" onclick="enviarParaSOP(${esc(p.id)})">Enviar p/ SOP</button>
+        <button class="acao-edicao btn btn-primario btn-sm" onclick="enviarParaSOP(${esc(p.id)})">Enviar p/ SOP</button>
       </td>
     </tr>
   `).join("");
@@ -195,7 +195,7 @@ function renderizarPendenciasUnidade(pagina) {
       <td class="acoes-linha">
         ${p.status === "resolvida"
           ? `<span class="texto-suave">Aguardando confirmação do SOP</span>`
-          : `<button class="btn btn-primario btn-sm" onclick="resolverPendenciaUnidade(${esc(p.id)})">Resolver</button>`}
+          : `<button class="acao-edicao btn btn-primario btn-sm" onclick="resolverPendenciaUnidade(${esc(p.id)})">Resolver</button>`}
       </td>
     </tr>
   `).join("");

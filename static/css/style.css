@@ -1184,3 +1184,12 @@ table.tabela-padrao tbody tr td input[type="checkbox"][data-isn-exame] { width: 
   width: 14px;
   height: 14px;
 }
+
+/* Botoes que gravam: somem para perfis sem a permissao "Incluir e editar". */
+body.somente-leitura .acao-edicao { display: none !important; }
+
+/* Aviso para perfis sem a permissao "Incluir e editar" (somente visualizar). */
+.aviso-somente-leitura {
+  background: #FFF8E1; border: 1px solid #FFE082; color: #6D4C00;
+  border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 13.5px;
+}
