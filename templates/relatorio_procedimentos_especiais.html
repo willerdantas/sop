@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Procedimentos Especiais · Prontuário {{ prontuario.numero_prontuario }}</title>
+{% include "_relatorio_estilo.html" %}
+</head>
+<body>
+
+<div class="barra-acoes">
+  <button type="button" onclick="window.print()">Imprimir / Salvar PDF</button>
+</div>
+
+<img src="{{ url_for('static', filename='img/' + logo_paginas) }}" alt="Logo" class="logo-relatorio">
+
+<h1>Relatório de Procedimentos Especiais</h1>
+<p class="subtitulo">Prontuário {{ prontuario.numero_prontuario }} · {{ prontuario.paciente_nome }}{% if competencia %} · Competência: {{ competencia }}{% endif %}</p>
+
+{% include "_relatorio_dados_prontuario.html" %}
+
+<div class="lado-a-lado">
+<div>
+<h2>Diárias de Internação</h2>
+<table>
+  <thead>
+    <tr><th>Tipo</th><th>Diárias</th></tr>
+  </thead>
+  <tbody>
+    {% for linha in dias_por_tipo %}
+    <tr>
+      <td>{{ linha.nome }}</td>
+      <td>{{ linha.dias }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="2" class="vazio">Sem diárias de internação.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<div>
+<h2>Diárias de Acompanhante</h2>
+<table>
+  <thead>
+    <tr><th>Tipo</th><th>Diárias</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Diária de Acompanhante</td>
+      <td>{{ diaria_acompanhante }}</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+</div>
+
+<h2>Exames</h2>
+<table>
+  <thead>
+    <tr><th>Exame</th><th>Classificação</th><th>Solicitante</th><th>Data de Solicitação</th><th>Data de Realização</th></tr>
+  </thead>
+  <tbody>
+    {% for ex in exames %}
+    <tr>
+      <td>{{ ex.dsc_exame or "-" }}</td>
+      <td>{{ ex.classificacao or "Sem classificação" }}</td>
+      <td>{{ ex.solicitante_nome | profissional_br(ex.solicitante_conselho, ex.solicitante_num_conselho) }}</td>
+      <td>{{ ex.dat_solicitacao | data_br }}</td>
+      <td>{{ ex.dat_realizacao | data_br }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="vazio">Nenhum exame solicitado (não cancelado).</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<h2>Prescrições</h2>
+<table>
+  <thead>
+    <tr><th>Data</th><th>Itens Prescritos</th><th>Prescrito por</th><th>Aprazado por</th></tr>
+  </thead>
+  <tbody>
+    {% for p in prescricoes %}
+    <tr>
+      <td>{{ p.dat_prescricao | data_br }}</td>
+      <td>
+        <ul class="lista-itens">
+          {% for item in p.itens %}
+          <li>{{ item.texto }}{% if item.codigo %} ({{ item.codigo }}){% endif %}</li>
+          {% endfor %}
+        </ul>
+      </td>
+      <td>{{ p.profissional_nome | profissional_br(p.profissional_conselho, p.profissional_num_conselho) }}</td>
+      <td>{{ p.aprazamento_nome | profissional_br(p.aprazamento_conselho, p.aprazamento_num_conselho) }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4" class="vazio">Nenhuma prescrição com palavra-chave.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<div class="assinatura">
+  <div class="campo-assinatura">
+    <div class="linha">&nbsp;</div>
+    <div class="rotulo">Assinatura e Carimbo do Médico Responsável</div>
+  </div>
+</div>
+<p class="rodape-geracao">Relatório gerado em {{ gerado_em.strftime('%d/%m/%Y %H:%M') }}</p>
+
+</body>
+</html>

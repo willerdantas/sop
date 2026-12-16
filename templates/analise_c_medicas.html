@@ -22,6 +22,9 @@
       <a class="btn btn-outline btn-sm" href="{{ url_for('resumo_prontuario_contas_medicas', prontuario_id=prontuario.id) }}" target="_blank">
         {{ icons.icone('file-check') }} Gerar Resumo
       </a>
+      <a class="btn btn-outline btn-sm" href="{{ url_for('procedimentos_especiais_prontuario_contas_medicas', prontuario_id=prontuario.id) }}" target="_blank">
+        {{ icons.icone('file-check') }} Procedimentos Especiais
+      </a>
       {% if prontuario.status_atual not in ('finalizado', 'nac', 'nao_faturado') %}
       {% if prontuario.status_atual not in ('auditoria', 'digitacao') %}
       <button class="btn btn-primario btn-sm" id="btn-enviar-sop">Devolver para o SOP</button>
@@ -275,6 +278,9 @@
         </a>
         <a class="btn btn-outline btn-sm" href="{{ url_for('resumo_competencia_contas_medicas', prontuario_id=prontuario.id, competencia=comp.chave) }}" target="_blank">
           {{ icons.icone('file-check') }} Gerar Resumo
+        </a>
+        <a class="btn btn-outline btn-sm" href="{{ url_for('procedimentos_especiais_competencia_contas_medicas', prontuario_id=prontuario.id, competencia=comp.chave) }}" target="_blank">
+          {{ icons.icone('file-check') }} Procedimentos Especiais
         </a>
       </p>
 

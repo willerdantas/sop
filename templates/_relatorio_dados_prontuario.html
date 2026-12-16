@@ -1,0 +1,15 @@
+{# Secao "Dados do Prontuário" comum aos relatorios impressos. #}
+<h2>Dados do Prontuário</h2>
+<div class="grid-dados">
+  <div class="item"><label>Nº Prontuário</label><span>{{ prontuario.numero_prontuario }}</span></div>
+  <div class="item"><label>Paciente</label><span>{{ prontuario.paciente_nome }}</span></div>
+  <div class="item"><label>Unidade</label><span>{{ prontuario.unidade_nome or "-" }}</span></div>
+  <div class="item"><label>Data de Nascimento</label><span>{{ dat_nascimento | data_br }}</span></div>
+  <div class="item"><label>Idade</label><span>{% if idade %}{{ idade.anos }}a {{ idade.meses }}m {{ idade.dias }}d{% else %}-{% endif %}</span></div>
+  <div class="item"><label>Nome da Mãe</label><span>{{ dsc_mae or "-" }}</span></div>
+  <div class="item"><label>CPF</label><span>{{ num_cpf or "-" }}</span></div>
+  <div class="item"><label>CNS</label><span>{{ num_cns or "-" }}</span></div>
+  <div class="item"><label>Data de Internação</label><span>{{ prontuario.data_internacao | data_br }}</span></div>
+  <div class="item"><label>Data de Alta</label><span>{{ prontuario.data_alta | data_br }}</span></div>
+  <div class="item"><label>Destino</label><span>{{ prontuario.destino or "-" }}</span></div>
+</div>

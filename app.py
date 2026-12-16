@@ -1979,6 +1979,8 @@ ENDPOINT_PARA_PAGINAS = {
     "resumo_competencia_contas_medicas": ("contas_medicas", "nac"),
     "relatorio_prontuario_contas_medicas": ("contas_medicas", "nac"),
     "resumo_prontuario_contas_medicas": ("contas_medicas", "nac"),
+    "procedimentos_especiais_prontuario_contas_medicas": ("contas_medicas", "nac"),
+    "procedimentos_especiais_competencia_contas_medicas": ("contas_medicas", "nac"),
     "api_listar_prontuarios": ("sop", "unidade", "contas_medicas", "nac", "localizacao_prontuario"),
     "api_obter_prontuario": ("sop", "unidade", "contas_medicas", "nac"),
     "api_buscar_internacoes_prontuario": ("sop", "contas_medicas"),
@@ -2963,6 +2965,38 @@ def register_routes(app):
             modo=modo, gerado_em=agora_local(),
         )
 
+    def _renderizar_procedimentos_especiais(contexto, competencias, prescricoes, exames, competencia=None):
+        """Relatorio de Procedimentos Especiais (ver
+        templates/relatorio_procedimentos_especiais.html): dados do
+        prontuario, prescricoes so com os itens que tem palavra-chave (com
+        quem prescreveu e quem aprazou) e os exames solicitados e nao
+        cancelados (todos, nao so os marcados na tela Exames), seguidos da
+        assinatura do medico responsavel. Diarias de internacao (por tipo) e
+        de acompanhante vem das competencias passadas, somadas quando ha mais
+        de uma (com os ajustes salvos na analise). competencia: rotulo do mes
+        quando o relatorio e de uma competencia so (None = internacao inteira)."""
+        dias_por_tipo = {}
+        for comp in competencias:
+            for linha in comp["dias_por_tipo"]:
+                total = dias_por_tipo.setdefault(linha["tipo_diaria_id"], {"nome": linha["nome"], "dias": 0})
+                total["dias"] += linha["dias"] or 0
+        prescricoes_palavra_chave = []
+        for p in prescricoes:
+            itens = [item for item in p["itens"] if item["faturamento"]]
+            if itens:
+                prescricoes_palavra_chave.append({**p, "itens": itens})
+        return render_template(
+            "relatorio_procedimentos_especiais.html",
+            prontuario=contexto["prontuario"],
+            dat_nascimento=contexto["dat_nascimento"], idade=contexto["idade"],
+            dsc_mae=contexto["dsc_mae"], num_cpf=contexto["num_cpf"], num_cns=contexto["num_cns"],
+            dias_por_tipo=list(dias_por_tipo.values()),
+            diaria_acompanhante=sum(comp["diaria_acompanhante"] or 0 for comp in competencias),
+            prescricoes=prescricoes_palavra_chave,
+            exames=[ex for ex in exames if not ex.get("dat_cancelamento")],
+            competencia=competencia, gerado_em=agora_local(),
+        )
+
     def _montar_relatorio_competencia(prontuario_id, competencia, modo):
         if not COMPETENCIA_VALIDA.match(competencia):
             flash("Competência inválida.", "erro")
@@ -2974,12 +3008,18 @@ def register_routes(app):
         if comp is None:
             flash("Não há dados para essa competência.", "erro")
             return redirect(url_for("analise_c_medicas_prontuario", prontuario_id=prontuario_id))
+        if modo == "especiais":
+            return _renderizar_procedimentos_especiais(
+                contexto, [comp], comp["prescricoes"], comp["exames"], comp["competencia"])
         return _renderizar_relatorio(contexto, [comp], modo)
 
     def _montar_relatorio_prontuario(prontuario_id, modo):
         contexto = montar_contexto_analise(prontuario_id, "contas_medicas")
         if contexto is None:
             return redirect(url_for("contas_medicas"))
+        if modo == "especiais":
+            return _renderizar_procedimentos_especiais(
+                contexto, contexto["competencias"], contexto["prescricoes"], contexto["exames"])
         return _renderizar_relatorio(contexto, contexto["competencias"], modo)
 
     @app.route("/analise_c_medicas/<int:prontuario_id>/relatorio/<competencia>")
@@ -3001,6 +3041,16 @@ def register_routes(app):
     @login_required
     def resumo_prontuario_contas_medicas(prontuario_id):
         return _montar_relatorio_prontuario(prontuario_id, "resumo")
+
+    @app.route("/analise_c_medicas/<int:prontuario_id>/procedimentos-especiais")
+    @login_required
+    def procedimentos_especiais_prontuario_contas_medicas(prontuario_id):
+        return _montar_relatorio_prontuario(prontuario_id, "especiais")
+
+    @app.route("/analise_c_medicas/<int:prontuario_id>/procedimentos-especiais/<competencia>")
+    @login_required
+    def procedimentos_especiais_competencia_contas_medicas(prontuario_id, competencia):
+        return _montar_relatorio_competencia(prontuario_id, competencia, "especiais")
 
     @app.route("/painel")
     @login_required

@@ -4,58 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Relatório · Prontuário {{ prontuario.numero_prontuario }}</title>
-<style>
-  * { box-sizing: border-box; }
-  body {
-    font-family: Arial, Helvetica, sans-serif;
-    color: #1a1a1a;
-    margin: 0;
-    padding: 25px 32.5px;
-    font-size: 11.5px;
-    line-height: 1.4;
-  }
-  .barra-acoes { text-align: right; margin-bottom: 16px; }
-  .barra-acoes button {
-    background: #00A1A2; color: #fff; border: none; border-radius: 6px;
-    padding: 8px 16px; font-size: 12px; font-weight: 600; cursor: pointer;
-  }
-  h1 { font-size: 16px; margin: 0 0 1px; }
-  h2 { font-size: 12.5px; margin: 12px 0 5px; border-bottom: 2px solid #00A1A2; padding-bottom: 2px; }
-  .subtitulo { color: #666; font-size: 11px; margin: 0 0 6px; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 3.5px; }
-  th, td { border: 1px solid #ccc; padding: 4px 7px; text-align: left; font-size: 11px; vertical-align: top; }
-  th { background: #f2f4f4; font-weight: 700; }
-  .vazio { color: #888; font-style: italic; font-size: 11px; padding: 4px 2px; }
-  .grid-dados {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px 18px;
-    margin-bottom: 3.5px;
-  }
-  .grid-dados .item label {
-    display: block; font-size: 9.5px; color: #666; text-transform: uppercase;
-    letter-spacing: 0.03em; margin-bottom: 2px;
-  }
-  .grid-dados .item span { font-size: 11.5px; font-weight: 600; }
-  .lista-itens { margin: 3.5px 0 0; padding-left: 14.5px; }
-  .lista-itens li { margin-bottom: 2px; }
-  .assinatura {
-    margin-top: 28px;
-    display: flex;
-    justify-content: center;
-  }
-  .assinatura .campo-assinatura { width: 252px; text-align: center; }
-  .assinatura .linha { border-top: 1px solid #333; margin-bottom: 5.5px; }
-  .assinatura .rotulo { font-size: 11px; color: #444; }
-  .rodape-geracao { margin-top: 5px; font-size: 10px; color: #777; text-align: right; }
-
-  /* Duas tabelas pequenas lado a lado (ex.: diarias no resumo). */
-  .lado-a-lado { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
-  .logo-relatorio { max-height: 64px; max-width: 220px; object-fit: contain; display: block; margin-bottom: 6px; }
-
-  @media print {
-    .barra-acoes { display: none; }
-    body { padding: 0 14.5px; }
-  }
-</style>
+{% include "_relatorio_estilo.html" %}
 </head>
 <body>
 
@@ -92,20 +41,7 @@
 <h1>Relatório de Auditoria</h1>
 <p class="subtitulo">Prontuário {{ prontuario.numero_prontuario }} · {{ prontuario.paciente_nome }}</p>
 
-<h2>Dados do Prontuário</h2>
-<div class="grid-dados">
-  <div class="item"><label>Nº Prontuário</label><span>{{ prontuario.numero_prontuario }}</span></div>
-  <div class="item"><label>Paciente</label><span>{{ prontuario.paciente_nome }}</span></div>
-  <div class="item"><label>Unidade</label><span>{{ prontuario.unidade_nome or "-" }}</span></div>
-  <div class="item"><label>Data de Nascimento</label><span>{{ dat_nascimento | data_br }}</span></div>
-  <div class="item"><label>Idade</label><span>{% if idade %}{{ idade.anos }}a {{ idade.meses }}m {{ idade.dias }}d{% else %}-{% endif %}</span></div>
-  <div class="item"><label>Nome da Mãe</label><span>{{ dsc_mae or "-" }}</span></div>
-  <div class="item"><label>CPF</label><span>{{ num_cpf or "-" }}</span></div>
-  <div class="item"><label>CNS</label><span>{{ num_cns or "-" }}</span></div>
-  <div class="item"><label>Data de Internação</label><span>{{ prontuario.data_internacao | data_br }}</span></div>
-  <div class="item"><label>Data de Alta</label><span>{{ prontuario.data_alta | data_br }}</span></div>
-  <div class="item"><label>Destino</label><span>{{ prontuario.destino or "-" }}</span></div>
-</div>
+{% include "_relatorio_dados_prontuario.html" %}
 
 <h2>CID</h2>
 <table>
