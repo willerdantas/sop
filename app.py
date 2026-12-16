@@ -5660,18 +5660,78 @@ def register_routes(app):
     def buscar_analisados_por_dia(etapa, data_inicio, data_fim):
         """Quantidade de analises concluidas (data_fim) por dia e por
         usuario, dentro do periodo - para o grafico de barras empilhadas
-        (uma faixa por usuario) com uma linha de total por dia. Inclui o
-        perfil do usuario (ex: "faturista"/"auditor_c_med" em Contas
-        Medicas), para paginas que separam o grafico por perfil."""
+        (uma faixa por usuario) com uma linha de total por dia."""
         return db.query("""
             SELECT to_char(ap.data_fim, 'YYYY-MM-DD') AS dia, u.nome AS usuario,
-                   u.perfil AS perfil, COUNT(*) AS total
+                   COUNT(*) AS total
             FROM analises_prontuario ap
             JOIN usuarios u ON u.id = ap.usuario_id
             WHERE ap.etapa = %s AND ap.data_fim::date BETWEEN %s AND %s
-            GROUP BY dia, usuario, perfil
+            GROUP BY dia, usuario
             ORDER BY dia, usuario
         """, (etapa, data_inicio, data_fim))
+
+    def buscar_producao_usuarios_contas_medicas(data_inicio, data_fim):
+        """Producao por usuario em Contas Medicas. "em_analise" e a carteira
+        ATUAL (nao depende do periodo): prontuarios em Faturamento, Auditoria,
+        Conferencia de Nota e Digitacao atribuidos ao usuario, com a mesma
+        regra de responsavel_atual_prontuario. "faturados" e "nao_faturados"
+        sao os prontuarios que ele enviou, no periodo, para Digitacao e para
+        Nao Faturado (cada prontuario conta uma vez; troca de responsavel,
+        origem = destino, nao e envio)."""
+        return db.query("""
+            WITH atribuidos AS (
+                SELECT CASE p.status_atual
+                           WHEN 'auditoria' THEN p.auditoria_analisado_usuario_id
+                           WHEN 'conferencia_nota' THEN p.conferencia_nota_analisado_usuario_id
+                           ELSE (SELECT m.usuario_id FROM movimentacoes m
+                                 WHERE m.prontuario_id = p.id AND m.destino = p.status_atual
+                                   AND (p.status_atual <> 'pronto_faturamento'
+                                        OR m.origem NOT IN ('auditoria', 'conferencia_nota'))
+                                 ORDER BY m.data_movimentacao DESC, m.id DESC LIMIT 1)
+                       END AS usuario_id
+                FROM prontuarios p
+                WHERE p.status_atual IN ('pronto_faturamento', 'auditoria', 'conferencia_nota', 'digitacao')
+            ), carteira AS (
+                SELECT usuario_id, COUNT(*) AS em_analise FROM atribuidos GROUP BY usuario_id
+            ), envios AS (
+                SELECT usuario_id,
+                       COUNT(DISTINCT prontuario_id) FILTER (WHERE destino = 'digitacao') AS faturados,
+                       COUNT(DISTINCT prontuario_id) FILTER (WHERE destino = 'nao_faturado') AS nao_faturados
+                FROM movimentacoes
+                WHERE destino IN ('digitacao', 'nao_faturado') AND origem <> destino
+                  AND data_movimentacao >= %s AND data_movimentacao < %s
+                GROUP BY usuario_id
+            )
+            SELECT u.nome, COALESCE(c.em_analise, 0) AS em_analise,
+                   COALESCE(e.faturados, 0) AS faturados, COALESCE(e.nao_faturados, 0) AS nao_faturados
+            FROM usuarios u
+            LEFT JOIN carteira c ON c.usuario_id = u.id
+            LEFT JOIN envios e ON e.usuario_id = u.id
+            WHERE c.usuario_id IS NOT NULL OR e.usuario_id IS NOT NULL
+            ORDER BY u.nome
+        """, (data_inicio, data_fim + timedelta(days=1)))
+
+    def buscar_producao_contas_medicas_por_dia(data_inicio, data_fim):
+        """Producao diaria de Contas Medicas por usuario, em prontuarios
+        distintos no dia. "tipo": "digitacao" = enviados para Digitacao;
+        "auditoria"/"conferencia_nota" = devolvidos ao Faturamento a partir
+        dessas etapas; "faturado" = marcados como Faturado a partir da
+        Digitacao. Inclui o perfil, para o grafico so dos faturistas."""
+        return db.query("""
+            SELECT to_char(m.data_movimentacao, 'YYYY-MM-DD') AS dia, u.nome AS usuario, u.perfil AS perfil,
+                   CASE m.destino WHEN 'digitacao' THEN 'digitacao' WHEN 'finalizado' THEN 'faturado'
+                        ELSE m.origem END AS tipo,
+                   COUNT(DISTINCT m.prontuario_id) AS total
+            FROM movimentacoes m
+            JOIN usuarios u ON u.id = m.usuario_id
+            WHERE ((m.destino = 'digitacao' AND m.origem <> 'digitacao')
+                   OR (m.destino = 'pronto_faturamento' AND m.origem IN ('auditoria', 'conferencia_nota'))
+                   OR (m.destino = 'finalizado' AND m.origem = 'digitacao'))
+              AND m.data_movimentacao >= %s AND m.data_movimentacao < %s
+            GROUP BY 1, 2, 3, 4
+            ORDER BY 1, 2, 4
+        """, (data_inicio, data_fim + timedelta(days=1)))
 
     def buscar_envios_contas_medicas_por_dia(data_inicio, data_fim):
         """Prontuarios enviados pelo SOP para Contas Medicas por dia do envio
@@ -5755,8 +5815,8 @@ def register_routes(app):
         data_inicio, data_fim = periodo_painel_monitoramento()
         return jsonify({
             "por_status": montar_resumo_status_prontuarios(),
-            "usuarios": buscar_usuarios_analise("contas_medicas", data_inicio, data_fim),
-            "por_dia": buscar_analisados_por_dia("contas_medicas", data_inicio, data_fim),
+            "usuarios": buscar_producao_usuarios_contas_medicas(data_inicio, data_fim),
+            "por_dia": buscar_producao_contas_medicas_por_dia(data_inicio, data_fim),
             "data_inicio": data_inicio.isoformat(), "data_fim": data_fim.isoformat(),
         })
 

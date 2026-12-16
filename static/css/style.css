@@ -490,6 +490,8 @@ ul { list-style: none; margin: 0; padding: 0; }
   transition: opacity var(--transicao-padrao);
 }
 .sidebar.expandida .sidebar-item span { opacity: 1; }
+/* Rotulo em duas linhas so com o menu aberto (recolhido, manteria o item alto). */
+.sidebar:not(.expandida) .sidebar-item br { display: none; }
 
 .sidebar-item:hover { background: rgba(255,255,255,0.08); color: #fff; }
 

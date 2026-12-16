@@ -1,10 +1,10 @@
 /**
  * painel_monitoramento.js
  * Quantidade de prontuarios por status (sempre atual, sem filtro de data),
- * totais por usuario no periodo filtrado (em andamento/concluidas) e
- * grafico diario de prontuarios analisados. Compartilhado pelas paginas de
- * monitoramento do SOP e de Contas Medicas - cada uma define
- * PAINEL_MONITORAMENTO_URL com seu endpoint.
+ * totais por usuario e grafico diario de prontuarios analisados.
+ * Compartilhado pelas paginas de monitoramento do SOP e de Contas Medicas -
+ * cada uma define PAINEL_MONITORAMENTO_URL com seu endpoint (Contas Medicas
+ * define tambem COLUNAS_USUARIOS_MONITORAMENTO, os totais da tabela).
  */
 
 const DIAS_PERIODO_PADRAO = 30;
@@ -127,6 +127,8 @@ function renderizarStatus(lista) {
 }
 
 function renderizarUsuarios(lista, dataInicio, dataFim) {
+  const colunas = typeof COLUNAS_USUARIOS_MONITORAMENTO !== "undefined"
+    ? COLUNAS_USUARIOS_MONITORAMENTO : ["em_analise", "analisados"];
   const rotulo = document.getElementById("rotulo-periodo-usuarios");
   if (rotulo && dataInicio && dataFim) {
     rotulo.textContent = `· ${formatarDataSimples(dataInicio)} a ${formatarDataSimples(dataFim)}`;
@@ -134,14 +136,13 @@ function renderizarUsuarios(lista, dataInicio, dataFim) {
 
   const tbody = document.getElementById("tbody-usuarios-monitoramento");
   if (!lista.length) {
-    tbody.innerHTML = `<tr><td colspan="3" class="vazio-estado">Nenhuma análise registrada neste período.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${colunas.length + 1}" class="vazio-estado">Nenhuma análise registrada neste período.</td></tr>`;
     return;
   }
   tbody.innerHTML = lista.map((u) => `
     <tr>
       <td><strong>${esc(u.nome)}</strong></td>
-      <td>${esc(u.em_analise)}</td>
-      <td>${esc(u.analisados)}</td>
+      ${colunas.map((c) => `<td>${esc(u[c])}</td>`).join("")}
     </tr>
   `).join("");
 }
@@ -159,8 +160,9 @@ const graficosAnalisesDia = {};
 
 /** Barras empilhadas (uma faixa por usuario) + linha de total por dia, com
  * os valores do total sempre visiveis (nao so ao passar o mouse). Desenha
- * no canvas indicado por "canvasId" (destroi e recria a cada chamada). */
-function montarGraficoPorDia(canvasId, linhas) {
+ * no canvas indicado por "canvasId" (destroi e recria a cada chamada).
+ * "todosUsuarios" fixa a cor de cada usuario entre os graficos da pagina. */
+function montarGraficoPorDia(canvasId, linhas, todosUsuarios) {
   const canvas = document.getElementById(canvasId);
   if (!canvas || typeof Chart === "undefined") return;
 
@@ -168,25 +170,37 @@ function montarGraficoPorDia(canvasId, linhas) {
     graficosAnalisesDia[canvasId].destroy();
     graficosAnalisesDia[canvasId] = null;
   }
-  if (!linhas.length) {
-    canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
-    return;
+  let vazio = canvas.parentElement.querySelector(".grafico-vazio");
+  if (!vazio) {
+    vazio = document.createElement("p");
+    vazio.className = "grafico-vazio vazio-estado";
+    vazio.textContent = "Nenhum prontuário no período.";
+    canvas.after(vazio);
   }
+  vazio.hidden = linhas.length > 0;
+  canvas.hidden = !linhas.length;
+  if (!linhas.length) return;
 
   const dias = [...new Set(linhas.map((l) => l.dia))].sort();
   const usuarios = [...new Set(linhas.map((l) => l.usuario))].sort();
-  const mapa = new Map(linhas.map((l) => [`${l.dia}|${l.usuario}`, l.total]));
+  const cores = todosUsuarios || usuarios;
+  // Soma: o mesmo usuario pode ter mais de uma linha no dia (um por tipo).
+  const mapa = new Map();
+  linhas.forEach((l) => {
+    const chave = `${l.dia}|${l.usuario}`;
+    mapa.set(chave, (mapa.get(chave) || 0) + Number(l.total));
+  });
 
   const totalMaximo = Math.max(
     ...dias.map((dia) => usuarios.reduce((soma, usuario) => soma + (mapa.get(`${dia}|${usuario}`) || 0), 0)),
     1
   );
 
-  const datasetsUsuarios = usuarios.map((usuario, i) => ({
+  const datasetsUsuarios = usuarios.map((usuario) => ({
     type: "bar",
     label: usuario,
     data: dias.map((dia) => mapa.get(`${dia}|${usuario}`) || 0),
-    backgroundColor: CORES_GRAFICO_USUARIOS[i % CORES_GRAFICO_USUARIOS.length],
+    backgroundColor: CORES_GRAFICO_USUARIOS[cores.indexOf(usuario) % CORES_GRAFICO_USUARIOS.length],
     stack: "dias",
     order: 2,
     maxBarThickness: 26,
@@ -326,16 +340,16 @@ function renderizarEnviosContasMedicas(linhas, dataInicio, dataFim) {
   });
 }
 
-/** SOP tem um unico grafico com todos os usuarios; Contas Medicas separa em
- * dois (faturista/auditor_c_med), um grafico por perfil. */
+/** SOP tem um unico grafico com todos os usuarios. Contas Medicas tem o geral
+ * e um por producao: faturista (enviados para Digitacao pelo perfil), auditor
+ * e conferencia de nota (devolvidos ao Faturamento a partir dessas etapas) e
+ * digitacao (marcados como Faturado a partir da Digitacao). */
 function renderizarGraficoPorDia(linhas) {
-  if (document.getElementById("grafico-analises-dia")) {
-    montarGraficoPorDia("grafico-analises-dia", linhas);
-  }
-  if (document.getElementById("grafico-analises-dia-faturista")) {
-    montarGraficoPorDia("grafico-analises-dia-faturista", linhas.filter((l) => l.perfil === "faturista"));
-  }
-  if (document.getElementById("grafico-analises-dia-auditor")) {
-    montarGraficoPorDia("grafico-analises-dia-auditor", linhas.filter((l) => l.perfil === "auditor_c_med"));
-  }
+  const todosUsuarios = [...new Set(linhas.map((l) => l.usuario))].sort();
+  const montar = (canvasId, filtro) => montarGraficoPorDia(canvasId, linhas.filter(filtro), todosUsuarios);
+  montar("grafico-analises-dia", () => true);
+  montar("grafico-analises-dia-faturista", (l) => l.tipo === "digitacao" && l.perfil === "faturista");
+  montar("grafico-analises-dia-auditor", (l) => l.tipo === "auditoria");
+  montar("grafico-analises-dia-conferencia", (l) => l.tipo === "conferencia_nota");
+  montar("grafico-analises-dia-digitacao", (l) => l.tipo === "faturado");
 }
