@@ -3041,7 +3041,8 @@ def register_routes(app):
         cancelados (todos, nao so os marcados na tela Exames), seguidos da
         assinatura do medico responsavel. Diarias de internacao (por tipo) e
         de acompanhante vem das competencias passadas, somadas quando ha mais
-        de uma (com os ajustes salvos na analise). competencia: rotulo do mes
+        de uma (com os ajustes salvos na analise), assim como os resumos de
+        exames e de prescricao; linhas zeradas nao saem. competencia: rotulo do mes
         quando o relatorio e de uma competencia so (None = internacao inteira)."""
         dias_por_tipo = {}
         for comp in competencias:
@@ -3057,6 +3058,23 @@ def register_routes(app):
                     (p["tipo"], p["codigo"], p["descricao"]),
                     {"tipo": p["tipo"], "codigo": p["codigo"], "descricao": p["descricao"], "quantidade": 0})
                 linha["quantidade"] += p["quantidade"] or 0
+        # Resumos: os da analise (com os ajustes salvos), somados entre as competencias.
+        resumo_exames, resumo_prescricao = {}, {}
+        for comp in competencias:
+            for grupo in comp["resumo_exames"]:
+                for ex in grupo["exames"]:
+                    linha = resumo_exames.setdefault(
+                        (grupo["nome"], ex["nome"]),
+                        {"classificacao": grupo["nome"], "nome": ex["nome"], "quantidade": 0})
+                    linha["quantidade"] += ex["quantidade"] or 0
+            for r in comp["resumo_prescricao"]:
+                linha = resumo_prescricao.setdefault(
+                    r["palavra_chave_id"], {"palavra": r["palavra"], "codigo": r["codigo"], "quantidade": 0})
+                linha["quantidade"] += r["quantidade"] or 0
+
+        def sem_zerados(linhas, campo="quantidade"):
+            return [linha for linha in linhas if linha[campo] > 0]
+
         prescricoes_palavra_chave = []
         for p in prescricoes:
             itens = [item for item in p["itens"] if item["faturamento"]]
@@ -3067,8 +3085,10 @@ def register_routes(app):
             prontuario=contexto["prontuario"],
             dat_nascimento=contexto["dat_nascimento"], idade=contexto["idade"],
             dsc_mae=contexto["dsc_mae"], num_cpf=contexto["num_cpf"], num_cns=contexto["num_cns"],
-            procedimentos=list(procedimentos.values()),
-            dias_por_tipo=list(dias_por_tipo.values()),
+            procedimentos=sem_zerados(procedimentos.values()),
+            dias_por_tipo=sem_zerados(dias_por_tipo.values(), "dias"),
+            resumo_exames=sem_zerados(resumo_exames[chave] for chave in sorted(resumo_exames)),
+            resumo_prescricao=sorted(sem_zerados(resumo_prescricao.values()), key=lambda r: r["palavra"]),
             diaria_acompanhante=sum(comp["diaria_acompanhante"] or 0 for comp in competencias),
             # O codigo e o mesmo em todas as competencias (idade ate a alta).
             diaria_acompanhante_codigo=competencias[0]["diaria_acompanhante_codigo"] if competencias else None,
