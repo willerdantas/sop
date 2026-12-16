@@ -417,7 +417,7 @@ function celulaRelatoriosCM(p) {
   return `<td class="acoes-linha">
         ${link("relatorio", "Relatório")}
         ${link("resumo", "Resumo")}
-        ${link("procedimentos-especiais", "Procedimentos Especiais")}
+        ${link("procedimentos-especiais", "Procedimentos <br>Especiais")}
       </td>`;
 }
 
