@@ -8,6 +8,15 @@ document.addEventListener("DOMContentLoaded", () => {
   carregarPalavrasChaveEvolucao();
   carregarConselhos();
 
+  document.querySelectorAll(".aba-botao[data-aba]").forEach((botao) => {
+    botao.addEventListener("click", () => alternarAbaEvolucoes(botao.dataset.aba));
+  });
+
+  document.getElementById("form-busca-evolucoes").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    await buscarEvolucoes();
+  });
+
   document.getElementById("btn-nova-palavra-chave-evolucao").addEventListener("click", () => {
     const form = document.getElementById("form-palavra-chave-evolucao");
     form.reset();
@@ -102,5 +111,51 @@ async function ativarPalavraChaveEvolucao(id) {
     carregarPalavrasChaveEvolucao();
   } catch (e) {
     alert(e.message);
+  }
+}
+
+function alternarAbaEvolucoes(aba) {
+  document.querySelectorAll(".aba-botao[data-aba]").forEach((botao) => {
+    botao.classList.toggle("ativa", botao.dataset.aba === aba);
+  });
+  document.getElementById("aba-palavras-chave").style.display = aba === "palavras-chave" ? "" : "none";
+  document.getElementById("aba-consulta-evolucoes").style.display = aba === "consulta-evolucoes" ? "" : "none";
+}
+
+/** Consulta livre nas evolucoes do sistema hospitalar (ultimos 90 dias). O
+ * trecho vem do servidor como texto e o termo e destacado montando os nos
+ * (destacarPalavrasChave, main.js), sem innerHTML. */
+async function buscarEvolucoes() {
+  const termo = document.getElementById("input-busca-evolucoes").value.trim();
+  const conselho = document.getElementById("input-busca-evolucoes-conselho").value.trim().toUpperCase();
+  const card = document.getElementById("card-resultado-evolucoes");
+  const tbody = document.getElementById("tbody-busca-evolucoes");
+  if (!termo) return;
+
+  card.style.display = "";
+  tbody.innerHTML = `<tr><td colspan="6" class="vazio-estado">Buscando...</td></tr>`;
+  try {
+    const params = new URLSearchParams({ termo });
+    if (conselho) params.set("conselho", conselho);
+    const lista = await apiFetch(`/api/evolucoes/buscar?${params}`);
+    if (!lista.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="vazio-estado">Nenhuma evolução encontrada nos últimos 90 dias com esse termo.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = lista.map((e) => `
+      <tr>
+        <td>${esc(formatarData(e.dat_cadastro))}</td>
+        <td><strong>${esc(e.num_prontuario || "-")}</strong></td>
+        <td>${esc(e.paciente_nome || "-")}</td>
+        <td>${esc(e.dsc_clinica || "-")}</td>
+        <td>${esc(profissionalComConselho(e.profissional_nome, e.profissional_conselho, e.profissional_num_conselho))}</td>
+        <td class="trecho-evolucao" style="white-space:pre-wrap; min-width:320px;"></td>
+      </tr>
+    `).join("");
+    tbody.querySelectorAll(".trecho-evolucao").forEach((td, i) => {
+      destacarPalavrasChave(td, lista[i].trecho || "", [termo]);
+    });
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="vazio-estado">Erro ao buscar: ${esc(e.message)}</td></tr>`;
   }
 }

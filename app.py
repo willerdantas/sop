@@ -870,6 +870,89 @@ def _coluna_texto_evolucao():
                             prefixo="dsc_")
 
 
+def _sql_profissional_evolucao(colunas):
+    """(join, campos) do autor da evolucao (alias "prof" e conselho "cprof").
+    O autor pode estar em colunas diferentes conforme a evolucao (ex.:
+    isn_profissional vazio e isn_usuario_cadastro preenchido): usa a
+    primeira dessas colunas, por prioridade, que aponte para um
+    profissional existente em t_profissional."""
+    cols_prof = [c for c in ("isn_profissional", "isn_usuario", "isn_usuario_cadastro",
+                             "isn_profissional_conclusao", "isn_usuario_conclusao") if c in colunas]
+    if not cols_prof:
+        return psql.SQL(""), psql.SQL("""NULL AS profissional_nome, NULL AS profissional_num_conselho,
+               NULL AS profissional_conselho""")
+    refs = [psql.SQL("ev.{}").format(psql.Identifier(c)) for c in cols_prof]
+    prioridade = psql.SQL(" ").join(
+        [psql.SQL("WHEN {} THEN {}").format(ref, psql.Literal(i)) for i, ref in enumerate(refs)])
+    prof_join = psql.SQL(
+        """LEFT JOIN LATERAL (
+            SELECT p.dsc_usuario, p.num_conselho, p.isn_conselho
+            FROM t_profissional p
+            WHERE p.isn_usuario IN ({refs})
+            ORDER BY CASE p.isn_usuario {prioridade} END
+            LIMIT 1
+        ) prof ON TRUE
+        LEFT JOIN t_conselho cprof ON cprof.isn_conselho = prof.isn_conselho"""
+    ).format(refs=psql.SQL(", ").join(refs), prioridade=prioridade)
+    prof_campos = psql.SQL("""TRIM(prof.dsc_usuario) AS profissional_nome,
+               TRIM(prof.num_conselho::text) AS profissional_num_conselho,
+               TRIM(cprof.cod_conselho::text) AS profissional_conselho""")
+    return prof_join, prof_campos
+
+
+def trecho_com_termo(texto, termo, margem=150):
+    """Trecho do texto em volta da primeira ocorrencia de "termo" (sem
+    diferenciar maiusculas), com "..." quando cortado; o comeco do texto se
+    o termo nao for encontrado (ex.: so aparecia dentro de uma tag HTML)."""
+    texto = texto or ""
+    pos = texto.lower().find((termo or "").lower())
+    if pos < 0:
+        return texto[:2 * margem] + ("..." if len(texto) > 2 * margem else "")
+    ini, fim = max(0, pos - margem), min(len(texto), pos + len(termo) + margem)
+    return ("..." if ini else "") + texto[ini:fim] + ("..." if fim < len(texto) else "")
+
+
+def buscar_evolucoes_por_palavra(termo_escapado, termo, conselho=None):
+    """Busca livre (ILIKE, ja escapado) por um texto na evolucao
+    (t_internacao_evolucao), nos ultimos 90 dias, as 100 mais recentes -
+    independente de palavra-chave cadastrada ou de o prontuario estar no
+    fluxo local. "conselho" (opcional) filtra antes pelo conselho do autor
+    (mesma regra de conselho_corresponde). Usada na aba "Consulta de
+    Evolucoes" (tela Evolucoes); devolve so um trecho em volta do termo."""
+    if not termo_escapado:
+        return []
+    colunas = colunas_integra("t_internacao_evolucao")
+    col_texto = _coluna_texto_evolucao()
+    if not col_texto:
+        return []
+    prof_join, prof_campos = _sql_profissional_evolucao(colunas)
+    filtro_conselho, params = psql.SQL(""), [f"%{termo_escapado}%"]
+    if conselho:
+        if isinstance(prof_join, psql.SQL) and not prof_join.string:
+            return []  # sem coluna de autor: nao da para filtrar por conselho
+        filtro_conselho = psql.SQL(" AND UPPER(TRIM(cprof.cod_conselho::text)) ~ %s")
+        params.append("^" + re.escape(conselho) + "([^A-Z]|$)")
+    consulta = psql.SQL("""
+        SELECT ev.dat_cadastro, ev.{texto}::text AS texto,
+               p.num_prontuario, p.dsc_nome AS paciente_nome, c.dsc_clinica,
+               {prof_campos}
+        FROM t_internacao_evolucao ev
+        {prof_join}
+        JOIN t_internacao i ON i.isn_internacao = ev.isn_internacao
+        JOIN t_paciente p ON p.isn_paciente = i.isn_paciente
+        LEFT JOIN t_internacao_leito il ON il.isn_internacao_leito = ev.isn_internacao_leito
+        LEFT JOIN t_clinica c ON c.isn_clinica = il.isn_clinica
+        WHERE ev.{texto}::text ILIKE %s{filtro_conselho}
+              AND ev.dat_cadastro >= (CURRENT_DATE - INTERVAL '90 days')
+        ORDER BY ev.dat_cadastro DESC
+        LIMIT 100""").format(texto=psql.Identifier(col_texto), prof_campos=prof_campos,
+                             prof_join=prof_join, filtro_conselho=filtro_conselho)
+    rows = db.query_integra(consulta, tuple(params))
+    for r in rows:
+        r["trecho"] = trecho_com_termo(html_para_texto(r.pop("texto")), termo)
+    return rows
+
+
 def listar_evolucoes_internacao(isn_internacao, somente_concluidas=False):
     """Evolucoes (t_internacao_evolucao) da internacao, com o profissional
     (nome, conselho e numero), a data (dat_cadastro), a conclusao
@@ -885,33 +968,7 @@ def listar_evolucoes_internacao(isn_internacao, somente_concluidas=False):
     conclusao_sql = psql.SQL("ev.dat_conclusao" if tem_conclusao else "NULL")
     filtro_conclusao = psql.SQL(" AND ev.dat_conclusao IS NOT NULL"
                                 if (somente_concluidas and tem_conclusao) else "")
-    # O autor pode estar em colunas diferentes conforme a evolucao (ex.:
-    # isn_profissional vazio e isn_usuario_cadastro preenchido): usa a
-    # primeira dessas colunas, por prioridade, que aponte para um
-    # profissional existente em t_profissional.
-    cols_prof = [c for c in ("isn_profissional", "isn_usuario", "isn_usuario_cadastro",
-                             "isn_profissional_conclusao", "isn_usuario_conclusao") if c in colunas]
-    if cols_prof:
-        refs = [psql.SQL("ev.{}").format(psql.Identifier(c)) for c in cols_prof]
-        prioridade = psql.SQL(" ").join(
-            [psql.SQL("WHEN {} THEN {}").format(ref, psql.Literal(i)) for i, ref in enumerate(refs)])
-        prof_join = psql.SQL(
-            """LEFT JOIN LATERAL (
-            SELECT p.dsc_usuario, p.num_conselho, p.isn_conselho
-            FROM t_profissional p
-            WHERE p.isn_usuario IN ({refs})
-            ORDER BY CASE p.isn_usuario {prioridade} END
-            LIMIT 1
-        ) prof ON TRUE
-        LEFT JOIN t_conselho cprof ON cprof.isn_conselho = prof.isn_conselho"""
-        ).format(refs=psql.SQL(", ").join(refs), prioridade=prioridade)
-        prof_campos = psql.SQL("""TRIM(prof.dsc_usuario) AS profissional_nome,
-               TRIM(prof.num_conselho::text) AS profissional_num_conselho,
-               TRIM(cprof.cod_conselho::text) AS profissional_conselho""")
-    else:
-        prof_join = psql.SQL("")
-        prof_campos = psql.SQL("""NULL AS profissional_nome, NULL AS profissional_num_conselho,
-               NULL AS profissional_conselho""")
+    prof_join, prof_campos = _sql_profissional_evolucao(colunas)
     consulta = psql.SQL("""
         SELECT {id_sql} AS isn_evolucao, ev.dat_cadastro, {conclusao_sql} AS dat_conclusao,
                {prof_campos}, COALESCE(il.isn_clinica, ilp.isn_clinica) AS isn_clinica, c.dsc_clinica
@@ -2204,6 +2261,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_excluir_palavra_chave_evolucao": ("evolucoes",),
     "api_ativar_palavra_chave_evolucao": ("evolucoes",),
     "api_listar_conselhos": ("evolucoes",),
+    "api_buscar_evolucoes": ("evolucoes",),
     "api_listar_procedimentos_prontuario": ("unidade", "contas_medicas"),
     "api_incluir_procedimento_prontuario": ("contas_medicas",),
     "api_excluir_procedimento_prontuario": ("contas_medicas",),
@@ -5292,6 +5350,22 @@ def register_routes(app):
             return resposta_tabela_indisponivel("Conselhos", exc)
         except ERROS_INTEGRA_LENTO as exc:
             return resposta_consulta_lenta("Conselhos", exc)
+
+    @app.route("/api/evolucoes/buscar", methods=["GET"])
+    @login_required
+    def api_buscar_evolucoes():
+        termo = v.texto(request.args.get("termo"), "busca", 100)
+        if not termo:
+            return jsonify({"erro": "informe um termo de busca"}), 400
+        conselho = (v.texto(request.args.get("conselho"), "conselho", 30) or "").upper() or None
+        if conselho and not re.fullmatch(r"[A-Z0-9 -]+", conselho):
+            return jsonify({"erro": "conselho invalido"}), 400
+        try:
+            return jsonify(buscar_evolucoes_por_palavra(v.termo_busca(termo), termo, conselho))
+        except ERROS_TABELA_OPCIONAL as exc:
+            return resposta_tabela_indisponivel("Consulta de evoluções", exc)
+        except ERROS_INTEGRA_LENTO as exc:
+            return resposta_consulta_lenta("Consulta de evoluções", exc)
 
     @app.route("/api/prescricoes/buscar", methods=["GET"])
     @login_required

@@ -2,9 +2,15 @@
 {% import "_icons.html" as icons %}
 {% block titulo %}Evoluções{% endblock %}
 {% block titulo_pagina %}Evoluções{% endblock %}
-{% block subtitulo_pagina %}Palavras-chave por conselho para destacar evoluções{% endblock %}
+{% block subtitulo_pagina %}Palavras-chave por conselho para destacar evoluções e consulta de evoluções{% endblock %}
 
 {% block conteudo %}
+<div class="abas-navegacao">
+  <button type="button" class="aba-botao ativa" data-aba="palavras-chave">Palavras-chave</button>
+  <button type="button" class="aba-botao" data-aba="consulta-evolucoes">Consulta de Evoluções</button>
+</div>
+
+<div class="aba-conteudo" id="aba-palavras-chave">
 <div class="flex-entre mb-16">
   <p class="texto-suave">
     A evolução (sistema hospitalar) de um profissional do conselho informado cujo texto contenha a palavra-chave é
@@ -32,6 +38,45 @@
         <tr><td colspan="4" class="vazio-estado">Carregando...</td></tr>
       </tbody>
     </table>
+  </div>
+</div>
+</div>
+
+<div class="aba-conteudo" id="aba-consulta-evolucoes" style="display:none;">
+  <form id="form-busca-evolucoes" style="display:flex; gap:12px; align-items:flex-end; margin-bottom:20px; flex-wrap:wrap;">
+    <div class="campo" style="margin-bottom:0; width:180px;">
+      <label>Conselho</label>
+      <input type="text" id="input-busca-evolucoes-conselho" maxlength="30" list="lista-conselhos"
+             placeholder="Todos" autocomplete="off" style="text-transform:uppercase;">
+    </div>
+    <div class="campo" style="flex:1; margin-bottom:0; max-width:420px;">
+      <label>Palavra ou trecho da evolução</label>
+      <input type="text" id="input-busca-evolucoes" maxlength="100" placeholder="Ex: fisioterapia motora" autocomplete="off">
+    </div>
+    <button type="submit" class="btn btn-primario btn-sm" style="width:auto;">Pesquisar</button>
+  </form>
+  <p class="texto-suave" style="margin-top:-12px; margin-bottom:16px;">
+    Busca nos últimos 90 dias, trazendo as 100 evoluções mais recentes que contenham o termo
+    (do conselho informado, se houver), com o trecho em volta do termo.
+  </p>
+  <div class="card-branco" id="card-resultado-evolucoes" style="display:none;">
+    <h3>Resultado</h3>
+    <div class="tabela-wrap">
+      <table class="tabela-padrao">
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Nº Prontuário</th>
+            <th>Paciente</th>
+            <th>Clínica</th>
+            <th>Profissional</th>
+            <th>Trecho da Evolução</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-busca-evolucoes">
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 
