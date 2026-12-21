@@ -5675,10 +5675,14 @@ def register_routes(app):
         """Producao por usuario em Contas Medicas. "em_analise" e a carteira
         ATUAL (nao depende do periodo): prontuarios em Faturamento, Auditoria,
         Conferencia de Nota e Digitacao atribuidos ao usuario, com a mesma
-        regra de responsavel_atual_prontuario. "faturados" e "nao_faturados"
-        sao os prontuarios que ele enviou, no periodo, para Digitacao e para
-        Nao Faturado (cada prontuario conta uma vez; troca de responsavel,
-        origem = destino, nao e envio)."""
+        regra de responsavel_atual_prontuario. "p_auditoria" e
+        "p_conferencia_nota" tambem sao estado atual: prontuarios que o
+        usuario enviou para essas etapas e que ainda estao nelas (devolvido
+        ao Faturamento, volta a contar em "em_analise" de quem o tinha).
+        "devolvidos", "faturados" e "nao_faturados" sao os prontuarios que ele
+        moveu, no periodo, de Auditoria/Conferencia de Nota para o
+        Faturamento, para Digitacao e para Nao Faturado (cada prontuario conta
+        uma vez; troca de responsavel, origem = destino, nao e envio)."""
         return db.query("""
             WITH atribuidos AS (
                 SELECT CASE p.status_atual
@@ -5694,21 +5698,41 @@ def register_routes(app):
                 WHERE p.status_atual IN ('pronto_faturamento', 'auditoria', 'conferencia_nota', 'digitacao')
             ), carteira AS (
                 SELECT usuario_id, COUNT(*) AS em_analise FROM atribuidos GROUP BY usuario_id
+            ), remetentes AS (
+                SELECT p.status_atual,
+                       (SELECT m.usuario_id FROM movimentacoes m
+                        WHERE m.prontuario_id = p.id AND m.destino = p.status_atual
+                          AND m.origem <> m.destino
+                        ORDER BY m.data_movimentacao DESC, m.id DESC LIMIT 1) AS usuario_id
+                FROM prontuarios p
+                WHERE p.status_atual IN ('auditoria', 'conferencia_nota')
+            ), aguardando AS (
+                SELECT usuario_id,
+                       COUNT(*) FILTER (WHERE status_atual = 'auditoria') AS p_auditoria,
+                       COUNT(*) FILTER (WHERE status_atual = 'conferencia_nota') AS p_conferencia_nota
+                FROM remetentes GROUP BY usuario_id
             ), envios AS (
                 SELECT usuario_id,
+                       COUNT(DISTINCT prontuario_id) FILTER (WHERE destino = 'pronto_faturamento') AS devolvidos,
                        COUNT(DISTINCT prontuario_id) FILTER (WHERE destino = 'digitacao') AS faturados,
                        COUNT(DISTINCT prontuario_id) FILTER (WHERE destino = 'nao_faturado') AS nao_faturados
                 FROM movimentacoes
-                WHERE destino IN ('digitacao', 'nao_faturado') AND origem <> destino
+                WHERE origem <> destino
+                  AND (destino IN ('digitacao', 'nao_faturado')
+                       OR (destino = 'pronto_faturamento' AND origem IN ('auditoria', 'conferencia_nota')))
                   AND data_movimentacao >= %s AND data_movimentacao < %s
                 GROUP BY usuario_id
             )
             SELECT u.nome, COALESCE(c.em_analise, 0) AS em_analise,
+                   COALESCE(a.p_auditoria, 0) AS p_auditoria,
+                   COALESCE(a.p_conferencia_nota, 0) AS p_conferencia_nota,
+                   COALESCE(e.devolvidos, 0) AS devolvidos,
                    COALESCE(e.faturados, 0) AS faturados, COALESCE(e.nao_faturados, 0) AS nao_faturados
             FROM usuarios u
             LEFT JOIN carteira c ON c.usuario_id = u.id
+            LEFT JOIN aguardando a ON a.usuario_id = u.id
             LEFT JOIN envios e ON e.usuario_id = u.id
-            WHERE c.usuario_id IS NOT NULL OR e.usuario_id IS NOT NULL
+            WHERE c.usuario_id IS NOT NULL OR a.usuario_id IS NOT NULL OR e.usuario_id IS NOT NULL
             ORDER BY u.nome
         """, (data_inicio, data_fim + timedelta(days=1)))
 

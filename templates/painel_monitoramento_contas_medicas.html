@@ -29,8 +29,11 @@
   <h3>Usuários · Contas Médicas <span class="texto-suave" id="rotulo-periodo-usuarios"></span></h3>
   <p class="texto-suave" style="margin-top:-6px;">
     Em Análise: prontuários atribuídos ao usuário agora em Faturamento, Auditoria, Conferência de Nota e Digitação
-    (não depende do período). Faturado e Não Faturado: prontuários que ele enviou para Digitação e para
-    Não Faturados no período.
+    (não depende do período). P/ Auditoria e P/ Conferência de Nota: prontuários que ele enviou e que
+    ainda estão nessas abas (não depende do período; se devolvidos, voltam para Em Análise).
+    Devolvido p/ Faturamento: prontuários que ele devolveu ao Faturamento a partir da Auditoria e da
+    Conferência de Nota no período. Faturado e Não Faturado: prontuários que ele enviou para Digitação e
+    para Não Faturados no período.
   </p>
   <div class="tabela-wrap">
     <table class="tabela-padrao">
@@ -38,12 +41,15 @@
         <tr>
           <th>Usuário</th>
           <th>Em Análise</th>
+          <th>P/ Auditoria</th>
+          <th>P/ Conferência de Nota</th>
+          <th>Devolvido p/ Faturamento</th>
           <th>Faturado</th>
           <th>Não Faturado</th>
         </tr>
       </thead>
       <tbody id="tbody-usuarios-monitoramento">
-        <tr><td colspan="4" class="vazio-estado">Carregando...</td></tr>
+        <tr><td colspan="7" class="vazio-estado">Carregando...</td></tr>
       </tbody>
     </table>
   </div>
@@ -83,7 +89,7 @@
 {% block scripts_extra %}
 <script>
   const PAINEL_MONITORAMENTO_URL = "/api/painel-monitoramento-contas-medicas";
-  const COLUNAS_USUARIOS_MONITORAMENTO = ["em_analise", "faturados", "nao_faturados"];
+  const COLUNAS_USUARIOS_MONITORAMENTO = ["em_analise", "p_auditoria", "p_conferencia_nota", "devolvidos", "faturados", "nao_faturados"];
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.6.2/chart.umd.min.js" integrity="sha384-wFIO1nJgUOP2XDesMi2Xqyej8+jLnzOfBrJbdvz7Pp+UI88xOiL08fKFupi2KqR0" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-datalabels/2.2.0/chartjs-plugin-datalabels.min.js" integrity="sha512-JPcRR8yFa8mmCsfrw4TNte1ZvF1e3+1SdGMslZvmrzDYxS69J7J49vkFL8u6u8PlPJK+H3voElBtUCzaXj+6ig==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
