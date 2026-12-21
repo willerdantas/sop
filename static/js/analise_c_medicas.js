@@ -333,6 +333,32 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
+    // Resumo de Evolução: um botao "Salvar Quantidades" por competencia,
+    // cada input e uma palavra-chave de evolucao (palavra_chave_id).
+    const btnEvolucao = ev.target.closest(".btn-salvar-quantidade-evolucao");
+    if (btnEvolucao) {
+      const competencia = btnEvolucao.dataset.competencia;
+      const container = document.getElementById(`resumo-evolucao-${competencia}`);
+      const quantidade_evolucao = {};
+      container.querySelectorAll(".input-quantidade-evolucao").forEach((input) => {
+        quantidade_evolucao[input.dataset.palavraChaveId] = input.value;
+      });
+      if (!Object.keys(quantidade_evolucao).length) {
+        alert("Nenhuma palavra-chave encontrada neste mês.");
+        return;
+      }
+      try {
+        await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/quantidade-evolucao/${competencia}`, {
+          method: "PUT",
+          body: JSON.stringify({ quantidade_evolucao }),
+        });
+        alert("Quantidades salvas.");
+      } catch (e) {
+        alert(e.message);
+      }
+      return;
+    }
+
     // Um botao "Incluir ..." por competencia e por tipo (Procedimento
     // Cirurgico, Procedimento Clinico, Procedimentos): abre o mesmo modal,
     // marcando em qual competencia e secao o procedimento deve entrar.

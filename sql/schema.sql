@@ -173,6 +173,17 @@ CREATE TABLE IF NOT EXISTS palavras_chave_evolucao (
     UNIQUE (palavra, conselho)
 );
 
+-- Ajuste manual da quantidade no Resumo de Evolução por competencia, uma
+-- linha por palavra-chave de evolucao encontrada.
+CREATE TABLE IF NOT EXISTS prontuario_competencia_evolucao_quantidade (
+    prontuario_id    INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    competencia      VARCHAR(7) NOT NULL,
+    palavra_chave_id INTEGER NOT NULL REFERENCES palavras_chave_evolucao(id),
+    quantidade       INTEGER NOT NULL DEFAULT 0 CHECK (quantidade >= 0),
+    atualizado_em    TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (prontuario_id, competencia, palavra_chave_id)
+);
+
 -- ---------------------------------------------------------
 -- PERFIS (controle de acesso por pagina, gerenciavel via tela Perfis)
 -- ---------------------------------------------------------

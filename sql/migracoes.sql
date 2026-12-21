@@ -412,6 +412,17 @@ CREATE TABLE IF NOT EXISTS palavras_chave_evolucao (
 );
 ALTER TABLE palavras_chave_evolucao ADD COLUMN IF NOT EXISTS codigo VARCHAR(30);
 
+-- Ajuste manual da quantidade no Resumo de Evolução por competencia, uma
+-- linha por palavra-chave de evolucao encontrada.
+CREATE TABLE IF NOT EXISTS prontuario_competencia_evolucao_quantidade (
+    prontuario_id    INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    competencia      VARCHAR(7) NOT NULL,
+    palavra_chave_id INTEGER NOT NULL REFERENCES palavras_chave_evolucao(id),
+    quantidade       INTEGER NOT NULL DEFAULT 0 CHECK (quantidade >= 0),
+    atualizado_em    TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (prontuario_id, competencia, palavra_chave_id)
+);
+
 WITH marca AS (
     INSERT INTO migracoes_unicas (nome) VALUES ('pagina_evolucoes_cadastros')
     ON CONFLICT DO NOTHING RETURNING nome

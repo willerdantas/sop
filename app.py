@@ -1739,6 +1739,33 @@ def mapa_tipos_diaria_clinica(isns_clinica):
                                      "codigo_60": l["codigo_60"]} for l in linhas}
 
 
+def quantidades_evolucao_salvas(prontuario_id):
+    """Ajustes salvos no Resumo de Evolução: {competencia: {palavra_chave_id: quantidade}}."""
+    salvos = {}
+    for l in db.query(
+            """SELECT competencia, palavra_chave_id, quantidade
+               FROM prontuario_competencia_evolucao_quantidade WHERE prontuario_id = %s""",
+            (prontuario_id,)):
+        salvos.setdefault(l["competencia"], {})[l["palavra_chave_id"]] = l["quantidade"]
+    return salvos
+
+
+def resumir_evolucao_por_palavra_chave(evolucoes):
+    """Agrupa as evolucoes (ja marcadas, ver marcar_evolucoes_palavra_chave)
+    pela palavra-chave encontrada, contando quantas evolucoes tem cada uma
+    (uma evolucao com mais de uma palavra-chave conta em cada uma delas).
+    So entram evolucoes com alguma palavra-chave encontrada."""
+    grupos = {}
+    for ev in evolucoes:
+        for pc in ev.get("palavras_chave") or []:
+            linha = grupos.setdefault(pc["id"], {
+                "palavra_chave_id": pc["id"], "palavra": pc["palavra"], "conselho": pc["conselho"],
+                "codigo": pc.get("codigo"), "quantidade": 0,
+            })
+            linha["quantidade"] += 1
+    return sorted(grupos.values(), key=lambda r: (r["conselho"], r["palavra"]))
+
+
 def valores_salvos_competencias(prontuario_id):
     """Ajustes salvos na analise de Contas Medicas, por competencia, numa
     consulta so (as tabelas tem chave primaria comecando por prontuario_id):
@@ -2221,6 +2248,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_inserir_exame_resumo": ("contas_medicas",),
     "api_remover_exame_inserido_resumo": ("contas_medicas",),
     "api_editar_quantidade_prescricao_resumo": ("contas_medicas",),
+    "api_editar_quantidade_evolucao_resumo": ("contas_medicas",),
     "api_buscar_cid10": ("contas_medicas",),
     "api_editar_cid_prontuario": ("contas_medicas",),
     "api_editar_aih_prontuario": ("contas_medicas",),
@@ -2998,6 +3026,7 @@ def register_routes(app):
          mapa_quantidade_prescricao_salvos, linhas_inseridas,
          mapa_acompanhante_salvo) = valores_salvos_competencias(prontuario_id)
         mapa_tipos = mapa_tipos_diaria_clinica(h.get("isn_clinica") for h in historico_leitos)
+        mapa_quantidade_evolucao_salvos = quantidades_evolucao_salvas(prontuario_id)
 
         codigo_acompanhante = codigo_da_diaria(codigos_diaria_acompanhante(), idoso)
 
@@ -3038,6 +3067,12 @@ def register_routes(app):
                 if linha["palavra_chave_id"] in salvos_prescricao:
                     linha["quantidade"] = salvos_prescricao[linha["palavra_chave_id"]]
             comp["resumo_prescricao"] = resumo_prescricao
+            resumo_evolucao = resumir_evolucao_por_palavra_chave(comp["evolucoes"])
+            salvos_evolucao = mapa_quantidade_evolucao_salvos.get(comp["chave"], {})
+            for linha in resumo_evolucao:
+                if linha["palavra_chave_id"] in salvos_evolucao:
+                    linha["quantidade"] = salvos_evolucao[linha["palavra_chave_id"]]
+            comp["resumo_evolucao"] = resumo_evolucao
             dias_por_tipo = somar_dias_por_tipo_diaria(comp["historico_leitos"], mapa_tipos, idoso)
             salvos = mapa_dias_tipo_salvos.get(comp["chave"], {})
             for linha in dias_por_tipo:
@@ -4214,6 +4249,48 @@ def register_routes(app):
                JOIN palavras_chave_prescricao pc ON pc.id = pcpq.palavra_chave_id
                WHERE pcpq.prontuario_id = %s AND pcpq.competencia = %s
                ORDER BY pc.palavra""",
+            (prontuario_id, competencia)
+        )
+        return jsonify(salvo)
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/quantidade-evolucao/<competencia>", methods=["PUT"])
+    @login_required
+    def api_editar_quantidade_evolucao_resumo(prontuario_id, competencia):
+        """Salva um ajuste manual na quantidade do Resumo de Evolução do mes,
+        um valor por palavra-chave de evolucao (palavra_chave_id)."""
+        if not COMPETENCIA_VALIDA.match(competencia):
+            return jsonify({"erro": "competencia invalida"}), 400
+        data = v.corpo_json()
+        _, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+
+        quantidade_evolucao = data.get("quantidade_evolucao")
+        if not isinstance(quantidade_evolucao, dict) or not quantidade_evolucao:
+            return jsonify({"erro": "quantidade_evolucao e obrigatorio"}), 400
+        valores = [(v.inteiro(pid, "palavra_chave_id", obrigatorio=True),
+                    v.inteiro(qtd, "quantidade", obrigatorio=True, minimo=0, maximo=3650))
+                   for pid, qtd in quantidade_evolucao.items()]
+        try:
+            for palavra_chave_id, quantidade in valores:
+                db.execute(
+                    """INSERT INTO prontuario_competencia_evolucao_quantidade
+                           (prontuario_id, competencia, palavra_chave_id, quantidade)
+                       VALUES (%s,%s,%s,%s)
+                       ON CONFLICT (prontuario_id, competencia, palavra_chave_id) DO UPDATE SET
+                           quantidade = EXCLUDED.quantidade, atualizado_em = NOW()""",
+                    (prontuario_id, competencia, palavra_chave_id, quantidade)
+                )
+        except psycopg2.errors.ForeignKeyViolation:
+            db.get_conn().rollback()
+            return jsonify({"erro": "palavra-chave de evolucao nao encontrada"}), 400
+
+        salvo = db.query(
+            """SELECT pceq.palavra_chave_id, pceq.quantidade, pc.palavra, pc.conselho, pc.codigo
+               FROM prontuario_competencia_evolucao_quantidade pceq
+               JOIN palavras_chave_evolucao pc ON pc.id = pceq.palavra_chave_id
+               WHERE pceq.prontuario_id = %s AND pceq.competencia = %s
+               ORDER BY pc.conselho, pc.palavra""",
             (prontuario_id, competencia)
         )
         return jsonify(salvo)

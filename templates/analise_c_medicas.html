@@ -603,6 +603,42 @@
       </details>
 
       <details class="secao-recolhivel" style="margin-bottom:10px;">
+        <summary><strong>Resumo de Evolução</strong> &middot; {{ (comp.resumo_evolucao or []) | length }} palavra(s)-chave</summary>
+        <div class="tabela-wrap" style="margin-top:12px;" id="resumo-evolucao-{{ comp.chave }}">
+          <table class="tabela-padrao">
+            <thead>
+              <tr>
+                <th>Conselho</th>
+                <th>Palavra-chave</th>
+                <th>Código</th>
+                <th style="width:140px;">Quantidade</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in comp.resumo_evolucao or [] %}
+              <tr>
+                <td>{{ r.conselho }}</td>
+                <td>{{ r.palavra }}</td>
+                <td>{{ r.codigo or "-" }}</td>
+                <td>
+                  <input type="number" min="0" class="input-quantidade-evolucao"{% if somente_leitura %} disabled{% endif %}
+                         data-palavra-chave-id="{{ r.palavra_chave_id }}" value="{{ r.quantidade }}">
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="4" class="vazio-estado">Nenhuma evolução com palavra-chave encontrada nesta competência.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if comp.resumo_evolucao %}
+        <button type="button" class="acao-edicao btn btn-primario btn-salvar-quantidade-evolucao" data-competencia="{{ comp.chave }}" style="margin-top:12px;">
+          Salvar Quantidades
+        </button>
+        {% endif %}
+      </details>
+
+      <details class="secao-recolhivel" style="margin-bottom:10px;">
         {% set evolucoes_com_palavra_chave = comp.evolucoes | selectattr('palavras_chave') | list %}
         <summary><strong>Evoluções</strong> &middot; {{ comp.evolucoes | length }} evolução(ões){% if evolucoes_com_palavra_chave %} &middot; {{ evolucoes_com_palavra_chave | length }} com palavra-chave{% endif %}</summary>
         <div class="tabela-wrap" style="margin-top:12px;">
