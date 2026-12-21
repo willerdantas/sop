@@ -158,6 +158,21 @@ CREATE TABLE IF NOT EXISTS palavras_chave_prescricao (
 CREATE INDEX IF NOT EXISTS idx_palavras_chave_prescricao_ativo ON palavras_chave_prescricao (ativo, palavra);
 
 -- ---------------------------------------------------------
+-- PALAVRAS-CHAVE DE EVOLUCAO: palavra + conselho do profissional (ex.:
+-- CREFITO, CRM). Na analise de Contas Medicas as evolucoes sao filtradas
+-- primeiro pelo conselho do autor e so as desse conselho tem o texto
+-- procurado pela palavra (palavra inteira, sem diferenciar maiusculas);
+-- as encontradas sao destacadas.
+-- ---------------------------------------------------------
+CREATE TABLE IF NOT EXISTS palavras_chave_evolucao (
+    id              SERIAL PRIMARY KEY,
+    palavra         VARCHAR(200) NOT NULL,
+    conselho        VARCHAR(30) NOT NULL,
+    ativo           BOOLEAN NOT NULL DEFAULT TRUE,
+    UNIQUE (palavra, conselho)
+);
+
+-- ---------------------------------------------------------
 -- PERFIS (controle de acesso por pagina, gerenciavel via tela Perfis)
 -- ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS perfis (

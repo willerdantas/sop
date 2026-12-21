@@ -778,6 +778,31 @@ function configurarToggleItensPrescricao() {
   configurarToggleTextoEvolucao();
 }
 
+/** Escreve "texto" na "caixa" com cada ocorrencia das "palavras" (palavra
+ * inteira, sem diferenciar maiusculas - mesma regra do servidor em
+ * classificar_item_prescricao) dentro de <mark class="item-faturamento">.
+ * Monta os nos um a um (sem innerHTML): o texto vem do sistema hospitalar. */
+function destacarPalavrasChave(caixa, texto, palavras) {
+  caixa.textContent = "";
+  const lista = (palavras || []).filter(Boolean)
+    .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!lista.length) {
+    caixa.textContent = texto;
+    return;
+  }
+  const re = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${lista.join("|")})(?![\\p{L}\\p{N}_])`, "giu");
+  let inicio = 0;
+  for (const m of texto.matchAll(re)) {
+    if (m.index > inicio) caixa.appendChild(document.createTextNode(texto.slice(inicio, m.index)));
+    const marca = document.createElement("mark");
+    marca.className = "item-faturamento";
+    marca.textContent = m[0];
+    caixa.appendChild(marca);
+    inicio = m.index + m[0].length;
+  }
+  if (inicio < texto.length) caixa.appendChild(document.createTextNode(texto.slice(inicio)));
+}
+
 /** Clicar numa linha de evolucao mostra/esconde o texto da evolucao. O
  * texto so e buscado no servidor na primeira vez que a linha e aberta
  * (pode ser grande); depois fica guardado na propria linha. */
@@ -803,7 +828,12 @@ function configurarToggleTextoEvolucao() {
       try {
         const r = await apiFetch(
           `/api/prontuarios/${encodeURIComponent(linha.dataset.prontuarioId)}/evolucoes/${encodeURIComponent(isn)}/texto`);
-        caixa.textContent = (r.texto || "").trim() || "Evolução sem texto.";
+        const texto = (r.texto || "").trim();
+        if (texto) {
+          destacarPalavrasChave(caixa, texto, JSON.parse(linha.dataset.palavrasChave || "[]"));
+        } else {
+          caixa.textContent = "Evolução sem texto.";
+        }
         linha.dataset.carregado = "1";
       } catch (e) {
         caixa.textContent = `Erro ao carregar: ${e.message}`;

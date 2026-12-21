@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+{% block titulo %}Evoluções{% endblock %}
+{% block titulo_pagina %}Evoluções{% endblock %}
+{% block subtitulo_pagina %}Palavras-chave por conselho para destacar evoluções{% endblock %}
+
+{% block conteudo %}
+<div class="flex-entre mb-16">
+  <p class="texto-suave">
+    A evolução (sistema hospitalar) de um profissional do conselho informado cujo texto contenha a palavra-chave é
+    destacada em amarelo na análise de Contas Médicas. A busca é feita primeiro pelo conselho do profissional e
+    depois pela palavra-chave.
+  </p>
+  <button class="acao-edicao btn btn-laranja" id="btn-nova-palavra-chave-evolucao" type="button">
+    {{ icons.icone('plus') }} Nova Palavra-chave
+  </button>
+</div>
+
+<div class="card-branco">
+  <h3>Palavras-chave cadastradas</h3>
+  <div class="tabela-wrap">
+    <table class="tabela-padrao">
+      <thead>
+        <tr>
+          <th>Conselho</th>
+          <th>Palavra-chave</th>
+          <th>Status</th>
+          <th>Ações</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-palavras-chave-evolucao">
+        <tr><td colspan="4" class="vazio-estado">Carregando...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal-fundo" id="modal-palavra-chave-evolucao">
+  <div class="modal-caixa">
+    <button class="modal-fechar" data-fechar-modal="modal-palavra-chave-evolucao">{{ icons.icone('x') }}</button>
+    <h3 id="titulo-modal-palavra-chave-evolucao">Nova Palavra-chave</h3>
+    <form id="form-palavra-chave-evolucao">
+      <input type="hidden" name="id">
+      <div class="form-grid">
+        <div class="campo" style="grid-column: 1 / -1;">
+          <label>Conselho *</label>
+          <input type="text" name="conselho" maxlength="30" required list="lista-conselhos"
+                 placeholder="Ex: CREFITO, CRM" autocomplete="off" style="text-transform:uppercase;">
+          <datalist id="lista-conselhos"></datalist>
+        </div>
+        <div class="campo" style="grid-column: 1 / -1;">
+          <label>Palavra-chave *</label>
+          <input type="text" name="palavra" maxlength="200" required placeholder="Ex: fisioterapia motora">
+        </div>
+      </div>
+      <div class="form-acoes">
+        <button type="button" class="btn btn-ghost" data-fechar-modal="modal-palavra-chave-evolucao">Cancelar</button>
+        <button type="submit" class="btn btn-primario">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/evolucoes.js') }}"></script>
+{% endblock %}

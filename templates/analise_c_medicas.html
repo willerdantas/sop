@@ -603,7 +603,8 @@
       </details>
 
       <details class="secao-recolhivel" style="margin-bottom:10px;">
-        <summary><strong>Evoluções</strong> &middot; {{ comp.evolucoes | length }} evolução(ões)</summary>
+        {% set evolucoes_com_palavra_chave = comp.evolucoes | selectattr('palavras_chave') | list %}
+        <summary><strong>Evoluções</strong> &middot; {{ comp.evolucoes | length }} evolução(ões){% if evolucoes_com_palavra_chave %} &middot; {{ evolucoes_com_palavra_chave | length }} com palavra-chave{% endif %}</summary>
         <div class="tabela-wrap" style="margin-top:12px;">
           <table class="tabela-padrao">
             <thead>
@@ -616,9 +617,11 @@
             </thead>
             <tbody>
               {% for ev in comp.evolucoes %}
-              <tr class="linha-clicavel linha-evolucao" data-prontuario-id="{{ prontuario.id }}"
+              {% set palavras_ev = (ev.palavras_chave or []) | map(attribute='palavra') | unique | list %}
+              <tr class="linha-clicavel linha-evolucao{{ ' prescricao-faturamento' if palavras_ev }}" data-prontuario-id="{{ prontuario.id }}"
                   data-isn-evolucao="{{ ev.isn_evolucao if ev.isn_evolucao is not none else '' }}"
-                  title="Clique para ver o texto desta evolução">
+                  {% if palavras_ev %}data-palavras-chave='{{ palavras_ev | tojson }}'{% endif %}
+                  title="{{ 'Evolução com palavra-chave (' ~ palavras_ev | join(', ') ~ ') · ' if palavras_ev }}Clique para ver o texto desta evolução">
                 <td>{{ ev.dat_cadastro | data_br }}</td>
                 <td>{{ ev.dat_conclusao | data_br if ev.dat_conclusao else "Não concluída" }}</td>
                 <td>{{ ev.dsc_clinica or "-" }}</td>

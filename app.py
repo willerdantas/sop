@@ -805,6 +805,61 @@ def resumir_prescricao_por_palavra_chave(prescricoes):
     return sorted(grupos.values(), key=lambda r: r["palavra"])
 
 
+def listar_palavras_chave_evolucao_ativas():
+    """Palavras-chave de evolucao cadastradas (aba Evolucoes de Cadastros),
+    cada uma com o conselho do profissional em que deve ser procurada."""
+    return db.query("SELECT id, palavra, conselho FROM palavras_chave_evolucao WHERE ativo = TRUE LIMIT 500")
+
+
+def conselho_corresponde(conselho_profissional, conselho_cadastrado):
+    """True se o conselho do profissional (t_conselho.cod_conselho, ex.:
+    "CRM" ou "CRM-CE") e o cadastrado na palavra-chave ("CRM"): igual ou
+    seguido de algo que nao seja letra - "CRM" nao bate em "CRMV" (mesma
+    regra de SQL_MEDICOS_CRM)."""
+    prof = (conselho_profissional or "").strip().upper()
+    cad = (conselho_cadastrado or "").strip().upper()
+    if not prof or not cad or not prof.startswith(cad):
+        return False
+    resto = prof[len(cad):]
+    return not resto or not resto[0].isalpha()
+
+
+def marcar_evolucoes_palavra_chave(isn_internacao, evolucoes):
+    """Preenche ev["palavras_chave"] (lista de {"id","palavra","conselho"})
+    em cada evolucao. A busca e indexada primeiro pelo CONSELHO do autor da
+    evolucao: so as evolucoes de um conselho com palavra-chave cadastrada
+    tem o texto buscado (uma consulta so, em lote) e nelas so as palavras
+    daquele conselho sao procuradas (palavra inteira, sem diferenciar
+    maiusculas - ver classificar_item_prescricao)."""
+    for ev in evolucoes:
+        ev["palavras_chave"] = []
+    palavras = listar_palavras_chave_evolucao_ativas()
+    if not palavras or not evolucoes or not isn_internacao:
+        return evolucoes
+    candidatas = {}
+    for ev in evolucoes:
+        if ev.get("isn_evolucao") is None:
+            continue
+        doc_conselho = [p for p in palavras if conselho_corresponde(ev.get("profissional_conselho"), p["conselho"])]
+        if doc_conselho:
+            candidatas[ev["isn_evolucao"]] = doc_conselho
+    col_id = _coluna_id_evolucao()
+    col_texto = _coluna_texto_evolucao()
+    if not candidatas or not col_id or not col_texto:
+        return evolucoes
+    consulta = psql.SQL("""
+        SELECT ev.{id} AS isn_evolucao, ev.{texto}::text AS texto FROM t_internacao_evolucao ev
+        WHERE ev.{id} = ANY(%s) AND ev.isn_internacao = %s""").format(
+        id=psql.Identifier(col_id), texto=psql.Identifier(col_texto))
+    textos = {int(r["isn_evolucao"]): html_para_texto(r["texto"])
+              for r in db.query_integra(consulta, (sorted(candidatas), isn_internacao))}
+    for ev in evolucoes:
+        lista = candidatas.get(ev.get("isn_evolucao"))
+        if lista:
+            ev["palavras_chave"] = classificar_item_prescricao(textos.get(ev["isn_evolucao"]), lista)
+    return evolucoes
+
+
 def _coluna_id_evolucao():
     return _primeira_coluna("t_internacao_evolucao", ("isn_internacao_evolucao", "isn_evolucao"))
 
@@ -2046,6 +2101,7 @@ PAGINAS_SELECIONAVEIS = [
     ("pacientes_internados", "Pacientes Internados"),
     ("clinicas", "Clínicas"),
     ("prescricoes", "Prescrições"),
+    ("evolucoes", "Evoluções"),
     ("profissionais", "Profissionais"),
     ("procedimentos", "Procedimentos (SIGTAP)"),
     ("painel_monitoramento_sop", "Monitoramento SOP"),
@@ -2070,6 +2126,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_detalhes_paciente_internado": ("pacientes_internados",),
     "clinicas": ("clinicas",),
     "prescricoes": ("prescricoes",),
+    "evolucoes": ("evolucoes",),
     "profissionais": ("profissionais",),
     "procedimentos": ("procedimentos",),
     "painel_monitoramento_sop": ("painel_monitoramento_sop",),
@@ -2141,6 +2198,12 @@ ENDPOINT_PARA_PAGINAS = {
     "api_excluir_palavra_chave_prescricao": ("prescricoes",),
     "api_ativar_palavra_chave_prescricao": ("prescricoes",),
     "api_buscar_prescricoes": ("prescricoes",),
+    "api_listar_palavras_chave_evolucao": ("evolucoes",),
+    "api_criar_palavra_chave_evolucao": ("evolucoes",),
+    "api_editar_palavra_chave_evolucao": ("evolucoes",),
+    "api_excluir_palavra_chave_evolucao": ("evolucoes",),
+    "api_ativar_palavra_chave_evolucao": ("evolucoes",),
+    "api_listar_conselhos": ("evolucoes",),
     "api_listar_procedimentos_prontuario": ("unidade", "contas_medicas"),
     "api_incluir_procedimento_prontuario": ("contas_medicas",),
     "api_excluir_procedimento_prontuario": ("contas_medicas",),
@@ -2257,6 +2320,7 @@ ABAS_CADASTROS = [
     ("clinicas", "Clínicas"),
     ("exames", "Exames"),
     ("prescricoes", "Prescrições"),
+    ("evolucoes", "Evoluções"),
     ("profissionais", "Profissionais"),
     ("procedimentos", "Procedimentos"),
     ("usuarios", "Usuários"),
@@ -2842,14 +2906,24 @@ def register_routes(app):
             print(f"[aviso] prescricoes indisponiveis (consulta lenta): {exc}".strip())
         return {"prescricoes": []}
 
-    def _ctx_evolucoes(isn_internacao):
+    def _ctx_evolucoes(isn_internacao, marcar_palavras_chave=False):
+        """marcar_palavras_chave: destaca as evolucoes com palavra-chave do
+        conselho do autor (analise de Contas Medicas); se essa busca falhar,
+        as evolucoes vem sem destaque em vez de sumirem."""
         try:
-            return {"evolucoes": listar_evolucoes_internacao(isn_internacao)}
+            evolucoes = listar_evolucoes_internacao(isn_internacao)
         except ERROS_TABELA_OPCIONAL as exc:
             print(f"[aviso] evolucoes indisponiveis: {exc.pgerror or exc}".strip())
+            return {"evolucoes": []}
         except ERROS_INTEGRA_LENTO as exc:
             print(f"[aviso] evolucoes indisponiveis (consulta lenta): {exc}".strip())
-        return {"evolucoes": []}
+            return {"evolucoes": []}
+        if marcar_palavras_chave:
+            try:
+                marcar_evolucoes_palavra_chave(isn_internacao, evolucoes)
+            except (ERROS_TABELA_OPCIONAL + ERROS_INTEGRA_LENTO) as exc:
+                print(f"[aviso] palavras-chave de evolucao indisponiveis: {exc}".strip())
+        return {"evolucoes": evolucoes}
 
     def _ctx_procedimentos(prontuario_id):
         return {"procedimentos": procedimentos_do_prontuario(prontuario_id)}
@@ -2987,7 +3061,7 @@ def register_routes(app):
             # em _ctx_competencias (o resumo da internacao inteira nao aparece).
             ctx["exames"] = _exames_classificados(isn_internacao)
             ctx.update(_ctx_prescricoes(isn_internacao))
-            ctx.update(_ctx_evolucoes(isn_internacao))
+            ctx.update(_ctx_evolucoes(isn_internacao, marcar_palavras_chave=True))
             ctx.update(_ctx_procedimentos(prontuario["id"]))
             ctx.update(_ctx_competencias(prontuario["id"], ctx["historico_leitos"], ctx["exames"],
                                          ctx["prescricoes"], ctx["evolucoes"], ctx["procedimentos"],
@@ -3355,6 +3429,11 @@ def register_routes(app):
     @login_required
     def prescricoes():
         return render_template("prescricoes.html", active_page="prescricoes")
+
+    @app.route("/evolucoes")
+    @login_required
+    def evolucoes():
+        return render_template("evolucoes.html", active_page="evolucoes")
 
     @app.route("/exames")
     @login_required
@@ -5136,6 +5215,83 @@ def register_routes(app):
     def api_ativar_palavra_chave_prescricao(palavra_id):
         db.execute("UPDATE palavras_chave_prescricao SET ativo = TRUE WHERE id = %s", (palavra_id,))
         return jsonify({"ok": True})
+
+    # -----------------------------------------------------------
+    # API - PALAVRAS-CHAVE DE EVOLUCAO (catalogo local: palavra + conselho do
+    # profissional; ver marcar_evolucoes_palavra_chave)
+    # -----------------------------------------------------------
+    def _dados_palavra_chave_evolucao(data):
+        palavra = v.texto(data.get("palavra"), "palavra", 200, obrigatorio=True)
+        conselho = v.texto(data.get("conselho"), "conselho", 30, obrigatorio=True).upper()
+        return palavra, conselho
+
+    @app.route("/api/palavras-chave-evolucao", methods=["GET"])
+    @login_required
+    def api_listar_palavras_chave_evolucao():
+        return jsonify(db.query(
+            "SELECT * FROM palavras_chave_evolucao ORDER BY ativo DESC, conselho, palavra LIMIT 500"))
+
+    @app.route("/api/palavras-chave-evolucao", methods=["POST"])
+    @login_required
+    @perfil_required("admin")
+    def api_criar_palavra_chave_evolucao():
+        palavra, conselho = _dados_palavra_chave_evolucao(v.corpo_json())
+        try:
+            novo = db.execute(
+                "INSERT INTO palavras_chave_evolucao (palavra, conselho) VALUES (%s,%s) RETURNING *",
+                (palavra, conselho)
+            )
+        except psycopg2.errors.UniqueViolation:
+            db.get_conn().rollback()
+            return jsonify({"erro": "palavra-chave ja cadastrada para este conselho"}), 409
+        return jsonify(novo), 201
+
+    @app.route("/api/palavras-chave-evolucao/<int:palavra_id>", methods=["PUT"])
+    @login_required
+    @perfil_required("admin")
+    def api_editar_palavra_chave_evolucao(palavra_id):
+        data = v.corpo_json()
+        palavra, conselho = _dados_palavra_chave_evolucao(data)
+        try:
+            atualizado = db.execute(
+                """UPDATE palavras_chave_evolucao SET palavra=%s, conselho=%s, ativo=%s
+                   WHERE id=%s RETURNING *""",
+                (palavra, conselho, v.booleano(data.get("ativo"), "ativo", True), palavra_id)
+            )
+        except psycopg2.errors.UniqueViolation:
+            db.get_conn().rollback()
+            return jsonify({"erro": "palavra-chave ja cadastrada para este conselho"}), 409
+        if not atualizado:
+            return jsonify({"erro": "palavra-chave nao encontrada"}), 404
+        return jsonify(atualizado)
+
+    @app.route("/api/palavras-chave-evolucao/<int:palavra_id>", methods=["DELETE"])
+    @login_required
+    @perfil_required("admin")
+    def api_excluir_palavra_chave_evolucao(palavra_id):
+        db.execute("UPDATE palavras_chave_evolucao SET ativo = FALSE WHERE id = %s", (palavra_id,))
+        return jsonify({"ok": True})
+
+    @app.route("/api/palavras-chave-evolucao/<int:palavra_id>/ativar", methods=["POST"])
+    @login_required
+    @perfil_required("admin")
+    def api_ativar_palavra_chave_evolucao(palavra_id):
+        db.execute("UPDATE palavras_chave_evolucao SET ativo = TRUE WHERE id = %s", (palavra_id,))
+        return jsonify({"ok": True})
+
+    @app.route("/api/conselhos", methods=["GET"])
+    @login_required
+    def api_listar_conselhos():
+        """Conselhos do sistema hospitalar (t_conselho), para sugerir no
+        cadastro de palavra-chave de evolucao."""
+        try:
+            return jsonify([r["conselho"] for r in db.query_integra(
+                """SELECT DISTINCT UPPER(TRIM(cod_conselho::text)) AS conselho FROM t_conselho
+                   WHERE COALESCE(TRIM(cod_conselho::text), '') <> '' ORDER BY 1 LIMIT 200""")])
+        except ERROS_TABELA_OPCIONAL as exc:
+            return resposta_tabela_indisponivel("Conselhos", exc)
+        except ERROS_INTEGRA_LENTO as exc:
+            return resposta_consulta_lenta("Conselhos", exc)
 
     @app.route("/api/prescricoes/buscar", methods=["GET"])
     @login_required

@@ -396,3 +396,26 @@ SELECT DISTINCT ps.perfil_id, 'conferencia_nota'
 FROM perfil_sessoes ps
 WHERE ps.sessao = 'auditoria' AND EXISTS (SELECT 1 FROM marca)
 ON CONFLICT DO NOTHING;
+
+-- Palavras-chave de evolucao (aba Evolucoes de Cadastros): cada palavra vale
+-- so para as evolucoes de profissionais do conselho informado (ex.: CREFITO,
+-- CRM); a evolucao que a contem e destacada na analise de Contas Medicas.
+-- Perfis que ja tinham a pagina Prescricoes recebem a nova pagina uma vez;
+-- depois quem decide e a tela Perfis (nao e reaplicado).
+CREATE TABLE IF NOT EXISTS palavras_chave_evolucao (
+    id              SERIAL PRIMARY KEY,
+    palavra         VARCHAR(200) NOT NULL,
+    conselho        VARCHAR(30) NOT NULL,
+    ativo           BOOLEAN NOT NULL DEFAULT TRUE,
+    UNIQUE (palavra, conselho)
+);
+
+WITH marca AS (
+    INSERT INTO migracoes_unicas (nome) VALUES ('pagina_evolucoes_cadastros')
+    ON CONFLICT DO NOTHING RETURNING nome
+)
+INSERT INTO perfil_paginas (perfil_id, pagina)
+SELECT DISTINCT pp.perfil_id, 'evolucoes'
+FROM perfil_paginas pp
+WHERE pp.pagina = 'prescricoes' AND EXISTS (SELECT 1 FROM marca)
+ON CONFLICT DO NOTHING;

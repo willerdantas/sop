@@ -86,6 +86,13 @@
     </a>
     {% endif %}
 
+    {% if 'evolucoes' in paginas_permitidas %}
+    <a class="card-menu" href="{{ url_for('evolucoes') }}" data-nav>
+      <span class="icone-card">{{ icons.icone('file-check') }}</span>
+      <span>Evoluções</span>
+    </a>
+    {% endif %}
+
     {% if 'profissionais' in paginas_permitidas %}
     <a class="card-menu" href="{{ url_for('profissionais') }}" data-nav>
       <span class="icone-card">{{ icons.icone('id-card') }}</span>
