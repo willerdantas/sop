@@ -618,17 +618,21 @@
             <tbody>
               {% for ev in comp.evolucoes %}
               {% set palavras_ev = (ev.palavras_chave or []) | map(attribute='palavra') | unique | list %}
+              {% set rotulos_ev = [] %}{% for pc in (ev.palavras_chave or []) %}{% set _ = rotulos_ev.append(pc.palavra ~ (' (' ~ pc.codigo ~ ')' if pc.codigo else '')) %}{% endfor %}
               <tr class="linha-clicavel linha-evolucao{{ ' prescricao-faturamento' if palavras_ev }}" data-prontuario-id="{{ prontuario.id }}"
                   data-isn-evolucao="{{ ev.isn_evolucao if ev.isn_evolucao is not none else '' }}"
                   {% if palavras_ev %}data-palavras-chave='{{ palavras_ev | tojson }}'{% endif %}
-                  title="{{ 'Evolução com palavra-chave (' ~ palavras_ev | join(', ') ~ ') · ' if palavras_ev }}Clique para ver o texto desta evolução">
+                  title="{{ 'Evolução com palavra-chave: ' ~ rotulos_ev | join(', ') ~ ' · ' if palavras_ev }}Clique para ver o texto desta evolução">
                 <td>{{ ev.dat_cadastro | data_br }}</td>
                 <td>{{ ev.dat_conclusao | data_br if ev.dat_conclusao else "Não concluída" }}</td>
                 <td>{{ ev.dsc_clinica or "-" }}</td>
                 <td>{{ ev.profissional_nome | profissional_br(ev.profissional_conselho, ev.profissional_num_conselho) }}</td>
               </tr>
               <tr class="linha-texto-evolucao" style="display:none;">
-                <td colspan="4" style="background:#F7F9FA;"><div class="texto-evolucao" style="white-space:pre-wrap;"></div></td>
+                <td colspan="4" style="background:#F7F9FA;">
+                  {% if rotulos_ev %}<div class="texto-suave" style="margin-bottom:6px;">Palavra-chave: {{ rotulos_ev | join(', ') }}</div>{% endif %}
+                  <div class="texto-evolucao" style="white-space:pre-wrap;"></div>
+                </td>
               </tr>
               {% else %}
               <tr><td colspan="4" class="vazio-estado">Nenhuma evolução encontrada nesta competência.</td></tr>

@@ -168,6 +168,7 @@ CREATE TABLE IF NOT EXISTS palavras_chave_evolucao (
     id              SERIAL PRIMARY KEY,
     palavra         VARCHAR(200) NOT NULL,
     conselho        VARCHAR(30) NOT NULL,
+    codigo          VARCHAR(30),
     ativo           BOOLEAN NOT NULL DEFAULT TRUE,
     UNIQUE (palavra, conselho)
 );

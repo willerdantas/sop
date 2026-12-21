@@ -808,7 +808,7 @@ def resumir_prescricao_por_palavra_chave(prescricoes):
 def listar_palavras_chave_evolucao_ativas():
     """Palavras-chave de evolucao cadastradas (aba Evolucoes de Cadastros),
     cada uma com o conselho do profissional em que deve ser procurada."""
-    return db.query("SELECT id, palavra, conselho FROM palavras_chave_evolucao WHERE ativo = TRUE LIMIT 500")
+    return db.query("SELECT id, palavra, conselho, codigo FROM palavras_chave_evolucao WHERE ativo = TRUE LIMIT 500")
 
 
 def conselho_corresponde(conselho_profissional, conselho_cadastrado):
@@ -825,7 +825,7 @@ def conselho_corresponde(conselho_profissional, conselho_cadastrado):
 
 
 def marcar_evolucoes_palavra_chave(isn_internacao, evolucoes):
-    """Preenche ev["palavras_chave"] (lista de {"id","palavra","conselho"})
+    """Preenche ev["palavras_chave"] (lista de {"id","palavra","conselho","codigo"})
     em cada evolucao. A busca e indexada primeiro pelo CONSELHO do autor da
     evolucao: so as evolucoes de um conselho com palavra-chave cadastrada
     tem o texto buscado (uma consulta so, em lote) e nelas so as palavras
@@ -5281,7 +5281,8 @@ def register_routes(app):
     def _dados_palavra_chave_evolucao(data):
         palavra = v.texto(data.get("palavra"), "palavra", 200, obrigatorio=True)
         conselho = v.texto(data.get("conselho"), "conselho", 30, obrigatorio=True).upper()
-        return palavra, conselho
+        codigo = v.texto(data.get("codigo"), "codigo", 30)
+        return palavra, conselho, codigo
 
     @app.route("/api/palavras-chave-evolucao", methods=["GET"])
     @login_required
@@ -5293,11 +5294,11 @@ def register_routes(app):
     @login_required
     @perfil_required("admin")
     def api_criar_palavra_chave_evolucao():
-        palavra, conselho = _dados_palavra_chave_evolucao(v.corpo_json())
+        palavra, conselho, codigo = _dados_palavra_chave_evolucao(v.corpo_json())
         try:
             novo = db.execute(
-                "INSERT INTO palavras_chave_evolucao (palavra, conselho) VALUES (%s,%s) RETURNING *",
-                (palavra, conselho)
+                "INSERT INTO palavras_chave_evolucao (palavra, conselho, codigo) VALUES (%s,%s,%s) RETURNING *",
+                (palavra, conselho, codigo)
             )
         except psycopg2.errors.UniqueViolation:
             db.get_conn().rollback()
@@ -5309,12 +5310,12 @@ def register_routes(app):
     @perfil_required("admin")
     def api_editar_palavra_chave_evolucao(palavra_id):
         data = v.corpo_json()
-        palavra, conselho = _dados_palavra_chave_evolucao(data)
+        palavra, conselho, codigo = _dados_palavra_chave_evolucao(data)
         try:
             atualizado = db.execute(
-                """UPDATE palavras_chave_evolucao SET palavra=%s, conselho=%s, ativo=%s
+                """UPDATE palavras_chave_evolucao SET palavra=%s, conselho=%s, codigo=%s, ativo=%s
                    WHERE id=%s RETURNING *""",
-                (palavra, conselho, v.booleano(data.get("ativo"), "ativo", True), palavra_id)
+                (palavra, conselho, codigo, v.booleano(data.get("ativo"), "ativo", True), palavra_id)
             )
         except psycopg2.errors.UniqueViolation:
             db.get_conn().rollback()

@@ -63,13 +63,14 @@ async function carregarPalavrasChaveEvolucao() {
   try {
     const lista = await apiFetch("/api/palavras-chave-evolucao");
     if (!lista.length) {
-      tbody.innerHTML = `<tr><td colspan="4" class="vazio-estado">Nenhuma palavra-chave cadastrada.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="5" class="vazio-estado">Nenhuma palavra-chave cadastrada.</td></tr>`;
       return;
     }
     tbody.innerHTML = lista.map((p) => `
       <tr>
         <td><strong>${esc(p.conselho)}</strong></td>
         <td>${esc(p.palavra)}</td>
+        <td>${esc(p.codigo || "-")}</td>
         <td>${p.ativo ? '<span class="badge badge-ok">Ativa</span>' : '<span class="badge badge-pendencia">Inativa</span>'}</td>
         <td class="acoes-linha">
           <button class="acao-edicao btn btn-outline btn-sm" onclick='editarPalavraChaveEvolucao(${argJs(p)})'>Editar</button>
@@ -80,7 +81,7 @@ async function carregarPalavrasChaveEvolucao() {
       </tr>
     `).join("");
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="4" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -90,6 +91,7 @@ function editarPalavraChaveEvolucao(palavra) {
   form.querySelector('[name="id"]').value = palavra.id;
   form.querySelector('[name="conselho"]').value = palavra.conselho || "";
   form.querySelector('[name="palavra"]').value = palavra.palavra || "";
+  form.querySelector('[name="codigo"]').value = palavra.codigo || "";
   document.getElementById("titulo-modal-palavra-chave-evolucao").textContent = "Editar Palavra-chave";
   abrirModal("modal-palavra-chave-evolucao");
 }

@@ -406,9 +406,11 @@ CREATE TABLE IF NOT EXISTS palavras_chave_evolucao (
     id              SERIAL PRIMARY KEY,
     palavra         VARCHAR(200) NOT NULL,
     conselho        VARCHAR(30) NOT NULL,
+    codigo          VARCHAR(30),
     ativo           BOOLEAN NOT NULL DEFAULT TRUE,
     UNIQUE (palavra, conselho)
 );
+ALTER TABLE palavras_chave_evolucao ADD COLUMN IF NOT EXISTS codigo VARCHAR(30);
 
 WITH marca AS (
     INSERT INTO migracoes_unicas (nome) VALUES ('pagina_evolucoes_cadastros')
