@@ -249,13 +249,29 @@ def chave_bloco_da_data(periodos, valor):
     return "FORA"
 
 
+def _trechos_fora(s, e, primeiro_inicio, ultimo_fim):
+    """Partes de [s, e) antes da primeira AIH ou depois da ultima, como
+    trechos "FORA" (o que fica entre duas AIHs e descartado)."""
+    trechos = []
+    if s < primeiro_inicio:
+        trechos.append((s, min(e, primeiro_inicio), "FORA"))
+    if e > ultimo_fim:
+        trechos.append((max(s, ultimo_fim), e, "FORA"))
+    return trechos
+
+
 def dividir_leitos_por_aih(historico_leitos, periodos):
     """Quebra os registros de leito pelos periodos das AIH (dias contados
     como no historico: do dia de entrada ate o dia de saida, sem contar o
-    dia de saida). Devolve {chave_bloco: [segmentos]}; o que nao cai em
-    nenhuma AIH vai para "FORA". Sem AIH, tudo em "INTERNACAO"."""
+    dia de saida). Devolve {chave_bloco: [segmentos]}; o que fica antes da
+    primeira AIH ou depois da ultima vai para "FORA". Um leito que atravessa
+    o intervalo entre duas AIHs e cortado nas datas delas: o intervalo nao
+    entra em nenhum bloco. Leito sem nenhum dia dentro de AIH vai inteiro
+    para "FORA". Sem AIH, tudo em "INTERNACAO"."""
     if not periodos:
         return {"INTERNACAO": [dict(h) for h in historico_leitos]} if historico_leitos else {}
+    primeiro_inicio = min(p["inicio"] for p in periodos)
+    ultimo_fim = max(p["fim"] for p in periodos)
     resultado = {}
     for h in historico_leitos:
         inicio = h.get("dat_internacao")
@@ -269,14 +285,18 @@ def dividir_leitos_por_aih(historico_leitos, periodos):
             s, e = max(inicio, p["inicio"]), min(fim_calculo, p["fim"])
             if e > s:
                 cobertos.append((s, e, p["chave"]))
-        # Trechos do leito fora de todas as AIH.
+        # Trechos do leito fora de todas as AIH: so os de antes da primeira
+        # ou depois da ultima vao para "FORA"; o intervalo entre duas AIHs
+        # fica de fora (o leito e cortado nas datas das AIHs).
         atual = inicio
         for s, e, _ in sorted(cobertos):
             if s > atual:
-                cobertos.append((atual, s, "FORA"))
+                cobertos.extend(_trechos_fora(atual, s, primeiro_inicio, ultimo_fim))
             atual = max(atual, e)
         if atual < fim_calculo:
-            cobertos.append((atual, fim_calculo, "FORA"))
+            cobertos.extend(_trechos_fora(atual, fim_calculo, primeiro_inicio, ultimo_fim))
+        if not cobertos:
+            cobertos.append((inicio, fim_calculo, "FORA"))
         for s, e, chave in sorted(cobertos):
             segmento = dict(h)
             segmento["dat_internacao"] = s
