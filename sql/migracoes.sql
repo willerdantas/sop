@@ -362,6 +362,11 @@ CREATE TABLE IF NOT EXISTS prontuario_responsaveis (
     atualizado_em    TIMESTAMP NOT NULL DEFAULT NOW(),
     PRIMARY KEY (prontuario_id, tipo)
 );
+-- Linha sem medico = apagado de proposito em Analisar (sem ela, a tela
+-- mostra o medico padrao do tipo).
+ALTER TABLE prontuario_responsaveis
+    ALTER COLUMN isn_profissional DROP NOT NULL,
+    ALTER COLUMN nome DROP NOT NULL;
 
 -- CNS e CBO dos profissionais, informados na tela Profissionais (o cadastro
 -- em si vem do sistema hospitalar, so leitura; isn_profissional e o

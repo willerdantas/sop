@@ -618,20 +618,55 @@ def buscar_profissionais(termo, consulta=SQL_PROFISSIONAIS):
              "cbo": extras.get(r["isn_profissional"], {}).get("cbo")} for r in achados]
 
 
+# Medico preenchido por padrao em cada tipo enquanto o prontuario nao tiver
+# um salvo (t_profissional.isn_usuario do sistema hospitalar).
+MEDICOS_RESPONSAVEIS_PADRAO = {"solicitante": 2211, "responsavel": 3740, "autorizador": 2464}
+
+
+def _medicos_responsaveis_padrao(tipos):
+    """{tipo: medico} dos padroes dos tipos pedidos, com nome/CRM do sistema
+    hospitalar e CNS do cadastro; sem o tipo se o medico nao for achado
+    (ou o sistema hospitalar estiver indisponivel)."""
+    isns = sorted({MEDICOS_RESPONSAVEIS_PADRAO[t] for t in tipos if t in MEDICOS_RESPONSAVEIS_PADRAO})
+    if not isns:
+        return {}
+    try:
+        medicos = {int(r["isn_profissional"]): r for r in db.query_integra(
+            SQL_MEDICOS_CRM + " AND p.isn_usuario = ANY(%s)", (isns,))}
+    except (*ERROS_TABELA_OPCIONAL, *ERROS_INTEGRA_LENTO):
+        return {}
+    cns = {int(r["isn_profissional"]): r["cns"] for r in db.query(
+        "SELECT isn_profissional, cns FROM profissionais_complemento WHERE isn_profissional = ANY(%s)",
+        (list(medicos),))} if medicos else {}
+    return {tipo: {"isn_profissional": isn, "nome": medicos[isn]["nome"],
+                   "conselho": medicos[isn]["conselho"], "numero_conselho": medicos[isn]["numero_conselho"],
+                   "cns": cns.get(isn)}
+            for tipo, isn in MEDICOS_RESPONSAVEIS_PADRAO.items() if tipo in tipos and isn in medicos}
+
+
 def listar_responsaveis_prontuario(prontuario_id):
-    """Os tres medicos responsaveis (ver TIPOS_RESPONSAVEL), vazios se nao
-    informados. O CNS e o atual do cadastro (tela Profissionais)."""
+    """Os tres medicos responsaveis (ver TIPOS_RESPONSAVEL). Sem nada salvo
+    no tipo vem o medico padrao (MEDICOS_RESPONSAVEIS_PADRAO, "padrao":
+    True); linha salva sem medico = apagado de proposito, fica vazio. O CNS
+    e o atual do cadastro (tela Profissionais)."""
     salvos = {r["tipo"]: r for r in db.query(
         """SELECT r.*, c.cns FROM prontuario_responsaveis r
            LEFT JOIN profissionais_complemento c ON c.isn_profissional = r.isn_profissional
            WHERE r.prontuario_id = %s""", (prontuario_id,))}
-    return [{
-        "tipo": tipo, "tipo_label": rotulo,
-        "isn_profissional": salvos[tipo]["isn_profissional"] if tipo in salvos else None,
-        "nome": profissional_br(salvos[tipo]["nome"], salvos[tipo]["conselho"],
-                                salvos[tipo]["numero_conselho"]) if tipo in salvos else "",
-        "cns": salvos[tipo]["cns"] if tipo in salvos else None,
-    } for tipo, rotulo in TIPOS_RESPONSAVEL]
+    padroes = _medicos_responsaveis_padrao([t for t, _ in TIPOS_RESPONSAVEL if t not in salvos])
+    resposta = []
+    for tipo, rotulo in TIPOS_RESPONSAVEL:
+        medico = salvos.get(tipo) or padroes.get(tipo)
+        if medico and not medico["isn_profissional"]:
+            medico = None
+        resposta.append({
+            "tipo": tipo, "tipo_label": rotulo,
+            "isn_profissional": medico["isn_profissional"] if medico else None,
+            "nome": profissional_br(medico["nome"], medico["conselho"], medico["numero_conselho"]) if medico else "",
+            "cns": medico["cns"] if medico else None,
+            "padrao": tipo not in salvos and medico is not None,
+        })
+    return resposta
 
 
 def listar_aihs_prontuario(prontuario_id):
@@ -4611,8 +4646,10 @@ def register_routes(app):
         data = v.corpo_json()
         enviados = {tipo: v.inteiro(data.get(tipo), rotulo, minimo=1)
                     for tipo, rotulo in TIPOS_RESPONSAVEL if tipo in data}
-        salvos = {r["tipo"]: r["isn_profissional"] for r in listar_responsaveis_prontuario(prontuario_id)}
-        mudou = {tipo: isn for tipo, isn in enviados.items() if isn != salvos[tipo]}
+        # O que a tela mostra (com os padroes); padrao enviado de volta passa a ser gravado.
+        atuais = {r["tipo"]: r for r in listar_responsaveis_prontuario(prontuario_id)}
+        mudou = {tipo: isn for tipo, isn in enviados.items()
+                 if isn != atuais[tipo]["isn_profissional"] or atuais[tipo]["padrao"]}
         isns = sorted({isn for isn in mudou.values() if isn})
         medicos = {}
         if isns:
@@ -4628,8 +4665,12 @@ def register_routes(app):
             return jsonify({"erro": "medico nao encontrado com CRM no sistema hospitalar"}), 400
         for tipo, isn in mudou.items():
             if not isn:
-                db.execute("DELETE FROM prontuario_responsaveis WHERE prontuario_id = %s AND tipo = %s",
-                           (prontuario_id, tipo))
+                # Linha sem medico: apagado de proposito (o padrao nao volta).
+                db.execute(
+                    """INSERT INTO prontuario_responsaveis (prontuario_id, tipo) VALUES (%s,%s)
+                       ON CONFLICT (prontuario_id, tipo) DO UPDATE SET
+                           isn_profissional = NULL, nome = NULL, conselho = NULL,
+                           numero_conselho = NULL, atualizado_em = NOW()""", (prontuario_id, tipo))
                 continue
             medico = medicos[isn]
             db.execute(

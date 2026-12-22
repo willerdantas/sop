@@ -152,8 +152,8 @@ CREATE TABLE IF NOT EXISTS prontuario_aih (
 CREATE TABLE IF NOT EXISTS prontuario_responsaveis (
     prontuario_id    INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
     tipo             VARCHAR(20) NOT NULL CHECK (tipo IN ('solicitante','responsavel','autorizador')),
-    isn_profissional BIGINT NOT NULL,
-    nome             VARCHAR(200) NOT NULL,
+    isn_profissional BIGINT,           -- NULL = apagado de proposito (sem padrao)
+    nome             VARCHAR(200),
     conselho         VARCHAR(30),
     numero_conselho  VARCHAR(30),
     atualizado_em    TIMESTAMP NOT NULL DEFAULT NOW(),
