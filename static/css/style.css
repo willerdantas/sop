@@ -1195,6 +1195,7 @@ table.tabela-padrao tbody tr td input[type="checkbox"][data-isn-exame] { width: 
 .sigtap-atributos dt { font-size: 0.75rem; color: #6b7280; text-transform: uppercase; letter-spacing: 0.02em; }
 .sigtap-atributos dd { margin: 2px 0 0; font-weight: 500; }
 .sigtap-descricao { white-space: pre-line; line-height: 1.5; }
+.sigtap-lista-complementares { margin: 10px 0 0; padding-left: 20px; line-height: 1.7; }
 
 /* Relatorio de envios (Monitoramento SOP): resumo a esquerda e
    impressora + PDF/Excel a direita, na mesma linha. */

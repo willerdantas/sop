@@ -185,6 +185,19 @@ function blocoLista(titulo, itens) {
     </dl>`;
 }
 
+/** Categoria "Atributos Complementares": fechada, mostra a lista (um por
+ * linha) ao clicar. */
+function blocoAtributosComplementares(lista) {
+  if (!lista || !lista.length) return "";
+  return `
+    <details class="secao-recolhivel sigtap-complementares" style="margin-top:18px;">
+      <summary><strong>Atributos Complementares</strong> &middot; ${lista.length}</summary>
+      <ul class="sigtap-lista-complementares">
+        ${lista.map((nome) => `<li>${esc(nome)}</li>`).join("")}
+      </ul>
+    </details>`;
+}
+
 function blocoSecao(secao) {
   const cabecalho = secao.colunas.map((c) => `<th>${esc(c.rotulo)}</th>`).join("");
   const linhas = secao.linhas.map((l) =>
@@ -221,6 +234,7 @@ async function abrirDetalheSigtap(codigo) {
         </div>
       </div>
       ${blocoLista("Atributos", p.atributos)}
+      ${blocoAtributosComplementares(p.atributos_complementares)}
       ${blocoLista("Valores", p.valores)}
       ${p.descricao ? `<h4 class="sigtap-subtitulo">Descrição</h4><p class="sigtap-descricao">${esc(p.descricao)}</p>` : ""}
       ${p.secoes.length ? `<h4 class="sigtap-subtitulo">Relacionamentos</h4>${p.secoes.map(blocoSecao).join("")}` : ""}`;

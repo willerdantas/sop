@@ -638,20 +638,22 @@ def detalhe(codigo, competencia=None):
         secoes = [_secao(conn, est, tabela, codigo, comp) for tabela in _ordenar_relacoes(est["relacoes"])]
         # Modalidade, instrumento de registro e atributos complementares
         # tambem nos atributos (nomes das linhas da relacao).
-        resumo = []
+        # Atributos complementares vao numa categoria propria (lista).
+        resumo, atributos_complementares = [], []
         for sufixo, rotulo in RESUMO_RELACOES:
             s = next((x for x in secoes if x and x["tabela"] == f"rl_procedimento_{sufixo}"), None)
             col_nome = next((c["chave"] for c in s["colunas"] if c["chave"].startswith("nome__")), None) if s else None
             nomes = [linha[col_nome] for linha in s["linhas"] if linha.get(col_nome)] if col_nome else []
-            if nomes:
+            if sufixo == "detalhe":
+                atributos_complementares = nomes
+            elif nomes:
                 resumo.append({"rotulo": rotulo, "valor": ", ".join(nomes)})
         n_hierarquia = sum(1 for a in atributos if a["rotulo"] in ("Grupo", "Sub-grupo", "Forma de Organização"))
-        atributos[n_hierarquia:n_hierarquia] = [r for r in resumo if r["rotulo"] != "Atributos Complementares"]
-        atributos += [r for r in resumo if r["rotulo"] == "Atributos Complementares"]
+        atributos[n_hierarquia:n_hierarquia] = resumo
     return {
         "codigo": codigo, "codigo_formatado": formatar_codigo(codigo), "nome": _texto(p["no_procedimento"]),
         "competencia": comp, "competencia_rotulo": _rotulo_competencia(comp) if comp else None,
-        "atributos": atributos, "descricao": descricao,
+        "atributos": atributos, "atributos_complementares": atributos_complementares, "descricao": descricao,
         "valores": [
             {"rotulo": "Serviço Ambulatorial (SA)", "valor": _moeda(valores["vl_sa"])},
             {"rotulo": "Total Ambulatorial", "valor": _moeda(valores["vl_sa"])},
