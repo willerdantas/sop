@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 {% block titulo %}Configuração do Banco{% endblock %}
 {% block titulo_pagina %}Configuração do Banco{% endblock %}
-{% block subtitulo_pagina %}Conexões com o PostgreSQL: principal, pacientes, usuários importados e procedimentos{% endblock %}
+{% block subtitulo_pagina %}Conexões com o PostgreSQL: principal, pacientes, usuários importados, procedimentos e materiais{% endblock %}
 
 {% block conteudo %}
 <div class="card-branco">
   <p class="texto-suave mb-16">
-    Teste cada conexão com o botão "Testar conexão" do próprio banco (o teste não grava nada).
-    "Salvar" grava as quatro conexões cifradas no <code>.env</code> e passa a usá-las na hora, sem
-    reiniciar; se alguma não conectar, o sistema avisa e continua com a conexão anterior.
-    Se o banco principal mudar, será preciso entrar novamente.
+    Cada banco tem os seus botões: "Testar" confere a conexão sem gravar nada; "Salvar" grava só
+    aquele banco, cifrado no <code>.env</code>, e passa a usá-lo na hora, sem reiniciar. Se não
+    conectar, o sistema avisa e continua com a conexão anterior. Se o banco principal mudar, será
+    preciso entrar novamente. Passe o mouse no nome do banco para ver para que ele serve.
   </p>
   {% include "_form_banco.html" %}
 </div>

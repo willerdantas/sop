@@ -104,6 +104,17 @@ def ler_procedimentos_schema():
     return os.environ.get("PROCEDIMENTOS_SCHEMA", "").strip() or ler_principal_schema()
 
 
+def ler_url_materiais():
+    """Conexao do banco de materiais. Sem MATERIAIS_DATABASE_URL, usa a do
+    banco principal."""
+    valor = os.environ.get("MATERIAIS_DATABASE_URL", "").strip()
+    return decifrar(valor) if valor else ler_urls_banco()[0]
+
+
+def ler_materiais_schema():
+    return os.environ.get("MATERIAIS_SCHEMA", "").strip() or ler_principal_schema()
+
+
 class Config:
     """
     Configuracoes da aplicacao. Todos os valores sensiveis devem vir

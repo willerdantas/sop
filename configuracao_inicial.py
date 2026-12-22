@@ -9,11 +9,11 @@ redirecionam para /configuracao, onde:
    usuario e obrigado a criar uma. Como nao ha banco, o hash da senha
    fica no .env (SETUP_ADMIN_SENHA_HASH).
 2. Nas vezes seguintes, essa senha e pedida para entrar.
-3. Na pagina de configuracao do banco ha quatro conexoes (principal,
-   pacientes, usuarios importados e procedimentos), cada uma com seu botao
-   "Testar conexao" (nao grava nada). "Salvar" e separado: grava tudo
-   CIFRADO no .env e tenta conectar; a app passa a usar o banco na hora,
-   sem reiniciar (se a conexao falhar, continua com a anterior).
+3. Na pagina de configuracao do banco ha uma linha por conexao (principal,
+   pacientes, usuarios importados, procedimentos e materiais), cada uma com
+   seus botoes "Testar conexao" (nao grava nada) e "Salvar" (grava so aquele
+   banco, CIFRADO, no .env e tenta conectar; a app passa a usar o banco na
+   hora, sem reiniciar - se a conexao falhar, continua com a anterior).
 
 Com varios processos (ex: gunicorn -w 4), cada processo percebe a mudanca
 no .env na proxima requisicao e reconecta sozinho.
@@ -31,8 +31,9 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import db
 import seguranca
 from config import (
-    SCHEMA_VALIDO, ler_integra_schema, ler_principal_schema, ler_procedimentos_schema,
-    ler_url_procedimentos, ler_url_usuarios, ler_urls_banco, ler_usuarios_integra,
+    SCHEMA_VALIDO, ler_integra_schema, ler_materiais_schema, ler_principal_schema,
+    ler_procedimentos_schema, ler_url_materiais, ler_url_procedimentos, ler_url_usuarios,
+    ler_urls_banco, ler_usuarios_integra,
 )
 from crypto_utils import cifrar
 
@@ -46,26 +47,30 @@ CHAVE_HASH_SENHA = "SETUP_ADMIN_SENHA_HASH"
 CHAVES_MONITORADAS = (
     "DATABASE_URL", "DATABASE_SCHEMA", "INTEGRA_DATABASE_URL", "INTEGRA_SCHEMA", "ENCRYPTION_KEY",
     "USUARIOS_DATABASE_URL", "INTEGRA_USUARIOS_SCHEMA", "INTEGRA_USUARIOS_TABELA",
-    "PROCEDIMENTOS_DATABASE_URL", "PROCEDIMENTOS_SCHEMA", CHAVE_HASH_SENHA,
+    "PROCEDIMENTOS_DATABASE_URL", "PROCEDIMENTOS_SCHEMA",
+    "MATERIAIS_DATABASE_URL", "MATERIAIS_SCHEMA", CHAVE_HASH_SENHA,
 )
 SENHA_TAMANHO_MINIMO = 8
 CAMPOS_CONEXAO = ("host", "porta", "banco", "schema", "usuario", "senha")
 
-# As quatro conexoes da tela Configuracao do Banco:
+# As conexoes da tela Configuracao do Banco (uma linha cada):
 # (grupo, titulo, dica, chave da URL no .env, chave do schema no .env)
 GRUPOS_BANCO = (
-    ("principal", "Banco principal (SOP)",
+    ("principal", "Principal (SOP)",
      "Banco do próprio sistema de prontuários. Se o banco ou o schema não existirem, são criados com as tabelas ao salvar.",
      "DATABASE_URL", "DATABASE_SCHEMA"),
-    ("integra", "Banco de pacientes (ISIVITA)",
+    ("integra", "Pacientes (ISIVITA)",
      "Sistema hospitalar: unidades, internações, altas, exames e pacientes. Somente leitura.",
      "INTEGRA_DATABASE_URL", "INTEGRA_SCHEMA"),
-    ("usuarios", "Banco de usuários importados",
+    ("usuarios", "Usuários importados",
      "Usuários do sistema hospitalar que podem ser importados na tela Usuários (colunas usuario, identificacao e nome). Somente leitura.",
      "USUARIOS_DATABASE_URL", "INTEGRA_USUARIOS_SCHEMA"),
-    ("procedimentos", "Banco de procedimentos",
+    ("procedimentos", "Procedimentos (SIGTAP)",
      "Banco dos procedimentos (SIGTAP).",
      "PROCEDIMENTOS_DATABASE_URL", "PROCEDIMENTOS_SCHEMA"),
+    ("materiais", "Materiais",
+     "Banco dos materiais.",
+     "MATERIAIS_DATABASE_URL", "MATERIAIS_SCHEMA"),
 )
 NOMES_GRUPOS = tuple(g[0] for g in GRUPOS_BANCO)
 
@@ -291,6 +296,7 @@ def _conexoes_atuais():
         "integra": (url_integra, ler_integra_schema()),
         "usuarios": (ler_url_usuarios(), ler_usuarios_integra()[0]),
         "procedimentos": (ler_url_procedimentos(), ler_procedimentos_schema()),
+        "materiais": (ler_url_materiais(), ler_materiais_schema()),
     }
 
 
@@ -341,9 +347,10 @@ def testar_banco(grupo):
 
 @bp.route("/banco", methods=["GET", "POST"])
 def banco():
-    """Configuracao das quatro conexoes (ver GRUPOS_BANCO). O POST so salva
-    (o teste de conexao e o botao de cada banco - testar_banco): valida os
-    campos, grava no .env e tenta conectar com a configuracao nova."""
+    """Configuracao das conexoes (ver GRUPOS_BANCO), uma por linha. O POST
+    salva so o banco do botao "Salvar" clicado (campo "salvar" = grupo; sem
+    ele, salva todos): valida os campos, grava no .env e tenta conectar com
+    a configuracao nova. O teste de conexao e outro botao (testar_banco)."""
     bloqueio = _sem_acesso_banco()
     if bloqueio:
         return bloqueio
@@ -352,29 +359,39 @@ def banco():
     erros = {}
     if request.method == "POST":
         campos = {grupo: _campos_do_grupo(grupo, atuais) for grupo in NOMES_GRUPOS}
-        for grupo, dados in campos.items():
-            erro = _validar_campos(dados)
+        escolhido = request.form.get("salvar", "")
+        if escolhido and escolhido not in NOMES_GRUPOS:
+            flash("Banco desconhecido.", "erro")
+            return redirect(url_for("configuracao.banco"))
+        a_salvar = (escolhido,) if escolhido else NOMES_GRUPOS
+        for grupo in a_salvar:
+            erro = _validar_campos(campos[grupo])
             if erro:
                 erros[grupo] = erro
         if not erros:
             url_principal_antiga = atuais["principal"][0]
-            urls = {grupo: _montar_url(dados) for grupo, dados in campos.items()}
+            urls = {grupo: _montar_url(campos[grupo]) for grupo in a_salvar}
             if not os.environ.get("ENCRYPTION_KEY"):
                 _gravar_env({"ENCRYPTION_KEY": Fernet.generate_key().decode()})
             valores = {}
             for grupo, _titulo, _dica, chave_url, chave_schema in GRUPOS_BANCO:
-                valores[chave_url] = cifrar(urls[grupo])
-                valores[chave_schema] = campos[grupo]["schema"]
-            valores["INTEGRA_USUARIOS_TABELA"] = campos["usuarios"]["tabela"]
+                if grupo in a_salvar:
+                    valores[chave_url] = cifrar(urls[grupo])
+                    valores[chave_schema] = campos[grupo]["schema"]
+            if "usuarios" in a_salvar:
+                valores["INTEGRA_USUARIOS_TABELA"] = campos["usuarios"]["tabela"]
             _gravar_env(valores)
+            titulos = dict((g[0], g[1]) for g in GRUPOS_BANCO)
+            salvo = f'Banco "{titulos[escolhido]}" salvo.' if escolhido else "Configuração do banco salva."
             if _conectar_bancos():
-                if (modo_setup or not _mesmo_banco(urls["principal"], url_principal_antiga)
-                        or campos["principal"]["schema"] != atuais["principal"][1]):
+                if modo_setup or ("principal" in a_salvar and (
+                        not _mesmo_banco(urls["principal"], url_principal_antiga)
+                        or campos["principal"]["schema"] != atuais["principal"][1])):
                     # Banco (ou schema) principal novo: os usuarios podem ser outros.
                     session.clear()
-                    flash("Configuração do banco salva. Entre com seu usuário do sistema.", "sucesso")
+                    flash(f"{salvo} Entre com seu usuário do sistema.", "sucesso")
                     return redirect(url_for("login"))
-                flash("Configuração do banco salva.", "sucesso")
+                flash(salvo, "sucesso")
             else:
                 flash("Configuração salva, mas não foi possível conectar com ela: "
                       f"{_estado['erro']}. "
