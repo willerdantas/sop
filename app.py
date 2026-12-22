@@ -473,6 +473,20 @@ def create_app():
 
     app.add_template_filter(data_br, "data_br")
     app.add_template_filter(profissional_br, "profissional_br")
+    @app.url_defaults
+    def _versao_arquivo_estatico(endpoint, values):
+        """url_for('static', ...) com ?v=<data do arquivo>: depois de uma
+        atualizacao o navegador baixa o JS/CSS novo em vez de usar o do cache
+        (JS antigo com pagina nova deixava formularios sem tratamento - ex.:
+        "Incluir AIH" so recarregava a pagina, sem gravar nem avisar)."""
+        if endpoint != "static" or "v" in values or not values.get("filename"):
+            return
+        caminho = os.path.join(app.static_folder, values["filename"])
+        try:
+            values["v"] = int(os.stat(caminho).st_mtime)
+        except OSError:
+            pass
+
     app.jinja_env.globals["TIPOS_PROCEDIMENTO"] = TIPOS_PROCEDIMENTO
     app.jinja_env.globals["limites_internacao_prontuario"] = limites_internacao_prontuario
     register_routes(app)
