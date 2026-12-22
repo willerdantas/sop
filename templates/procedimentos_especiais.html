@@ -36,18 +36,18 @@
   <div class="tabela-wrap">
     <table class="tabela-padrao" id="tabela-exames-especiais">
       <thead>
-        <tr><th>Confirmado</th><th>Exame</th><th>Solicitante</th><th>Realizado por</th><th>Data de Solicitação</th><th>Data de Realização</th></tr>
+        <tr><th>Exame</th><th>Data de Solicitação</th><th>Solicitante</th><th>Data de Realização</th><th>Realizado por</th><th class="col-confirmacao">Confirmado</th></tr>
       </thead>
       <tbody>
         {% for ex in exames %}
         <tr{% if not ex.confirmado %} class="linha-desmarcada"{% endif %}>
-          <td><input type="checkbox" class="confirmacao-especial" data-tipo="exame" data-chave="{{ ex.chave_confirmacao }}"
-                     aria-label="Confirmar {{ ex.dsc_exame or 'exame' }}"{% if ex.confirmado %} checked{% endif %}{% if not pode_confirmar %} disabled{% endif %}></td>
           <td>{{ ex.dsc_exame or "-" }}</td>
-          <td>{{ ex.solicitante_nome | profissional_br(ex.solicitante_conselho, ex.solicitante_num_conselho) }}</td>
-          <td>{{ ex.realizacao_nome | profissional_br(ex.realizacao_conselho, ex.realizacao_num_conselho) }}</td>
           <td>{{ ex.dat_solicitacao | data_br }}</td>
+          <td>{{ ex.solicitante_nome | profissional_br(ex.solicitante_conselho, ex.solicitante_num_conselho) }}</td>
           <td>{{ ex.dat_realizacao | data_br }}</td>
+          <td>{{ ex.realizacao_nome | profissional_br(ex.realizacao_conselho, ex.realizacao_num_conselho) }}</td>
+          <td class="col-confirmacao"><input type="checkbox" class="confirmacao-especial" data-tipo="exame" data-chave="{{ ex.chave_confirmacao }}"
+                     aria-label="Confirmar {{ ex.dsc_exame or 'exame' }}"{% if ex.confirmado %} checked{% endif %}{% if not pode_confirmar %} disabled{% endif %}></td>
         </tr>
         {% else %}
         <tr><td colspan="6" class="vazio-estado">Nenhum exame marcado para o relatório.</td></tr>
@@ -63,12 +63,12 @@
   <div class="tabela-wrap">
     <table class="tabela-padrao" id="tabela-prescricoes-especiais">
       <thead>
-        <tr><th>Confirmado</th><th>Data</th><th>Itens Prescritos</th><th>Prescrito por</th><th>Aprazado por</th></tr>
+        <tr><th class="col-confirmacao">Confirmado</th><th>Data</th><th>Itens Prescritos</th><th>Prescrito por</th><th>Aprazado por</th></tr>
       </thead>
       <tbody>
         {% for p in prescricoes %}
         <tr{% if not p.confirmado %} class="linha-desmarcada"{% endif %}>
-          <td><input type="checkbox" class="confirmacao-especial" data-tipo="prescricao" data-chave="{{ p.chave_confirmacao }}"
+          <td class="col-confirmacao"><input type="checkbox" class="confirmacao-especial" data-tipo="prescricao" data-chave="{{ p.chave_confirmacao }}"
                      aria-label="Confirmar prescrição de {{ p.dat_prescricao | data_br }}"{% if p.confirmado %} checked{% endif %}{% if not pode_confirmar %} disabled{% endif %}></td>
           <td>{{ p.dat_prescricao | data_br }}</td>
           <td>
@@ -123,7 +123,7 @@
 
 {% block head_extra %}
 <style>
-  .linha-desmarcada td:not(:first-child) { color: var(--cor-texto-suave); text-decoration: line-through; }
+  .linha-desmarcada td:not(.col-confirmacao) { color: var(--cor-texto-suave); text-decoration: line-through; }
   .confirmacao-especial { width: 18px; height: 18px; cursor: pointer; }
   .lista-itens { margin: 0; padding-left: 18px; }
 </style>

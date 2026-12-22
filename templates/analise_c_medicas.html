@@ -25,6 +25,13 @@
       <a class="btn btn-outline btn-sm" href="{{ url_for('procedimentos_especiais_prontuario_contas_medicas', prontuario_id=prontuario.id) }}" target="_blank">
         {{ icons.icone('file-check') }} Procedimentos Especiais
       </a>
+      {% if prontuario.status_atual == 'auditoria' %}
+      {# Pagina que edita o relatorio (confirmacao de exames e prescricoes). #}
+      <a class="btn btn-outline btn-sm" id="btn-editar-procedimentos-especiais" data-nav
+         href="{{ url_for('procedimentos_especiais_editar_contas_medicas', prontuario_id=prontuario.id) }}">
+        Editar Procedimentos Especiais
+      </a>
+      {% endif %}
       {% if prontuario.status_atual not in ('finalizado', 'nac', 'nao_faturado') %}
       {% if prontuario.status_atual not in ('auditoria', 'conferencia_nota', 'digitacao') %}
       <button class="acao-edicao btn btn-primario btn-sm" id="btn-enviar-sop">Devolver para o SOP</button>
