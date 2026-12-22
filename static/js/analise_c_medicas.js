@@ -1056,16 +1056,19 @@ function editarCidProntuario(tipo, tipoLabel, isnCid10, codCid10, dscCid10) {
 
 /**
  * OPMS (abaixo de Procedimentos, uma tabela por AIH). "Incluir OPMS" abre o
- * modal; "Buscar" consulta o lote no banco de materiais e preenche produto,
- * codigo, validade, CNPJ, fornecedor e a nota (tudo continua editavel). Se
- * o lote nao for encontrado, os campos sao preenchidos a mao. A data de
- * utilizacao e informada pelo usuario e define a AIH em que a OPMS entra.
+ * modal vazio; "Editar" abre o mesmo modal com a linha. "Buscar" consulta o
+ * lote no banco de materiais e preenche produto, codigo, validade, CNPJ,
+ * fornecedor e a nota (tudo continua editavel); lote nao encontrado: os
+ * campos sao preenchidos a mao. A data de utilizacao e digitada pelo usuario,
+ * so entre a internacao e a alta (min/max do campo), e define a AIH.
+ * No da nota, serie e emissao sao opcionais.
  */
 const CAMPOS_OPMS = {
   lote: "opms-lote", produto: "opms-produto", codigo: "opms-codigo", validade: "opms-validade",
   cnpj: "opms-cnpj", fornecedor: "opms-fornecedor", nota_fiscal: "opms-nota-fiscal",
   serie: "opms-serie", emissao: "opms-emissao", data_utilizacao: "opms-data-utilizacao",
 };
+const OPCIONAIS_OPMS = new Set(["nota_fiscal", "serie", "emissao"]);
 let lotesOpmsEncontrados = [];
 
 function preencherOpms(item) {
@@ -1125,6 +1128,15 @@ function atualizarContadorOpms(tbody) {
   }
 }
 
+/** Valores da linha para o modal de edicao (AAAA-MM-DD nas datas). */
+function dadosLinhaOpms(o) {
+  return {
+    id: o.id, data_utilizacao: o.data_utilizacao_iso, lote: o.lote, produto: o.produto, codigo: o.codigo,
+    validade: o.validade_iso, cnpj: o.cnpj, fornecedor: o.fornecedor, nota_fiscal: o.nota_fiscal || "",
+    serie: o.serie || "", emissao: o.emissao_iso || "",
+  };
+}
+
 /** Coloca a OPMS no topo da tabela da AIH em que ela entra (o.bloco, pela
  * data de utilizacao). Sem essa AIH na tela, recarrega a pagina. */
 function inserirLinhaOpms(o, competencia) {
@@ -1135,7 +1147,7 @@ function inserirLinhaOpms(o, competencia) {
   }
   const podeEditar = tbody.dataset.podeEditar === "sim";
   tbody.insertAdjacentHTML("afterbegin", `
-    <tr data-opms-id="${esc(o.id)}">
+    <tr data-opms-id="${esc(o.id)}" data-opms="${esc(JSON.stringify(dadosLinhaOpms(o)))}">
       <td>${esc(o.data_utilizacao_br)}</td>
       <td>${esc(o.lote)}</td>
       <td>${esc(o.produto)}</td>
@@ -1143,11 +1155,12 @@ function inserirLinhaOpms(o, competencia) {
       <td>${esc(o.validade_br)}</td>
       <td>${esc(o.cnpj)}</td>
       <td>${esc(o.fornecedor)}</td>
-      <td>${esc(o.nota_fiscal)}</td>
-      <td>${esc(o.serie)}</td>
-      <td>${esc(o.emissao_br)}</td>
+      <td>${esc(o.nota_fiscal || "-")}</td>
+      <td>${esc(o.serie || "-")}</td>
+      <td>${esc(o.emissao_br || "-")}</td>
       <td class="acoes-linha">${podeEditar
-        ? `<button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-opms" data-item-id="${esc(o.id)}">Excluir</button>`
+        ? `<button type="button" class="acao-edicao btn btn-outline btn-sm btn-editar-opms" data-item-id="${esc(o.id)}">Editar</button>
+           <button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-opms" data-item-id="${esc(o.id)}">Excluir</button>`
         : "-"}</td>
     </tr>`);
   atualizarContadorOpms(tbody);
@@ -1160,18 +1173,44 @@ function configurarOpms() {
   if (!form) return;
   let competenciaOpms = null;
 
+  const abrirModalOpms = (titulo, rotuloAih, dados) => {
+    form.reset();
+    lotesOpmsEncontrados = [];
+    document.getElementById("opms-id").value = dados ? dados.id : "";
+    document.getElementById("titulo-modal-opms").textContent = titulo;
+    document.getElementById("btn-salvar-opms").textContent = dados ? "Salvar" : "Incluir";
+    document.getElementById("texto-competencia-opms").textContent = rotuloAih || "-";
+    document.getElementById("resultado-lote-opms").textContent = "";
+    // A data de utilizacao NAO vem preenchida ao incluir: o usuario informa.
+    if (dados) {
+      for (const [campo, id] of Object.entries(CAMPOS_OPMS)) document.getElementById(id).value = dados[campo] || "";
+    }
+    abrirModal("modal-incluir-opms");
+    document.getElementById(dados ? "opms-data-utilizacao" : "opms-lote").focus();
+  };
+
   document.addEventListener("click", async (ev) => {
     const btnIncluir = ev.target.closest(".btn-incluir-opms");
     if (btnIncluir) {
-      form.reset();
-      lotesOpmsEncontrados = [];
       competenciaOpms = btnIncluir.dataset.competencia;
-      document.getElementById("texto-competencia-opms").textContent = btnIncluir.dataset.competenciaRotulo;
-      document.getElementById("resultado-lote-opms").textContent = "";
-      document.getElementById("opms-data-utilizacao").value =
-        btnIncluir.dataset.dataPadrao || new Date().toLocaleDateString("sv-SE");
-      abrirModal("modal-incluir-opms");
-      document.getElementById("opms-lote").focus();
+      abrirModalOpms("Incluir OPMS", btnIncluir.dataset.competenciaRotulo, null);
+      return;
+    }
+    const btnEditar = ev.target.closest(".btn-editar-opms");
+    if (btnEditar) {
+      const linha = btnEditar.closest("tr");
+      const tbody = btnEditar.closest(".tbody-opms-competencia");
+      competenciaOpms = tbody ? tbody.dataset.competencia : null;
+      const botaoIncluir = [...document.querySelectorAll(".btn-incluir-opms")]
+        .find((b) => b.dataset.competencia === competenciaOpms);
+      let dados;
+      try {
+        dados = JSON.parse(linha.dataset.opms);
+      } catch (e) {
+        alert("Não foi possível ler os dados desta OPMS. Recarregue a página.");
+        return;
+      }
+      abrirModalOpms("Editar OPMS", botaoIncluir ? botaoIncluir.dataset.competenciaRotulo : "", dados);
       return;
     }
     const btnExcluir = ev.target.closest(".btn-excluir-opms");
@@ -1213,23 +1252,39 @@ function configurarOpms() {
     const corpo = {};
     for (const [campo, id] of Object.entries(CAMPOS_OPMS)) {
       corpo[campo] = document.getElementById(id).value.trim();
-      if (!corpo[campo]) {
-        alert("Preencha todos os campos da OPMS.");
+      if (!corpo[campo] && !OPCIONAIS_OPMS.has(campo)) {
+        alert("Preencha os campos obrigatórios da OPMS (*).");
         document.getElementById(id).focus();
         return;
       }
+    }
+    // Data de utilizacao so entre a internacao e a alta (min/max do campo).
+    const campoUso = document.getElementById("opms-data-utilizacao");
+    if ((campoUso.min && corpo.data_utilizacao < campoUso.min) || (campoUso.max && corpo.data_utilizacao > campoUso.max)) {
+      const br = (d) => (d ? d.split("-").reverse().join("/") : "-");
+      alert(`A data de utilização deve estar entre a internação (${br(campoUso.min)}) e a alta (${br(campoUso.max)}).`);
+      campoUso.focus();
+      return;
     }
     if (corpo.cnpj.replace(/\D/g, "").length !== 14) {
       alert("O CNPJ deve ter 14 dígitos.");
       document.getElementById("opms-cnpj").focus();
       return;
     }
-    const botao = form.querySelector('button[type="submit"]');
+    const id = document.getElementById("opms-id").value;
+    const botao = document.getElementById("btn-salvar-opms");
     botao.disabled = true;
     try {
-      const resposta = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/opms`, {
-        method: "POST", body: JSON.stringify(corpo),
+      const resposta = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/opms${id ? `/${id}` : ""}`, {
+        method: id ? "PUT" : "POST", body: JSON.stringify(corpo),
       });
+      if (id) {
+        // Editada: sai da tabela atual e entra na da AIH da (nova) data.
+        const antiga = document.querySelector(`tr[data-opms-id="${Number(id)}"]`);
+        const tbodyAntigo = antiga && antiga.closest(".tbody-opms-competencia");
+        if (antiga) antiga.remove();
+        if (tbodyAntigo) atualizarContadorOpms(tbodyAntigo);
+      }
       inserirLinhaOpms(resposta.opms, competenciaOpms);
       fecharModal("modal-incluir-opms");
     } catch (e) {

@@ -767,8 +767,7 @@
         <div style="margin-top:12px;">
           {% if prontuario.status_atual not in ('finalizado', 'nac') %}
           <button class="acao-edicao btn btn-laranja btn-sm btn-incluir-opms" type="button"
-                  data-competencia="{{ comp.chave }}" data-competencia-rotulo="{{ comp.competencia }}"
-                  data-data-padrao="{{ comp.aih.inicio.isoformat() if comp.aih else '' }}">
+                  data-competencia="{{ comp.chave }}" data-competencia-rotulo="{{ comp.competencia }}">
             {{ icons.icone('plus') }} Incluir OPMS
           </button>
           {% endif %}
@@ -792,7 +791,10 @@
               <tbody class="tbody-opms-competencia" data-competencia="{{ comp.chave }}"
                      data-pode-editar="{{ 'sim' if prontuario.status_atual not in ('finalizado', 'nac') else 'nao' }}">
                 {% for o in opms_bloco %}
-                <tr data-opms-id="{{ o.id }}">
+                <tr data-opms-id="{{ o.id }}" data-opms='{{ {"id": o.id, "data_utilizacao": o.data_utilizacao_iso, "lote": o.lote,
+                      "produto": o.produto, "codigo": o.codigo, "validade": o.validade_iso, "cnpj": o.cnpj,
+                      "fornecedor": o.fornecedor, "nota_fiscal": o.nota_fiscal or "", "serie": o.serie or "",
+                      "emissao": o.emissao_iso} | tojson }}'>
                   <td>{{ o.data_utilizacao_br }}</td>
                   <td>{{ o.lote }}</td>
                   <td>{{ o.produto }}</td>
@@ -800,11 +802,12 @@
                   <td>{{ o.validade_br }}</td>
                   <td>{{ o.cnpj }}</td>
                   <td>{{ o.fornecedor }}</td>
-                  <td>{{ o.nota_fiscal }}</td>
-                  <td>{{ o.serie }}</td>
+                  <td>{{ o.nota_fiscal or "-" }}</td>
+                  <td>{{ o.serie or "-" }}</td>
                   <td>{{ o.emissao_br }}</td>
                   <td class="acoes-linha">
                     {% if prontuario.status_atual not in ('finalizado', 'nac') %}
+                    <button type="button" class="acao-edicao btn btn-outline btn-sm btn-editar-opms" data-item-id="{{ o.id }}">Editar</button>
                     <button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-opms" data-item-id="{{ o.id }}">Excluir</button>
                     {% else %}
                     -
@@ -963,9 +966,10 @@
 <div class="modal-fundo" id="modal-incluir-opms">
   <div class="modal-caixa" style="max-width:760px;">
     <button class="modal-fechar" data-fechar-modal="modal-incluir-opms">{{ icons.icone('x') }}</button>
-    <h3>Incluir OPMS</h3>
+    <h3 id="titulo-modal-opms">Incluir OPMS</h3>
     <p class="texto-suave">AIH: <strong id="texto-competencia-opms">-</strong></p>
     <form id="form-incluir-opms">
+      <input type="hidden" id="opms-id" value="">
       <div class="form-grid">
         <div class="campo" style="grid-column: 1 / -1;">
           <label for="opms-lote">Lote *</label>
@@ -978,7 +982,12 @@
         </div>
         <div class="campo">
           <label for="opms-data-utilizacao">Data Utilização *</label>
-          <input type="date" name="data_utilizacao" id="opms-data-utilizacao" required>
+          {# So entre a internacao e a alta do paciente (sem alta: ate hoje); conferido tambem no servidor. #}
+          {% set limites_opms = limites_utilizacao_opms(prontuario) %}
+          <input type="date" name="data_utilizacao" id="opms-data-utilizacao" required
+                 min="{{ limites_opms[0].isoformat() if limites_opms[0] else '' }}"
+                 max="{{ limites_opms[1].isoformat() if limites_opms[1] else '' }}"
+                 title="Entre a internação ({{ limites_opms[0] | data_br }}) e a alta ({{ limites_opms[1] | data_br }})">
         </div>
         <div class="campo" style="grid-column: span 2;">
           <label for="opms-produto">Produto *</label>
@@ -997,26 +1006,29 @@
           <input type="text" name="cnpj" id="opms-cnpj" maxlength="18" required inputmode="numeric"
                  placeholder="00.000.000/0000-00" pattern="\D*(\d\D*){14}" title="14 dígitos">
         </div>
-        <div class="campo" style="grid-column: span 2;">
+        <div class="campo" style="grid-column: 1 / -1;">
           <label for="opms-fornecedor">Fornecedor *</label>
           <input type="text" name="fornecedor" id="opms-fornecedor" maxlength="255" required>
         </div>
-        <div class="campo">
-          <label for="opms-nota-fiscal">Nº Nota *</label>
-          <input type="text" name="nota_fiscal" id="opms-nota-fiscal" maxlength="30" required>
-        </div>
-        <div class="campo">
-          <label for="opms-serie">Série *</label>
-          <input type="text" name="serie" id="opms-serie" maxlength="10" required>
-        </div>
-        <div class="campo">
-          <label for="opms-emissao">Emissão *</label>
-          <input type="date" name="emissao" id="opms-emissao" required>
+        {# Nota: no da nota a esquerda da serie (metade da largura); os tres sao opcionais. #}
+        <div style="grid-column: 1 / -1; display:grid; grid-template-columns: 2fr 1fr 2fr; gap:inherit;">
+          <div class="campo">
+            <label for="opms-nota-fiscal">Nº Nota</label>
+            <input type="text" name="nota_fiscal" id="opms-nota-fiscal" maxlength="30">
+          </div>
+          <div class="campo">
+            <label for="opms-serie">Série</label>
+            <input type="text" name="serie" id="opms-serie" maxlength="10">
+          </div>
+          <div class="campo">
+            <label for="opms-emissao">Emissão</label>
+            <input type="date" name="emissao" id="opms-emissao">
+          </div>
         </div>
       </div>
       <div class="form-acoes">
         <button type="button" class="btn btn-ghost" data-fechar-modal="modal-incluir-opms">Cancelar</button>
-        <button type="submit" class="btn btn-primario">Incluir</button>
+        <button type="submit" class="btn btn-primario" id="btn-salvar-opms">Incluir</button>
       </div>
     </form>
   </div>

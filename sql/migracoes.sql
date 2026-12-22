@@ -501,3 +501,8 @@ CREATE TABLE IF NOT EXISTS prontuario_opms (
     criado_em       TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_prontuario_opms_prontuario ON prontuario_opms (prontuario_id, data_utilizacao);
+
+-- OPMS: no da nota, serie e emissao passam a ser opcionais.
+ALTER TABLE prontuario_opms ALTER COLUMN nota_fiscal DROP NOT NULL;
+ALTER TABLE prontuario_opms ALTER COLUMN serie DROP NOT NULL;
+ALTER TABLE prontuario_opms ALTER COLUMN emissao DROP NOT NULL;

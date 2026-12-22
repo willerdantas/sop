@@ -474,6 +474,7 @@ def create_app():
     app.add_template_filter(data_br, "data_br")
     app.add_template_filter(profissional_br, "profissional_br")
     app.jinja_env.globals["TIPOS_PROCEDIMENTO"] = TIPOS_PROCEDIMENTO
+    app.jinja_env.globals["limites_utilizacao_opms"] = limites_utilizacao_opms
     register_routes(app)
     return app
 
@@ -606,6 +607,14 @@ def listar_aihs_prontuario(prontuario_id):
 def fim_padrao_aih(prontuario):
     """Fim do periodo de uma AIH sem data de alta: a alta do prontuario ou hoje."""
     return prontuario.get("data_alta") or date.today()
+
+
+def limites_utilizacao_opms(prontuario):
+    """(inicio, fim) permitidos para a data de utilizacao de OPMS: a
+    internacao e a alta do prontuario (sem alta: hoje). None = sem limite."""
+    inicio = _so_data(prontuario.get("data_internacao"))
+    fim = _so_data(prontuario.get("data_alta")) or (date.today() if inicio else None)
+    return inicio, fim
 
 
 def periodos_aih_prontuario(prontuario):
@@ -2347,6 +2356,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_buscar_lote_opms": ("contas_medicas",),
     "api_listar_opms_prontuario": ("unidade", "contas_medicas"),
     "api_incluir_opms_prontuario": ("contas_medicas",),
+    "api_editar_opms_prontuario": ("contas_medicas",),
     "api_excluir_opms_prontuario": ("contas_medicas",),
 }
 
@@ -5683,9 +5693,10 @@ def register_routes(app):
             (prontuario_id, item_id) if item_id else (prontuario_id,)
         )
         for r in rows:
-            r["data_utilizacao_br"] = data_br(r["data_utilizacao"])
-            r["validade_br"] = data_br(r["validade"])
-            r["emissao_br"] = data_br(r["emissao"])
+            for campo in ("data_utilizacao", "validade", "emissao"):
+                r[f"{campo}_br"] = data_br(r[campo])
+                # AAAA-MM-DD para o modal de edicao (input type=date).
+                r[f"{campo}_iso"] = r[campo].isoformat() if r[campo] else ""
         return rows
 
     @app.route("/api/materiais/lotes", methods=["GET"])
@@ -5704,23 +5715,31 @@ def register_routes(app):
             materiais.limpar_cache()  # a estrutura pode ter mudado: le de novo na proxima
             return jsonify({"erro": "Não foi possível consultar o lote no banco de materiais."}), 503
 
-    def _dados_opms(data):
-        """Campos da OPMS validados (todos obrigatorios)."""
+    def _dados_opms(data, prontuario):
+        """Campos da OPMS validados. Obrigatorios, menos no da nota, serie e
+        emissao. A data de utilizacao fica entre a internacao e a alta do
+        prontuario (sem alta: ate hoje)."""
         cnpj = v.texto(data.get("cnpj"), "CNPJ", 18, obrigatorio=True)
         digitos = re.sub(r"\D", "", cnpj)
         if len(digitos) != 14:
             raise v.EntradaInvalida("CNPJ deve ter 14 digitos")
+        uso = v.data_iso(data.get("data_utilizacao"), "data de utilizacao", obrigatorio=True)
+        inicio, fim = limites_utilizacao_opms(prontuario)
+        if (inicio and uso < inicio) or (fim and uso > fim):
+            raise v.EntradaInvalida(
+                f"data de utilizacao deve estar entre a internacao ({data_br(inicio) if inicio else '-'}) "
+                f"e a alta ({data_br(fim) if fim else '-'})")
         return dict(
-            data_utilizacao=v.data_iso(data.get("data_utilizacao"), "data de utilizacao", obrigatorio=True),
+            data_utilizacao=uso,
             lote=v.texto(data.get("lote"), "lote", 60, obrigatorio=True),
             produto=v.texto(data.get("produto"), "produto", 255, obrigatorio=True),
             codigo=v.texto(data.get("codigo"), "codigo", 30, obrigatorio=True),
             validade=v.data_iso(data.get("validade"), "validade", obrigatorio=True),
             cnpj=materiais.formatar_cnpj(digitos),
             fornecedor=v.texto(data.get("fornecedor"), "fornecedor", 255, obrigatorio=True),
-            nota_fiscal=v.texto(data.get("nota_fiscal"), "numero da nota", 30, obrigatorio=True),
-            serie=v.texto(data.get("serie"), "serie", 10, obrigatorio=True),
-            emissao=v.data_iso(data.get("emissao"), "emissao", obrigatorio=True),
+            nota_fiscal=v.texto(data.get("nota_fiscal"), "numero da nota", 30),
+            serie=v.texto(data.get("serie"), "serie", 10),
+            emissao=v.data_iso(data.get("emissao"), "emissao"),
         )
 
     @app.route("/api/prontuarios/<int:prontuario_id>/opms", methods=["GET"])
@@ -5731,13 +5750,21 @@ def register_routes(app):
             return erro
         return jsonify(opms_do_prontuario(prontuario_id))
 
+    def _resposta_opms(prontuario, item_id, status=200):
+        """A linha como a tabela mostra e a AIH (bloco) em que ela entra pela
+        data de utilizacao: a tela coloca/move a linha sem recarregar."""
+        item = opms_do_prontuario(prontuario["id"], item_id)[0]
+        item["bloco"] = chave_bloco_da_data(periodos_aih_prontuario(prontuario), item["data_utilizacao"])
+        return jsonify({"ok": True, "opms": item}), status
+
     @app.route("/api/prontuarios/<int:prontuario_id>/opms", methods=["POST"])
     @login_required
     def api_incluir_opms_prontuario(prontuario_id):
-        dados = _dados_opms(v.corpo_json())
+        corpo = v.corpo_json()
         atual, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
+        dados = _dados_opms(corpo, atual)
         novo = db.execute(
             """INSERT INTO prontuario_opms
                    (prontuario_id, data_utilizacao, lote, produto, codigo, validade, cnpj, fornecedor,
@@ -5747,11 +5774,28 @@ def register_routes(app):
              dados["validade"], dados["cnpj"], dados["fornecedor"], dados["nota_fiscal"], dados["serie"],
              dados["emissao"], session["usuario_id"])
         )
-        # Devolve a linha como a tabela mostra e a AIH (bloco) em que ela
-        # entra pela data de utilizacao: a tela insere sem recarregar.
-        item = opms_do_prontuario(prontuario_id, novo["id"])[0]
-        item["bloco"] = chave_bloco_da_data(periodos_aih_prontuario(atual), dados["data_utilizacao"])
-        return jsonify({"ok": True, "opms": item}), 201
+        return _resposta_opms(atual, novo["id"], 201)
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/opms/<int:item_id>", methods=["PUT"])
+    @login_required
+    def api_editar_opms_prontuario(prontuario_id, item_id):
+        corpo = v.corpo_json()
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        dados = _dados_opms(corpo, atual)
+        alterado = db.execute(
+            """UPDATE prontuario_opms
+                  SET data_utilizacao = %s, lote = %s, produto = %s, codigo = %s, validade = %s, cnpj = %s,
+                      fornecedor = %s, nota_fiscal = %s, serie = %s, emissao = %s, usuario_id = %s
+                WHERE id = %s AND prontuario_id = %s RETURNING id""",
+            (dados["data_utilizacao"], dados["lote"], dados["produto"], dados["codigo"], dados["validade"],
+             dados["cnpj"], dados["fornecedor"], dados["nota_fiscal"], dados["serie"], dados["emissao"],
+             session["usuario_id"], item_id, prontuario_id)
+        )
+        if not alterado:
+            return jsonify({"erro": "OPMS nao encontrada"}), 404
+        return _resposta_opms(atual, item_id)
 
     @app.route("/api/prontuarios/<int:prontuario_id>/opms/<int:item_id>", methods=["DELETE"])
     @login_required

@@ -606,9 +606,9 @@ CREATE TABLE IF NOT EXISTS prontuario_opms (
     validade        DATE NOT NULL,
     cnpj            VARCHAR(18) NOT NULL,
     fornecedor      VARCHAR(255) NOT NULL,
-    nota_fiscal     VARCHAR(30) NOT NULL,
-    serie           VARCHAR(10) NOT NULL,
-    emissao         DATE NOT NULL,
+    nota_fiscal     VARCHAR(30),
+    serie           VARCHAR(10),
+    emissao         DATE,
     usuario_id      INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
     criado_em       TIMESTAMP NOT NULL DEFAULT NOW()
 );
