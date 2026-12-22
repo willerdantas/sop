@@ -127,27 +127,47 @@
 
 {% block parte_aih %}{% if parcial %}{{ partes.placeholder("aih", "AIH") }}{% else %}
 <div class="card-branco">
-  <h3>AIH</h3>
-  <form id="form-aih">
-    <div class="grade-tres mt-16">
-      <div class="campo">
-        <label for="aih-numero">Número da AIH</label>
-        <input type="text" id="aih-numero" name="numero" inputmode="numeric" maxlength="13" autocomplete="off"
-               placeholder="Somente números" value="{{ dados_aih.numero }}"{% if somente_leitura %} disabled{% endif %}>
-      </div>
-      <div class="campo">
-        <label for="aih-data-internacao">Data da Internação</label>
-        <input type="date" id="aih-data-internacao" name="data_internacao"
-               value="{{ dados_aih.data_internacao }}"{% if somente_leitura %} disabled{% endif %}>
-      </div>
-      <div class="campo">
-        <label for="aih-data-alta">Data de Alta</label>
-        <input type="date" id="aih-data-alta" name="data_alta"
-               value="{{ dados_aih.data_alta }}"{% if somente_leitura %} disabled{% endif %}>
-      </div>
-    </div>
-    <button type="submit" class="acao-edicao btn btn-primario btn-sm mb-16" style="width:auto;">Salvar AIH</button>
-  </form>
+  <div class="flex-entre">
+    <h3 style="margin:0;">AIH</h3>
+    <button type="button" class="acao-edicao btn btn-laranja btn-sm btn-incluir-aih"
+            data-internacao="{{ prontuario.data_internacao.isoformat() if prontuario.data_internacao else '' }}"
+            data-alta="{{ prontuario.data_alta.isoformat() if prontuario.data_alta else '' }}">
+      {{ icons.icone('plus') }} Incluir AIH
+    </button>
+  </div>
+  <p class="texto-suave" style="margin:6px 0 10px;">
+    A análise e o resumo são separados por AIH, pelo período de cada uma. AIH sem data de alta vai até a alta do prontuário.
+  </p>
+  <div class="tabela-wrap mb-16">
+    <table class="tabela-padrao" id="tabela-aihs">
+      <thead>
+        <tr>
+          <th>Número da AIH</th>
+          <th>Data da Internação</th>
+          <th>Data de Alta</th>
+          <th>Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in aihs_prontuario %}
+        <tr data-aih-id="{{ a.id }}">
+          <td><strong>{{ a.numero }}</strong></td>
+          <td>{{ a.data_internacao | data_br }}</td>
+          <td>{{ a.data_alta | data_br if a.data_alta else "Em aberto" }}</td>
+          <td class="acoes-linha">
+            <button type="button" class="acao-edicao btn btn-outline btn-sm btn-editar-aih" data-id="{{ a.id }}"
+                    data-numero="{{ a.numero }}" data-internacao="{{ a.data_internacao.isoformat() }}"
+                    data-alta="{{ a.data_alta.isoformat() if a.data_alta else '' }}">Editar</button>
+            <button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-aih" data-id="{{ a.id }}"
+                    data-numero="{{ a.numero }}">Excluir</button>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="vazio-estado">Nenhuma AIH cadastrada. Sem AIH, a análise considera a internação inteira.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   <details class="secao-recolhivel">
     <summary><strong>Admissão e Anamnese</strong></summary>
     <div class="tabela-wrap" style="margin-top:16px;">
@@ -318,20 +338,25 @@
 </div>
 {% endif %}{% endblock %}
 
-{% block parte_competencias %}{% if parcial %}{{ partes.placeholder("competencias", "competências") }}{% else %}
+{% block parte_competencias %}{% if parcial %}{{ partes.placeholder("competencias", "AIH") }}{% else %}
 {% for comp in competencias %}
 <div class="card-branco">
   <details class="secao-recolhivel">
     <summary><h3 style="display:inline;">{{ comp.competencia }}</h3></summary>
     <div style="margin-top:16px;">
+      {% if comp.chave == "FORA" %}
+      <p class="texto-suave">Itens da internação fora do período de todas as AIH cadastradas. Não entram no resumo.</p>
+      {% endif %}
 
       <p style="text-align:right; margin:0 0 14px;">
         <a class="btn btn-outline btn-sm" href="{{ url_for('relatorio_competencia_contas_medicas', prontuario_id=prontuario.id, competencia=comp.chave) }}" target="_blank">
           {{ icons.icone('file-check') }} Gerar Relatório
         </a>
+        {% if comp.chave != "FORA" %}
         <a class="btn btn-outline btn-sm" href="{{ url_for('resumo_competencia_contas_medicas', prontuario_id=prontuario.id, competencia=comp.chave) }}" target="_blank">
           {{ icons.icone('file-check') }} Gerar Resumo
         </a>
+        {% endif %}
         <a class="btn btn-outline btn-sm" href="{{ url_for('procedimentos_especiais_competencia_contas_medicas', prontuario_id=prontuario.id, competencia=comp.chave) }}" target="_blank">
           {{ icons.icone('file-check') }} Procedimentos Especiais
         </a>
@@ -365,7 +390,7 @@
                 </td>
               </tr>
               {% else %}
-              <tr><td colspan="3" class="vazio-estado">Sem dias de internação neste mês.</td></tr>
+              <tr><td colspan="3" class="vazio-estado">Sem dias de internação neste período.</td></tr>
               {% endfor %}
               <tr class="linha-diaria-acompanhante">
                 <td>{{ comp.diaria_acompanhante_codigo or "-" }}{% if comp.diaria_acompanhante_codigo_e_60 %} <span class="badge badge-unidade" title="Paciente com 60 anos completos até a alta">60+</span>{% endif %}</td>
@@ -410,7 +435,7 @@
                 <td>{{ h.dias_clinica }}</td>
               </tr>
               {% else %}
-              <tr><td colspan="6" class="vazio-estado">Sem histórico de internação nesta competência.</td></tr>
+              <tr><td colspan="6" class="vazio-estado">Sem histórico de internação neste período.</td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -465,7 +490,7 @@
             </div>
           </details>
           {% else %}
-          <p class="vazio-estado">Nenhum exame marcado (e não cancelado) nesta competência.</p>
+          <p class="vazio-estado">Nenhum exame marcado (e não cancelado) neste período.</p>
           {% endfor %}
           {% if comp.resumo_exames %}
           <p class="texto-suave" style="margin:4px 0 10px;">Exames com quantidade 0 não saem nos relatórios.</p>
@@ -509,7 +534,7 @@
                 <td>{{ ex.dat_cancelamento | data_br }}</td>
               </tr>
               {% else %}
-              <tr><td colspan="8" class="vazio-estado">Nenhum exame encontrado nesta competência.</td></tr>
+              <tr><td colspan="8" class="vazio-estado">Nenhum exame encontrado neste período.</td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -541,7 +566,7 @@
                 </td>
               </tr>
               {% else %}
-              <tr><td colspan="3" class="vazio-estado">Nenhum item com palavra-chave encontrado nesta competência.</td></tr>
+              <tr><td colspan="3" class="vazio-estado">Nenhum item com palavra-chave encontrado neste período.</td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -595,7 +620,7 @@
                 </td>
               </tr>
               {% else %}
-              <tr><td colspan="7" class="vazio-estado">Nenhuma prescrição encontrada nesta competência.</td></tr>
+              <tr><td colspan="7" class="vazio-estado">Nenhuma prescrição encontrada neste período.</td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -626,7 +651,7 @@
                 </td>
               </tr>
               {% else %}
-              <tr><td colspan="4" class="vazio-estado">Nenhuma evolução com palavra-chave encontrada nesta competência.</td></tr>
+              <tr><td colspan="4" class="vazio-estado">Nenhuma evolução com palavra-chave encontrada neste período.</td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -671,7 +696,7 @@
                 </td>
               </tr>
               {% else %}
-              <tr><td colspan="4" class="vazio-estado">Nenhuma evolução encontrada nesta competência.</td></tr>
+              <tr><td colspan="4" class="vazio-estado">Nenhuma evolução encontrada neste período.</td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -687,6 +712,7 @@
           {% if prontuario.status_atual not in ('finalizado', 'nac') %}
           <button class="acao-edicao btn btn-laranja btn-sm btn-incluir-procedimento"
                   data-competencia="{{ comp.chave }}" data-competencia-rotulo="{{ comp.competencia }}"
+                  data-data-padrao="{{ comp.aih.inicio.isoformat() if comp.aih else '' }}"
                   data-tipo="{{ tipo_proc }}" data-tipo-rotulo="{{ rotulo_proc }}" type="button">
             {{ icons.icone('plus') }} Incluir {{ 'Procedimento' if tipo_proc == 'geral' else rotulo_proc }}
           </button>
@@ -695,6 +721,7 @@
             <table class="tabela-padrao">
               <thead>
                 <tr>
+                  <th>Data</th>
                   <th>Código SIGTAP</th>
                   <th>Descrição</th>
                   <th>Quantidade</th>
@@ -708,6 +735,7 @@
                      data-pode-editar="{{ 'sim' if prontuario.status_atual not in ('finalizado', 'nac') else 'nao' }}">
                 {% for p in procs_tipo %}
                 <tr data-procedimento-id="{{ p.id }}">
+                  <td>{{ p.data_br }}</td>
                   <td><strong>{{ p.codigo }}</strong></td>
                   <td>{{ p.descricao }}</td>
                   <td>{{ p.quantidade }}</td>
@@ -723,7 +751,7 @@
                   </td>
                 </tr>
                 {% else %}
-                <tr class="linha-sem-procedimento"><td colspan="7" class="vazio-estado">Nenhum {{ rotulo_proc | lower if tipo_proc != 'geral' else 'procedimento' }} incluído nesta competência.</td></tr>
+                <tr class="linha-sem-procedimento"><td colspan="8" class="vazio-estado">Nenhum {{ rotulo_proc | lower if tipo_proc != 'geral' else 'procedimento' }} incluído neste período.</td></tr>
                 {% endfor %}
               </tbody>
             </table>
@@ -737,7 +765,7 @@
 </div>
 {% else %}
 <div class="card-branco">
-  <p class="vazio-estado">Sem dados de internação, exames, prescrições ou procedimentos para separar por competência.</p>
+  <p class="vazio-estado">Sem dados de internação, exames, prescrições ou procedimentos.</p>
 </div>
 {% endfor %}
 {% endif %}{% endblock %}
@@ -772,7 +800,7 @@
   <div class="modal-caixa">
     <button class="modal-fechar" data-fechar-modal="modal-inserir-exame-resumo">{{ icons.icone('x') }}</button>
     <h3>Inserir Exame no Resumo</h3>
-    <p class="texto-suave">Competência: <strong id="texto-competencia-exame-resumo">-</strong></p>
+    <p class="texto-suave">AIH: <strong id="texto-competencia-exame-resumo">-</strong></p>
     <form id="form-inserir-exame-resumo">
       <input type="hidden" id="input-competencia-exame-resumo">
       <div class="form-grid">
@@ -794,17 +822,51 @@
   </div>
 </div>
 
+<!-- Modal incluir/editar AIH -->
+<div class="modal-fundo" id="modal-aih">
+  <div class="modal-caixa">
+    <button class="modal-fechar" data-fechar-modal="modal-aih">{{ icons.icone('x') }}</button>
+    <h3 id="titulo-modal-aih">Incluir AIH</h3>
+    <form id="form-aih">
+      <input type="hidden" name="id">
+      <div class="form-grid">
+        <div class="campo" style="grid-column: 1 / -1;">
+          <label for="aih-numero">Número da AIH *</label>
+          <input type="text" id="aih-numero" name="numero" inputmode="numeric" maxlength="13" autocomplete="off"
+                 placeholder="Somente números" required>
+        </div>
+        <div class="campo">
+          <label for="aih-data-internacao">Data da Internação *</label>
+          <input type="date" id="aih-data-internacao" name="data_internacao" required>
+        </div>
+        <div class="campo">
+          <label for="aih-data-alta">Data de Alta</label>
+          <input type="date" id="aih-data-alta" name="data_alta">
+        </div>
+      </div>
+      <div class="form-acoes">
+        <button type="button" class="btn btn-ghost" data-fechar-modal="modal-aih">Cancelar</button>
+        <button type="submit" class="btn btn-primario">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- Modal incluir procedimento -->
 <div class="modal-fundo" id="modal-incluir-procedimento">
   <div class="modal-caixa">
     <button class="modal-fechar" data-fechar-modal="modal-incluir-procedimento">{{ icons.icone('x') }}</button>
     <h3 id="titulo-modal-incluir-procedimento">Incluir Procedimento</h3>
-    <p class="texto-suave">Competência: <strong id="texto-competencia-procedimento">-</strong></p>
+    <p class="texto-suave">AIH: <strong id="texto-competencia-procedimento">-</strong></p>
     <form id="form-incluir-procedimento">
       <input type="hidden" name="codigo" id="input-procedimento-codigo">
       <input type="hidden" name="competencia" id="input-competencia-procedimento">
       <input type="hidden" name="tipo" id="input-tipo-procedimento" value="geral">
       <div class="form-grid">
+        <div class="campo">
+          <label for="input-data-procedimento">Data *</label>
+          <input type="date" name="data" id="input-data-procedimento" required>
+        </div>
         <div class="campo" style="grid-column: 1 / -1;">
           <label>Procedimento (tabela SIGTAP) *</label>
           <input type="text" id="input-busca-procedimento" placeholder="Digite o código (ex: 03.01.01.007-2) ou o nome" autocomplete="off" required>

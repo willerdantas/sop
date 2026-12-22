@@ -292,7 +292,7 @@ document.addEventListener("DOMContentLoaded", () => {
         quantidade_exames[input.dataset.isnExame] = input.value;
       });
       if (!Object.keys(quantidade_exames).length) {
-        alert("Nenhum exame editável neste mês.");
+        alert("Nenhum exame editável neste período.");
         return;
       }
       try {
@@ -318,7 +318,7 @@ document.addEventListener("DOMContentLoaded", () => {
         quantidade_prescricao[input.dataset.palavraChaveId] = input.value;
       });
       if (!Object.keys(quantidade_prescricao).length) {
-        alert("Nenhuma palavra-chave encontrada neste mês.");
+        alert("Nenhuma palavra-chave encontrada neste período.");
         return;
       }
       try {
@@ -344,7 +344,7 @@ document.addEventListener("DOMContentLoaded", () => {
         quantidade_evolucao[input.dataset.palavraChaveId] = input.value;
       });
       if (!Object.keys(quantidade_evolucao).length) {
-        alert("Nenhuma palavra-chave encontrada neste mês.");
+        alert("Nenhuma palavra-chave encontrada neste período.");
         return;
       }
       try {
@@ -376,6 +376,9 @@ document.addEventListener("DOMContentLoaded", () => {
         tituloModal.textContent = tipo === "geral" ? "Incluir Procedimento" : `Incluir ${btnProcedimento.dataset.tipoRotulo}`;
       }
       document.getElementById("texto-competencia-procedimento").textContent = btnProcedimento.dataset.competenciaRotulo;
+      // Data: comeca no inicio da AIH (ou hoje, sem AIH); define em qual AIH o procedimento entra.
+      document.getElementById("input-data-procedimento").value =
+        btnProcedimento.dataset.dataPadrao || new Date().toLocaleDateString("sv-SE");
       document.getElementById("resultados-procedimento").innerHTML = "";
       procedimentoSelecionadoCodigo = null;
       abrirModal("modal-incluir-procedimento");
@@ -396,7 +399,8 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     timerBuscaProcedimento = setTimeout(async () => {
-      const competencia = document.getElementById("input-competencia-procedimento").value.replace("-", "");
+      // Competencia da SIGTAP = mes da data do procedimento (AAAAMM).
+      const competencia = document.getElementById("input-data-procedimento").value.slice(0, 7).replace("-", "");
       const params = new URLSearchParams({ q: valor });
       if (competencia) params.set("competencia", competencia);
       try {
@@ -455,7 +459,7 @@ document.addEventListener("DOMContentLoaded", () => {
           codigo: procedimentoSelecionadoCodigo,
           isn_profissional: isnProfissional,
           quantidade: document.getElementById("input-quantidade-procedimento").value || 1,
-          competencia,
+          data: document.getElementById("input-data-procedimento").value,
           tipo,
         }),
       });
@@ -618,17 +622,17 @@ function selecionarProcedimento(codigo, rotulo) {
   document.getElementById("resultados-procedimento").innerHTML = "";
 }
 
-/** tbody da tabela de procedimentos de uma competencia ('AAAA-MM') e de um
- * tipo (cirurgico, clinico ou geral). */
+/** tbody da tabela de procedimentos de um bloco da analise (AIH: "AIH<id>",
+ * "INTERNACAO" ou "FORA") e de um tipo (cirurgico, clinico ou geral). */
 function tbodyProcedimentos(competencia, tipo = "geral") {
   return [...document.querySelectorAll(".tbody-procedimentos-competencia")]
     .find((tb) => tb.dataset.competencia === competencia && (tb.dataset.tipo || "geral") === tipo) || null;
 }
 
 const VAZIO_PROCEDIMENTO_POR_TIPO = {
-  cirurgico: "Nenhum procedimento cirúrgico incluído nesta competência.",
-  clinico: "Nenhum procedimento clínico incluído nesta competência.",
-  geral: "Nenhum procedimento incluído nesta competência.",
+  cirurgico: "Nenhum procedimento cirúrgico incluído neste período.",
+  clinico: "Nenhum procedimento clínico incluído neste período.",
+  geral: "Nenhum procedimento incluído neste período.",
 };
 
 /** Atualiza o "N procedimento(s)" da secao (competencia + tipo) e a linha de vazio. */
@@ -642,18 +646,24 @@ function atualizarContadorProcedimentos(tbody) {
   if (total && vazio) vazio.remove();
   if (!total && !vazio) {
     tbody.insertAdjacentHTML("beforeend",
-      `<tr class="linha-sem-procedimento"><td colspan="7" class="vazio-estado">${esc(VAZIO_PROCEDIMENTO_POR_TIPO[tipo] || VAZIO_PROCEDIMENTO_POR_TIPO.geral)}</td></tr>`);
+      `<tr class="linha-sem-procedimento"><td colspan="8" class="vazio-estado">${esc(VAZIO_PROCEDIMENTO_POR_TIPO[tipo] || VAZIO_PROCEDIMENTO_POR_TIPO.geral)}</td></tr>`);
   }
 }
 
-/** Coloca o procedimento incluido no topo da tabela da competencia (a lista
- * e do mais recente para o mais antigo), no mesmo formato do servidor. */
+/** Coloca o procedimento incluido no topo da tabela da AIH em que ele entra
+ * pela data (p.bloco, calculado no servidor), no mesmo formato do servidor.
+ * Se essa AIH nao estiver na tela (ex.: data fora de todas as AIH e ainda
+ * sem o bloco "Fora do período"), recarrega a pagina. */
 function inserirLinhaProcedimento(p, competencia, tipo) {
-  const tbody = tbodyProcedimentos(p.competencia || competencia, p.tipo || tipo || "geral");
-  if (!tbody) return;
+  const tbody = tbodyProcedimentos(p.bloco || competencia, p.tipo || tipo || "geral");
+  if (!tbody) {
+    window.location.reload();
+    return;
+  }
   const podeEditar = tbody.dataset.podeEditar === "sim";
   tbody.insertAdjacentHTML("afterbegin", `
     <tr data-procedimento-id="${esc(p.id)}">
+      <td>${esc(p.data_br || "-")}</td>
       <td><strong>${esc(p.codigo)}</strong></td>
       <td>${esc(p.descricao)}</td>
       <td>${esc(p.quantidade)}</td>
@@ -831,24 +841,63 @@ function configurarEdicaoCid() {
   });
 }
 
-/** Numero e datas da AIH. Eventos delegados: a secao chega depois (tela
- * carregada por partes). */
+/** AIHs do prontuario (varias, cada uma com numero e periodo): incluir,
+ * editar e excluir pelo modal. A analise e separada por AIH, entao depois de
+ * gravar a pagina e recarregada. Eventos delegados: a secao chega depois
+ * (tela carregada por partes). */
 function configurarAih() {
+  const form = () => document.getElementById("form-aih");
+  const abrir = (titulo, valores) => {
+    const f = form();
+    f.reset();
+    Object.entries(valores).forEach(([nome, valor]) => { f.querySelector(`[name="${nome}"]`).value = valor || ""; });
+    document.getElementById("titulo-modal-aih").textContent = titulo;
+    abrirModal("modal-aih");
+  };
   document.addEventListener("input", (ev) => {
     if (ev.target.id === "aih-numero") ev.target.value = ev.target.value.replace(/\D/g, "");
+  });
+  document.addEventListener("click", async (ev) => {
+    const incluir = ev.target.closest(".btn-incluir-aih");
+    if (incluir) {
+      // Primeira AIH: sugere as datas do prontuario.
+      const temAih = document.querySelector("#tabela-aihs tr[data-aih-id]");
+      abrir("Incluir AIH", temAih ? { id: "" } : {
+        id: "", data_internacao: incluir.dataset.internacao, data_alta: incluir.dataset.alta,
+      });
+      return;
+    }
+    const editar = ev.target.closest(".btn-editar-aih");
+    if (editar) {
+      abrir("Editar AIH", {
+        id: editar.dataset.id, numero: editar.dataset.numero,
+        data_internacao: editar.dataset.internacao, data_alta: editar.dataset.alta,
+      });
+      return;
+    }
+    const excluir = ev.target.closest(".btn-excluir-aih");
+    if (excluir) {
+      if (!confirm(`Excluir a AIH ${excluir.dataset.numero}? Os ajustes salvos na análise para ela serão apagados.`)) return;
+      try {
+        await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/aihs/${excluir.dataset.id}`, { method: "DELETE" });
+        window.location.reload();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
   });
   document.addEventListener("submit", async (ev) => {
     if (ev.target.id !== "form-aih") return;
     ev.preventDefault();
-    const campo = (nome) => ev.target.querySelector(`[name="${nome}"]`);
-    const nomes = ["numero", "data_internacao", "data_alta"];
+    const dados = Object.fromEntries(new FormData(ev.target).entries());
+    const id = dados.id;
+    delete dados.id;
     try {
-      const salvo = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/aih`, {
-        method: "PUT",
-        body: JSON.stringify(Object.fromEntries(nomes.map((n) => [n, campo(n).value]))),
+      await apiFetch(id ? `/api/prontuarios/${PRONTUARIO_ID}/aihs/${id}` : `/api/prontuarios/${PRONTUARIO_ID}/aihs`, {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(dados),
       });
-      nomes.forEach((n) => { campo(n).value = salvo[n]; });
-      alert("AIH salva.");
+      window.location.reload();
     } catch (e) {
       alert(e.message);
     }

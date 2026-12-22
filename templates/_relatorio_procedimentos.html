@@ -1,5 +1,7 @@
 {# Secoes de procedimentos (cirurgico, clinico, geral) comuns aos relatorios impressos. #}
-{% macro secoes_procedimentos(procedimentos) %}
+{# com_data: mostra a data de cada procedimento (relatorio/resumo por AIH;
+   em Procedimentos Especiais eles vem somados, sem data). #}
+{% macro secoes_procedimentos(procedimentos, com_data=False) %}
 {% for tipo_proc, rotulo_proc in TIPOS_PROCEDIMENTO %}
 {% set procs_tipo = procedimentos | selectattr('tipo', 'equalto', tipo_proc) | list %}
 {# Secao sem nenhum procedimento nao aparece no relatorio (economiza espaco). #}
@@ -7,11 +9,12 @@
 <h2>{{ rotulo_proc }}</h2>
 <table>
   <thead>
-    <tr><th>Código SIGTAP</th><th>Descrição</th><th>Quantidade</th></tr>
+    <tr>{% if com_data %}<th>Data</th>{% endif %}<th>Código SIGTAP</th><th>Descrição</th><th>Quantidade</th></tr>
   </thead>
   <tbody>
     {% for p in procs_tipo %}
     <tr>
+      {% if com_data %}<td>{{ p.data_br or "-" }}</td>{% endif %}
       <td>{{ p.codigo }}</td>
       <td>{{ p.descricao }}</td>
       <td>{{ p.quantidade }}</td>

@@ -188,9 +188,6 @@ def profissional_br(nome, conselho=None, numero=None):
 MESES_PT = ("Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
             "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro")
 
-COMPETENCIA_VALIDA = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
-
-
 def _como_data(valor):
     """Converte string ISO (data ou data+hora) para date/datetime; devolve
     o proprio valor se ja for um ou None se nao for possivel converter."""
@@ -210,84 +207,117 @@ def chave_competencia(valor):
     return f"{valor.year:04d}-{valor.month:02d}" if valor else None
 
 
-def rotulo_de_chave_competencia(chave):
-    """'Mes/Ano' (ex: Novembro/2026) a partir de uma chave 'AAAA-MM'."""
-    try:
-        ano, mes = chave.split("-")
-        return f"{MESES_PT[int(mes) - 1]}/{ano}"
-    except (ValueError, IndexError, AttributeError):
-        return "Sem data"
+# Blocos da analise de Contas Medicas: um por AIH cadastrada (chave
+# "AIH<id>"), "INTERNACAO" quando o prontuario nao tem AIH e "FORA" para o
+# que cai fora do periodo de todas as AIH. As tabelas de ajustes salvos
+# (prontuario_competencia_*) guardam essa chave na coluna "competencia".
+CHAVE_BLOCO_VALIDA = re.compile(r"^(AIH[0-9]{1,9}|INTERNACAO|FORA)$")
+ROTULO_BLOCO_INTERNACAO = "Internação"
+ROTULO_BLOCO_FORA = "Fora do período das AIH"
 
 
-def dividir_leitos_por_competencia(historico_leitos):
-    """Quebra cada registro de leito que atravessa virada de mes em varios
-    segmentos, um por competencia. O dia da virada conta como fim de um
-    segmento e inicio do proximo (ex: 31/10 a 02/11 quebra em 31/10-01/11,
-    competencia de outubro, e 01/11-02/11, competencia de novembro)."""
-    resultado = []
+def _so_data(valor):
+    """date de uma data/datetime/string ISO (None se vazio ou invalido)."""
+    valor = _como_data(valor)
+    return valor.date() if isinstance(valor, datetime) else valor
+
+
+def periodos_aih(aihs, fim_padrao):
+    """AIHs (prontuario_aihs) em ordem de inicio, com o periodo efetivo:
+    "inicio" = data de internacao da AIH e "fim" = data de alta da AIH ou,
+    sem alta informada, fim_padrao (alta do prontuario ou hoje)."""
+    periodos = []
+    for a in sorted(aihs, key=lambda a: (a["data_internacao"], a["id"])):
+        periodos.append({**a, "chave": f"AIH{a['id']}", "inicio": a["data_internacao"],
+                         "fim": a["data_alta"] or fim_padrao})
+    return periodos
+
+
+def chave_bloco_da_data(periodos, valor):
+    """Chave do bloco (AIH) cujo periodo contem a data (inclusive nas duas
+    pontas; no dia em que uma AIH termina e a seguinte comeca, fica na que
+    termina). Sem AIH: "INTERNACAO"; fora de todas: "FORA"."""
+    if not periodos:
+        return "INTERNACAO"
+    dia = _so_data(valor)
+    if dia is None:
+        return "FORA"
+    for p in periodos:
+        if p["inicio"] <= dia <= p["fim"]:
+            return p["chave"]
+    return "FORA"
+
+
+def dividir_leitos_por_aih(historico_leitos, periodos):
+    """Quebra os registros de leito pelos periodos das AIH (dias contados
+    como no historico: do dia de entrada ate o dia de saida, sem contar o
+    dia de saida). Devolve {chave_bloco: [segmentos]}; o que nao cai em
+    nenhuma AIH vai para "FORA". Sem AIH, tudo em "INTERNACAO"."""
+    if not periodos:
+        return {"INTERNACAO": [dict(h) for h in historico_leitos]} if historico_leitos else {}
+    resultado = {}
     for h in historico_leitos:
         inicio = h.get("dat_internacao")
         fim_real = h.get("dat_alta")
         fim_calculo = fim_real or date.today()
         if not inicio or fim_calculo <= inicio:
-            resultado.append(dict(h))
+            resultado.setdefault(chave_bloco_da_data(periodos, inicio), []).append(dict(h))
             continue
+        cobertos = []
+        for p in periodos:
+            s, e = max(inicio, p["inicio"]), min(fim_calculo, p["fim"])
+            if e > s:
+                cobertos.append((s, e, p["chave"]))
+        # Trechos do leito fora de todas as AIH.
         atual = inicio
-        while True:
-            mes_seguinte = 1 if atual.month == 12 else atual.month + 1
-            ano_seguinte = atual.year + 1 if atual.month == 12 else atual.year
-            virada = date(ano_seguinte, mes_seguinte, 1)
-            if virada >= fim_calculo:
-                segmento = dict(h)
-                segmento["dat_internacao"] = atual
-                segmento["dat_alta"] = fim_real
-                segmento["dias_clinica"] = (fim_calculo - atual).days
-                resultado.append(segmento)
-                break
+        for s, e, _ in sorted(cobertos):
+            if s > atual:
+                cobertos.append((atual, s, "FORA"))
+            atual = max(atual, e)
+        if atual < fim_calculo:
+            cobertos.append((atual, fim_calculo, "FORA"))
+        for s, e, chave in sorted(cobertos):
             segmento = dict(h)
-            segmento["dat_internacao"] = atual
-            segmento["dat_alta"] = virada
-            segmento["dias_clinica"] = (virada - atual).days
-            resultado.append(segmento)
-            atual = virada
+            segmento["dat_internacao"] = s
+            segmento["dat_alta"] = fim_real if e == fim_calculo else e
+            segmento["dias_clinica"] = (e - s).days
+            resultado.setdefault(chave, []).append(segmento)
     return resultado
 
 
-def organizar_por_competencia(**listas_por_campo):
-    """Recebe {nome_da_secao: (lista, campo_data)} e devolve uma lista de
-    competencias (chave 'AAAA-MM', da mais recente para a mais antiga),
-    cada uma com as linhas de cada secao que caem naquele mes (lista vazia
-    se a secao nao tiver nada naquele mes). Usado para separar a analise
-    de Contas Medicas por competencia."""
+def rotulo_bloco_aih(periodo):
+    """"AIH 1234567890123 · 01/11/2026 a 15/11/2026" (sem alta: "em aberto")."""
+    fim = data_br(periodo["data_alta"]) if periodo.get("data_alta") else "em aberto"
+    return f"AIH {periodo['numero']} · {data_br(periodo['inicio'])} a {fim}"
+
+
+def montar_blocos_aih(periodos, historico_leitos, **listas_por_campo):
+    """Separa a analise por AIH. listas_por_campo: {secao: (linhas, campo_data)}
+    (exames, prescricoes, evolucoes, procedimentos). Devolve os blocos em
+    ordem (AIHs pela data de internacao, depois "FORA" se tiver algo), cada
+    um com "chave", "competencia" (rotulo exibido), "aih" (None sem AIH),
+    "historico_leitos" e as secoes. Sem AIH: um bloco so, "INTERNACAO"."""
+    leitos = dividir_leitos_por_aih(historico_leitos, periodos)
     por_secao = {}
-    chaves = set()
     for nome, (linhas, campo) in listas_por_campo.items():
         indice = {}
         for linha in linhas:
-            chave = chave_competencia(linha.get(campo)) or "0000-00"
-            chaves.add(chave)
-            indice.setdefault(chave, []).append(linha)
+            indice.setdefault(chave_bloco_da_data(periodos, linha.get(campo)), []).append(linha)
         por_secao[nome] = indice
 
-    resultado = []
-    for chave in sorted(chaves, reverse=True):
-        competencia = {"chave": chave, "competencia": rotulo_de_chave_competencia(chave)}
+    def bloco(chave, rotulo, aih):
+        b = {"chave": chave, "competencia": rotulo, "aih": aih, "historico_leitos": leitos.get(chave, [])}
         for nome in listas_por_campo:
-            competencia[nome] = por_secao[nome].get(chave, [])
-        resultado.append(competencia)
-    return resultado
+            b[nome] = por_secao[nome].get(chave, [])
+        return b
 
-
-def agrupar_por_chave_competencia(linhas, campo_chave):
-    """Agrupa uma lista de dicts pela chave de competencia ja gravada no
-    proprio registro (campo_chave, formato 'AAAA-MM'), sem derivar de
-    nenhuma data - usado para procedimentos, cuja competencia e escolhida
-    explicitamente ao incluir (ver api_incluir_procedimento_prontuario)."""
-    indice = {}
-    for linha in linhas:
-        chave = linha.get(campo_chave) or "0000-00"
-        indice.setdefault(chave, []).append(linha)
-    return indice
+    if not periodos:
+        return [bloco("INTERNACAO", ROTULO_BLOCO_INTERNACAO, None)]
+    blocos = [bloco(p["chave"], rotulo_bloco_aih(p), p) for p in periodos]
+    fora = bloco("FORA", ROTULO_BLOCO_FORA, None)
+    if fora["historico_leitos"] or any(fora[nome] for nome in listas_por_campo):
+        blocos.append(fora)
+    return blocos
 
 
 def primeiras_entradas_internacao(isns_internacao_leito):
@@ -565,13 +595,31 @@ def listar_responsaveis_prontuario(prontuario_id):
     } for tipo, rotulo in TIPOS_RESPONSAVEL]
 
 
-def dados_aih_prontuario(prontuario):
-    """Numero e datas da AIH; data nao informada = a do prontuario."""
-    salvo = db.query("SELECT * FROM prontuario_aih WHERE prontuario_id = %s",
-                     (prontuario["id"],), fetchone=True) or {}
-    datas = {c: salvo.get(c) or prontuario[c] for c in ("data_internacao", "data_alta")}
-    return {"numero": salvo.get("numero") or "",
-            **{c: d.isoformat() if d else "" for c, d in datas.items()}}
+def listar_aihs_prontuario(prontuario_id):
+    """AIHs informadas em Analisar (Contas Medicas), pela data de internacao."""
+    return db.query(
+        """SELECT id, numero, data_internacao, data_alta FROM prontuario_aihs
+           WHERE prontuario_id = %s ORDER BY data_internacao, id""", (prontuario_id,))
+
+
+def fim_padrao_aih(prontuario):
+    """Fim do periodo de uma AIH sem data de alta: a alta do prontuario ou hoje."""
+    return prontuario.get("data_alta") or date.today()
+
+
+def periodos_aih_prontuario(prontuario):
+    return periodos_aih(listar_aihs_prontuario(prontuario["id"]), fim_padrao_aih(prontuario))
+
+
+def chave_bloco_valida(prontuario_id, chave):
+    """True se "chave" e um bloco possivel da analise deste prontuario (uma
+    AIH dele, "INTERNACAO" ou "FORA")."""
+    if not chave or not CHAVE_BLOCO_VALIDA.match(chave):
+        return False
+    if not chave.startswith("AIH"):
+        return True
+    return bool(db.query("SELECT 1 FROM prontuario_aihs WHERE id = %s AND prontuario_id = %s",
+                         (int(chave[3:]), prontuario_id), fetchone=True))
 
 
 # Erros de tabela/coluna inexistente ou sem permissao no sistema hospitalar:
@@ -2251,7 +2299,9 @@ ENDPOINT_PARA_PAGINAS = {
     "api_editar_quantidade_evolucao_resumo": ("contas_medicas",),
     "api_buscar_cid10": ("contas_medicas",),
     "api_editar_cid_prontuario": ("contas_medicas",),
+    "api_incluir_aih_prontuario": ("contas_medicas",),
     "api_editar_aih_prontuario": ("contas_medicas",),
+    "api_excluir_aih_prontuario": ("contas_medicas",),
     "api_buscar_medicos_crm": ("contas_medicas",),
     "api_buscar_profissionais": ("contas_medicas",),
     "api_editar_responsaveis_prontuario": ("contas_medicas",),
@@ -3015,13 +3065,16 @@ def register_routes(app):
         return {"procedimentos": procedimentos_do_prontuario(prontuario_id)}
 
     def _ctx_competencias(prontuario_id, historico_leitos, exames, prescricoes, evolucoes, procedimentos,
-                          exames_marcados=None, idoso=False):
-        """Separa historico/exames/prescricoes/evolucoes/procedimentos por
-        competencia (mes), com os valores de faturamento ja salvos. Consultas
-        ao banco do SOP: uma para todos os valores salvos (ver
-        valores_salvos_competencias) e uma para os tipos de diaria de todas
-        as clinicas do historico - nao uma por competencia. idoso: paciente
-        com 60 anos ou mais (ver _paciente_idoso), usa o codigo 60+ das diarias."""
+                          exames_marcados=None, idoso=False, prontuario=None):
+        """Separa historico/exames/prescricoes/evolucoes/procedimentos por AIH
+        (ver montar_blocos_aih: um bloco por AIH, pelo periodo dela; sem AIH,
+        um bloco da internacao inteira), com os valores de faturamento ja
+        salvos para cada bloco. Consultas ao banco do SOP: uma para todos os
+        valores salvos (ver valores_salvos_competencias) e uma para os tipos
+        de diaria de todas as clinicas do historico - nao uma por bloco.
+        idoso: paciente com 60 anos ou mais (ver _paciente_idoso), usa o
+        codigo 60+ das diarias. A chave "competencias" do contexto continua
+        com esse nome (cada item e um bloco/AIH)."""
         (mapa_dias_tipo_salvos, mapa_quantidade_exames_salvos,
          mapa_quantidade_prescricao_salvos, linhas_inseridas,
          mapa_acompanhante_salvo) = valores_salvos_competencias(prontuario_id)
@@ -3030,23 +3083,17 @@ def register_routes(app):
 
         codigo_acompanhante = codigo_da_diaria(codigos_diaria_acompanhante(), idoso)
 
-        historico_leitos_dividido = dividir_leitos_por_competencia(historico_leitos)
-        procedimentos_por_competencia = agrupar_por_chave_competencia(procedimentos, "competencia")
-
-        competencias = organizar_por_competencia(
-            historico_leitos=(historico_leitos_dividido, "dat_internacao"),
+        if prontuario is None:
+            prontuario = db.query("SELECT * FROM prontuarios WHERE id = %s", (prontuario_id,), fetchone=True)
+        competencias = montar_blocos_aih(
+            periodos_aih_prontuario(prontuario), historico_leitos,
             exames=(exames, "dat_solicitacao"),
             prescricoes=(prescricoes, "dat_prescricao"),
             evolucoes=(evolucoes, "dat_cadastro"),
+            procedimentos=(procedimentos, "data"),
         )
-        chaves_existentes = {comp["chave"] for comp in competencias}
-        for chave in procedimentos_por_competencia:
-            if chave not in chaves_existentes:
-                competencias.append({
-                    "chave": chave, "competencia": rotulo_de_chave_competencia(chave),
-                    "historico_leitos": [], "exames": [], "prescricoes": [], "evolucoes": [],
-                })
-        competencias.sort(key=lambda c: c["chave"], reverse=True)
+        chaves_blocos = {comp["chave"] for comp in competencias}
+        linhas_inseridas = [l for l in linhas_inseridas if l["competencia"] in chaves_blocos]
 
         # Resumo de Exames: so marcados na tela Exames e nao cancelados, mais
         # os inseridos manualmente (botao "Inserir Exame") naquela competencia.
@@ -3060,7 +3107,6 @@ def register_routes(app):
                 exames_resumo[comp["chave"]] + inseridos.get(comp["chave"], []),
                 mapa_quantidade_exames_salvos.get(comp["chave"], {})
             )
-            comp["procedimentos"] = procedimentos_por_competencia.get(comp["chave"], [])
             resumo_prescricao = resumir_prescricao_por_palavra_chave(comp["prescricoes"])
             salvos_prescricao = mapa_quantidade_prescricao_salvos.get(comp["chave"], {})
             for linha in resumo_prescricao:
@@ -3119,7 +3165,8 @@ def register_routes(app):
         ctx.update(_ctx_procedimentos(prontuario_id))
         ctx.update(_ctx_competencias(prontuario_id, ctx["historico_leitos"], ctx["exames"],
                                      ctx["prescricoes"], ctx["evolucoes"], ctx["procedimentos"],
-                                     exames_marcados, idoso=_paciente_idoso(prontuario, base)))
+                                     exames_marcados, idoso=_paciente_idoso(prontuario, base),
+                                     prontuario=prontuario))
         ctx.update(_ctx_form_pendencia(prontuario, ctx["historico_leitos"]))
         ctx.update(_ctx_dados(prontuario, base))
         ctx.update(cids=montar_lista_cids(isn_internacao, prontuario_id),
@@ -3138,7 +3185,7 @@ def register_routes(app):
             ctx["cids"] = montar_lista_cids(isn_internacao, prontuario["id"])
         elif parte == "aih":
             ctx["aih"] = listar_aih_internacao(isn_internacao)
-            ctx["dados_aih"] = dados_aih_prontuario(prontuario)
+            ctx["aihs_prontuario"] = listar_aihs_prontuario(prontuario["id"])
         elif parte == "responsaveis":
             ctx["responsaveis"] = listar_responsaveis_prontuario(prontuario["id"])
         elif parte == "relatorio_alta":
@@ -3158,7 +3205,7 @@ def register_routes(app):
             ctx.update(_ctx_procedimentos(prontuario["id"]))
             ctx.update(_ctx_competencias(prontuario["id"], ctx["historico_leitos"], ctx["exames"],
                                          ctx["prescricoes"], ctx["evolucoes"], ctx["procedimentos"],
-                                         idoso=_paciente_idoso(prontuario, base)))
+                                         idoso=_paciente_idoso(prontuario, base), prontuario=prontuario))
         elif parte == "form_pendencia":
             ctx.update(_ctx_form_pendencia(prontuario, ctx["historico_leitos"]))
         # "historico_internacao" so usa o historico_leitos ja carregado.
@@ -3265,11 +3312,16 @@ def register_routes(app):
 
     def _renderizar_relatorio(contexto, competencias, modo):
         """Renderiza o relatorio/resumo (ver templates/relatorio_competencia.html)
-        para uma ou mais competencias, uma abaixo da outra. modo "completo"
+        para um ou mais blocos (AIH), um abaixo do outro. modo "completo"
         mostra Histórico de Exames e Prescrições; modo "resumo" mostra, no
-        lugar delas, Resumo de Exames e Resumo de Prescrição - os demais
-        elementos sao sempre os mesmos. Os exames sao so os marcados na tela
-        Exames, sem os cancelados e (no resumo) sem os zerados."""
+        lugar delas, Resumo de Exames e Resumo de Prescrição, e cada AIH sai
+        como um resumo completo (cabecalho com os dados daquela AIH), um
+        seguido do outro, cada um comecando em pagina nova; o que fica fora
+        do periodo de todas as AIH nao entra no resumo. Os exames sao so os
+        marcados na tela Exames, sem os cancelados e (no resumo) sem os
+        zerados."""
+        if modo == "resumo":
+            competencias = [c for c in competencias if c["chave"] != "FORA"]
         exames_marcados = isns_exames_relatorio()
         return render_template(
             "relatorio_competencia.html",
@@ -3279,8 +3331,6 @@ def register_routes(app):
             dsc_mae=contexto["dsc_mae"], num_cpf=contexto["num_cpf"], num_cns=contexto["num_cns"],
             competencias=[_enriquecer_competencia_relatorio(c, exames_marcados) for c in competencias],
             modo=modo, gerado_em=agora_local(),
-            # Informados em Analisar; so o resumo mostra.
-            dados_aih=dados_aih_prontuario(contexto["prontuario"]) if modo == "resumo" else None,
             responsaveis=listar_responsaveis_prontuario(contexto["prontuario"]["id"]) if modo == "resumo" else [],
         )
 
@@ -3294,8 +3344,8 @@ def register_routes(app):
         assinatura do medico responsavel. Diarias de internacao (por tipo) e
         de acompanhante vem das competencias passadas, somadas quando ha mais
         de uma (com os ajustes salvos na analise), assim como os resumos de
-        exames e de prescricao; linhas zeradas nao saem. competencia: rotulo do mes
-        quando o relatorio e de uma competencia so (None = internacao inteira)."""
+        exames e de prescricao; linhas zeradas nao saem. competencia: rotulo da AIH
+        quando o relatorio e de uma AIH so (None = internacao inteira)."""
         dias_por_tipo = {}
         for comp in competencias:
             for linha in comp["dias_por_tipo"]:
@@ -3349,15 +3399,16 @@ def register_routes(app):
         )
 
     def _montar_relatorio_competencia(prontuario_id, competencia, modo):
-        if not COMPETENCIA_VALIDA.match(competencia):
-            flash("Competência inválida.", "erro")
+        """Relatorio de um bloco so (uma AIH; "competencia" e a chave do bloco)."""
+        if not CHAVE_BLOCO_VALIDA.match(competencia):
+            flash("AIH inválida.", "erro")
             return redirect(url_for("analise_c_medicas_prontuario", prontuario_id=prontuario_id))
         contexto = montar_contexto_analise(prontuario_id, "contas_medicas")
         if contexto is None:
             return redirect(url_for("contas_medicas"))
         comp = next((c for c in contexto["competencias"] if c["chave"] == competencia), None)
         if comp is None:
-            flash("Não há dados para essa competência.", "erro")
+            flash("Não há dados para essa AIH.", "erro")
             return redirect(url_for("analise_c_medicas_prontuario", prontuario_id=prontuario_id))
         if modo == "especiais":
             return _renderizar_procedimentos_especiais(
@@ -3634,8 +3685,8 @@ def register_routes(app):
         """Insere manualmente um exame (marcado na tela Exames) no Resumo de
         Exames da competencia: {"isn_exame": int, "quantidade": int}. Se o
         exame ja tinha um ajuste de quantidade, ele e substituido."""
-        if not COMPETENCIA_VALIDA.match(competencia):
-            return jsonify({"erro": "competencia invalida"}), 400
+        if not chave_bloco_valida(prontuario_id, competencia):
+            return jsonify({"erro": "AIH invalida"}), 400
         data = v.corpo_json()
         isn_exame = v.inteiro(data.get("isn_exame"), "isn_exame", obrigatorio=True, minimo=1)
         quantidade = v.inteiro(data.get("quantidade"), "quantidade", minimo=1, maximo=3650, padrao=1)
@@ -3661,8 +3712,8 @@ def register_routes(app):
     def api_remover_exame_inserido_resumo(prontuario_id, competencia, isn_exame):
         """Remove um exame inserido manualmente no Resumo de Exames (so os
         inseridos; ajustes de exames do historico ficam)."""
-        if not COMPETENCIA_VALIDA.match(competencia):
-            return jsonify({"erro": "competencia invalida"}), 400
+        if not chave_bloco_valida(prontuario_id, competencia):
+            return jsonify({"erro": "AIH invalida"}), 400
         _, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
@@ -4122,8 +4173,8 @@ def register_routes(app):
         acompanhante e, por padrao, a soma dos tipos marcados com
         acompanhante = TRUE; "diaria_acompanhante" com numero grava um valor
         ajustado, e null volta a usar a soma automatica (ausente = nao mexe)."""
-        if not COMPETENCIA_VALIDA.match(competencia):
-            return jsonify({"erro": "competencia invalida"}), 400
+        if not chave_bloco_valida(prontuario_id, competencia):
+            return jsonify({"erro": "AIH invalida"}), 400
         data = v.corpo_json()
         _, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
@@ -4185,8 +4236,8 @@ def register_routes(app):
     def api_editar_quantidade_exame_resumo(prontuario_id, competencia):
         """Salva um ajuste manual na quantidade de exames do Resumo de
         Exames do mes, um valor por exame (isn_exame)."""
-        if not COMPETENCIA_VALIDA.match(competencia):
-            return jsonify({"erro": "competencia invalida"}), 400
+        if not chave_bloco_valida(prontuario_id, competencia):
+            return jsonify({"erro": "AIH invalida"}), 400
         data = v.corpo_json()
         _, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
@@ -4220,8 +4271,8 @@ def register_routes(app):
     def api_editar_quantidade_prescricao_resumo(prontuario_id, competencia):
         """Salva um ajuste manual na quantidade do Resumo de Prescrição do
         mes, um valor por palavra-chave (palavra_chave_id)."""
-        if not COMPETENCIA_VALIDA.match(competencia):
-            return jsonify({"erro": "competencia invalida"}), 400
+        if not chave_bloco_valida(prontuario_id, competencia):
+            return jsonify({"erro": "AIH invalida"}), 400
         data = v.corpo_json()
         _, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
@@ -4258,8 +4309,8 @@ def register_routes(app):
     def api_editar_quantidade_evolucao_resumo(prontuario_id, competencia):
         """Salva um ajuste manual na quantidade do Resumo de Evolução do mes,
         um valor por palavra-chave de evolucao (palavra_chave_id)."""
-        if not COMPETENCIA_VALIDA.match(competencia):
-            return jsonify({"erro": "competencia invalida"}), 400
+        if not chave_bloco_valida(prontuario_id, competencia):
+            return jsonify({"erro": "AIH invalida"}), 400
         data = v.corpo_json()
         _, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
@@ -4339,36 +4390,82 @@ def register_routes(app):
             return jsonify({"erro": "CID10 nao encontrado no sistema hospitalar"}), 404
         return jsonify({"tipo": tipo, **cid})
 
-    @app.route("/api/prontuarios/<int:prontuario_id>/aih", methods=["PUT"])
+    def _validar_aih(prontuario_id, data, aih_id=None):
+        """(numero, data_internacao, data_alta) da AIH ou (None, resposta de
+        erro). Numero obrigatorio (so numeros, ate 13) e unico no prontuario;
+        internacao obrigatoria; alta opcional (sem alta = ate a alta do
+        prontuario); periodos de AIHs do mesmo prontuario nao podem se
+        sobrepor (so encostar: uma termina no dia em que a outra comeca)."""
+        numero = v.texto(data.get("numero"), "numero da AIH", 13, obrigatorio=True)
+        if not re.fullmatch(r"[0-9]+", numero):
+            return None, (jsonify({"erro": "o numero da AIH deve ter somente numeros"}), 400)
+        internacao = v.data_iso(data.get("data_internacao"), "data da internacao", obrigatorio=True)
+        alta = v.data_iso(data.get("data_alta"), "data de alta")
+        if alta and alta < internacao:
+            return None, (jsonify({"erro": "a data de alta nao pode ser anterior a data da internacao"}), 400)
+        fim_novo = alta or date.max
+        for outra in listar_aihs_prontuario(prontuario_id):
+            if outra["id"] == aih_id:
+                continue
+            if outra["numero"] == numero:
+                return None, (jsonify({"erro": "ja existe uma AIH com este numero no prontuario"}), 409)
+            if internacao < (outra["data_alta"] or date.max) and outra["data_internacao"] < fim_novo:
+                return None, (jsonify({"erro": "o periodo se sobrepoe ao da AIH " + outra["numero"]}), 409)
+        return (numero, internacao, alta), None
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/aihs", methods=["POST"])
     @login_required
-    def api_editar_aih_prontuario(prontuario_id):
-        prontuario, erro = obter_prontuario_autorizado(prontuario_id)
+    def api_incluir_aih_prontuario(prontuario_id):
+        _, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
-        data = v.corpo_json()
-        numero = v.texto(data.get("numero"), "numero da AIH", 13)
-        if numero and not re.fullmatch(r"[0-9]+", numero):
-            return jsonify({"erro": "o numero da AIH deve ter somente numeros"}), 400
-        internacao = v.data_iso(data.get("data_internacao"), "data da internacao")
-        alta = v.data_iso(data.get("data_alta"), "data de alta")
-        # Igual a do prontuario = nao grava: continua acompanhando o prontuario.
-        if internacao == prontuario["data_internacao"]:
-            internacao = None
-        if alta == prontuario["data_alta"]:
-            alta = None
-        inicio = internacao or prontuario["data_internacao"]
-        fim = alta or prontuario["data_alta"]
-        if inicio and fim and fim < inicio:
-            return jsonify({"erro": "a data de alta nao pode ser anterior a data da internacao"}), 400
-        db.execute(
-            """INSERT INTO prontuario_aih (prontuario_id, numero, data_internacao, data_alta)
-               VALUES (%s,%s,%s,%s)
-               ON CONFLICT (prontuario_id) DO UPDATE SET
-                   numero = EXCLUDED.numero, data_internacao = EXCLUDED.data_internacao,
-                   data_alta = EXCLUDED.data_alta, atualizado_em = NOW()""",
-            (prontuario_id, numero, internacao, alta)
-        )
-        return jsonify(dados_aih_prontuario(prontuario))
+        dados, erro = _validar_aih(prontuario_id, v.corpo_json())
+        if erro:
+            return erro
+        novo = db.execute(
+            """INSERT INTO prontuario_aihs (prontuario_id, numero, data_internacao, data_alta)
+               VALUES (%s,%s,%s,%s) RETURNING id, numero, data_internacao, data_alta""",
+            (prontuario_id, *dados))
+        return jsonify(novo), 201
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/aihs/<int:aih_id>", methods=["PUT"])
+    @login_required
+    def api_editar_aih_prontuario(prontuario_id, aih_id):
+        _, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        dados, erro = _validar_aih(prontuario_id, v.corpo_json(), aih_id)
+        if erro:
+            return erro
+        atualizado = db.execute(
+            """UPDATE prontuario_aihs SET numero = %s, data_internacao = %s, data_alta = %s,
+                      atualizado_em = NOW()
+               WHERE id = %s AND prontuario_id = %s
+               RETURNING id, numero, data_internacao, data_alta""",
+            (*dados, aih_id, prontuario_id))
+        if not atualizado:
+            return jsonify({"erro": "AIH nao encontrada"}), 404
+        return jsonify(atualizado)
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/aihs/<int:aih_id>", methods=["DELETE"])
+    @login_required
+    def api_excluir_aih_prontuario(prontuario_id, aih_id):
+        """Exclui a AIH e os ajustes salvos na analise para ela (os itens da
+        internacao passam para a AIH do periodo deles, ou ficam fora)."""
+        _, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        if not db.query("SELECT 1 FROM prontuario_aihs WHERE id = %s AND prontuario_id = %s",
+                        (aih_id, prontuario_id), fetchone=True):
+            return jsonify({"erro": "AIH nao encontrada"}), 404
+        chave = f"AIH{aih_id}"
+        for tabela in ("prontuario_competencia_dias_tipo", "prontuario_competencia_exame_quantidade",
+                       "prontuario_competencia_prescricao_quantidade", "prontuario_competencia_evolucao_quantidade",
+                       "prontuario_competencia_faturamento"):
+            db.execute(psql.SQL("DELETE FROM {} WHERE prontuario_id = %s AND competencia = %s").format(
+                psql.Identifier(tabela)), (prontuario_id, chave))
+        db.execute("DELETE FROM prontuario_aihs WHERE id = %s AND prontuario_id = %s", (aih_id, prontuario_id))
+        return jsonify({"ok": True})
 
     @app.route("/api/medicos/buscar", methods=["GET"])
     @login_required
@@ -5466,7 +5563,7 @@ def register_routes(app):
     def procedimentos_do_prontuario(prontuario_id, item_id=None):
         filtro = " AND pp.id = %s" if item_id else ""
         rows = db.query(
-            """SELECT pp.id, pp.quantidade, pp.criado_em, pp.competencia, pp.tipo,
+            """SELECT pp.id, pp.quantidade, pp.criado_em, pp.competencia, pp.tipo, pp.data,
                       pp.codigo_sigtap AS codigo, pp.descricao_sigtap AS descricao,
                       pp.profissional_nome, pp.profissional_conselho, pp.profissional_num_conselho,
                       pc.cns AS profissional_cns, pc.cbo AS profissional_cbo,
@@ -5475,12 +5572,13 @@ def register_routes(app):
                LEFT JOIN usuarios u ON u.id = pp.usuario_id
                LEFT JOIN profissionais_complemento pc ON pc.isn_profissional = pp.isn_profissional
                WHERE pp.prontuario_id = %s""" + filtro + """
-               ORDER BY pp.criado_em DESC""",
+               ORDER BY pp.data DESC NULLS LAST, pp.criado_em DESC""",
             (prontuario_id, item_id) if item_id else (prontuario_id,)
         )
         for r in rows:
             r["codigo"] = sigtap.formatar_codigo(r["codigo"])
             r["criado_em_br"] = data_br(r["criado_em"])
+            r["data_br"] = data_br(r["data"])
             r["profissional"] = profissional_br(
                 r["profissional_nome"], r["profissional_conselho"], r["profissional_num_conselho"])
         return rows
@@ -5501,16 +5599,16 @@ def register_routes(app):
         if len(codigo) != 10:
             return jsonify({"erro": "informe o codigo SIGTAP do procedimento (10 digitos)"}), 400
         quantidade = v.inteiro(data.get("quantidade"), "quantidade", minimo=1, maximo=999, padrao=1)
-        # competencia e opcional: paginas que nao separam por competencia
-        # (SOP, Unidade) nao enviam, e o procedimento cai no mes atual.
-        competencia = (data.get("competencia") or "").strip() or chave_competencia(date.today())
-        if not COMPETENCIA_VALIDA.match(competencia):
-            return jsonify({"erro": "competencia invalida"}), 400
+        # Data do procedimento: define em qual AIH ele entra (pelo periodo) e
+        # a competencia da SIGTAP usada na validacao. Opcional para as
+        # paginas que nao pedem a data (SOP, Unidade): hoje.
+        data_proc = v.data_iso(data.get("data"), "data do procedimento") or date.today()
+        competencia = chave_competencia(data_proc)
         tipo = str(data.get("tipo") or "").strip() or "geral"
         if tipo not in dict(TIPOS_PROCEDIMENTO):
             return jsonify({"erro": "tipo de procedimento invalido"}), 400
         isn_profissional = v.inteiro(data.get("isn_profissional"), "profissional", obrigatorio=True, minimo=1)
-        _, erro = obter_prontuario_autorizado(prontuario_id)
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
         try:
@@ -5522,7 +5620,7 @@ def register_routes(app):
             return resposta_consulta_lenta("Profissionais", exc)
         if not profissional:
             return jsonify({"erro": "profissional nao encontrado no sistema hospitalar"}), 400
-        # Valida na SIGTAP da competencia do item (AAAA-MM -> AAAAMM; se ela
+        # Valida na SIGTAP da competencia da data (AAAA-MM -> AAAAMM; se ela
         # nao estiver carregada no banco de procedimentos, na mais recente).
         resposta = _resposta_sigtap(lambda: sigtap.procedimento(codigo, competencia.replace("-", "")) or {})
         if isinstance(resposta, tuple):
@@ -5534,15 +5632,16 @@ def register_routes(app):
         novo = db.execute(
             """INSERT INTO prontuario_procedimentos
                    (prontuario_id, codigo_sigtap, descricao_sigtap, quantidade, usuario_id, competencia, tipo,
-                    isn_profissional, profissional_nome, profissional_conselho, profissional_num_conselho)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                    isn_profissional, profissional_nome, profissional_conselho, profissional_num_conselho, data)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (prontuario_id, proc["codigo"], (proc["nome"] or "")[:255], quantidade, session["usuario_id"],
              competencia, tipo, isn_profissional, profissional["nome"],
-             profissional["conselho"], profissional["numero_conselho"])
+             profissional["conselho"], profissional["numero_conselho"], data_proc)
         )
-        # Devolve o item como a lista o mostra: a tela insere a linha na
-        # competencia sem recarregar as competencias.
+        # Devolve o item como a lista o mostra, com a AIH (bloco) em que ele
+        # entra pela data: a tela insere a linha nessa AIH sem recarregar.
         item = procedimentos_do_prontuario(prontuario_id, novo["id"])[0]
+        item["bloco"] = chave_bloco_da_data(periodos_aih_prontuario(atual), data_proc)
         return jsonify({"ok": True, "procedimento": item}), 201
 
     @app.route("/api/prontuarios/<int:prontuario_id>/procedimentos/<int:item_id>", methods=["DELETE"])

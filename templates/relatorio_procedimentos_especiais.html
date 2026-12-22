@@ -15,7 +15,7 @@
 <img src="{{ url_for('static', filename='img/' + logo_paginas) }}" alt="Logo" class="logo-relatorio">
 
 <h1>Relatório de Procedimentos Especiais</h1>
-<p class="subtitulo">Prontuário {{ prontuario.numero_prontuario }} · {{ prontuario.paciente_nome }}{% if competencia %} · Competência: {{ competencia }}{% endif %}</p>
+<p class="subtitulo">Prontuário {{ prontuario.numero_prontuario }} · {{ prontuario.paciente_nome }}{% if competencia %} · {{ competencia }}{% endif %}</p>
 
 {% include "_relatorio_dados_prontuario.html" %}
 

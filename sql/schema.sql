@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS clinica_tipo_diaria (
 -- automaticamente a partir dos tipos marcados com acompanhante = TRUE.
 CREATE TABLE IF NOT EXISTS prontuario_competencia_dias_tipo (
     prontuario_id   INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
-    competencia     VARCHAR(7) NOT NULL,
+    competencia     VARCHAR(20) NOT NULL,
     tipo_diaria_id  INTEGER NOT NULL REFERENCES tipos_diaria_clinica(id),
     dias            INTEGER NOT NULL DEFAULT 0,
     atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS prontuario_competencia_dias_tipo (
 -- de Contas Medicas).
 CREATE TABLE IF NOT EXISTS prontuario_competencia_exame_quantidade (
     prontuario_id   INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
-    competencia     VARCHAR(7) NOT NULL,
+    competencia     VARCHAR(20) NOT NULL,
     isn_exame       BIGINT NOT NULL,
     quantidade      INTEGER NOT NULL DEFAULT 0,
     -- TRUE = exame inserido manualmente no Resumo de Exames ("Inserir Exame")
@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS prontuario_competencia_exame_quantidade (
 -- opcao de ajuste manual na analise de Contas Medicas).
 CREATE TABLE IF NOT EXISTS prontuario_competencia_prescricao_quantidade (
     prontuario_id   INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
-    competencia     VARCHAR(7) NOT NULL,
+    competencia     VARCHAR(20) NOT NULL,
     palavra_chave_id INTEGER NOT NULL REFERENCES palavras_chave_prescricao(id),
     quantidade      INTEGER NOT NULL DEFAULT 0,
     atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
@@ -117,8 +117,23 @@ CREATE TABLE IF NOT EXISTS prontuario_cid (
     PRIMARY KEY (prontuario_id, tipo)
 );
 
--- Dados da AIH informados em Analisar (Contas Medicas): numero e datas
--- (data NULL = a mesma do prontuario).
+-- AIHs do prontuario informadas em Analisar (Contas Medicas): varias por
+-- prontuario, cada uma com numero e periodo proprios (sem alta = ate a alta
+-- do prontuario). A analise e o resumo sao separados por AIH, pelo periodo.
+CREATE TABLE IF NOT EXISTS prontuario_aihs (
+    id              SERIAL PRIMARY KEY,
+    prontuario_id   INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    numero          VARCHAR(13) NOT NULL CHECK (numero ~ '^[0-9]+$'),
+    data_internacao DATE NOT NULL,
+    data_alta       DATE CHECK (data_alta IS NULL OR data_alta >= data_internacao),
+    criado_em       TIMESTAMP NOT NULL DEFAULT NOW(),
+    atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
+    UNIQUE (prontuario_id, numero)
+);
+CREATE INDEX IF NOT EXISTS idx_prontuario_aihs_prontuario ON prontuario_aihs (prontuario_id, data_internacao);
+
+-- AIH unica (modelo antigo, substituido por prontuario_aihs; mantida so
+-- para a migracao em sql/migracoes.sql). Datas NULL = as do prontuario.
 CREATE TABLE IF NOT EXISTS prontuario_aih (
     prontuario_id   INTEGER PRIMARY KEY REFERENCES prontuarios(id) ON DELETE CASCADE,
     numero          VARCHAR(13) CHECK (numero ~ '^[0-9]+$'),
@@ -177,7 +192,7 @@ CREATE TABLE IF NOT EXISTS palavras_chave_evolucao (
 -- linha por palavra-chave de evolucao encontrada.
 CREATE TABLE IF NOT EXISTS prontuario_competencia_evolucao_quantidade (
     prontuario_id    INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
-    competencia      VARCHAR(7) NOT NULL,
+    competencia      VARCHAR(20) NOT NULL,
     palavra_chave_id INTEGER NOT NULL REFERENCES palavras_chave_evolucao(id),
     quantidade       INTEGER NOT NULL DEFAULT 0 CHECK (quantidade >= 0),
     atualizado_em    TIMESTAMP NOT NULL DEFAULT NOW(),
@@ -459,14 +474,22 @@ CREATE TABLE IF NOT EXISTS prontuario_procedimentos (
     quantidade      INTEGER NOT NULL DEFAULT 1,
     usuario_id      INTEGER REFERENCES usuarios(id),
     criado_em       TIMESTAMP NOT NULL DEFAULT NOW(),
-    competencia     VARCHAR(7),  -- 'AAAA-MM': mes de faturamento ao qual o procedimento pertence
-    tipo            VARCHAR(10) NOT NULL DEFAULT 'geral'  -- cirurgico, clinico ou geral (secao na tela Analisar)
+    competencia     VARCHAR(7),  -- 'AAAA-MM' da data (competencia da SIGTAP usada ao incluir)
+    tipo            VARCHAR(10) NOT NULL DEFAULT 'geral',  -- cirurgico, clinico ou geral (secao na tela Analisar)
+    data            DATE  -- data do procedimento: define a AIH (periodo) em que ele entra
 );
 
 CREATE INDEX IF NOT EXISTS idx_prontuario_procedimentos_prontuario ON prontuario_procedimentos(prontuario_id);
 
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS competencia VARCHAR(7);
 UPDATE prontuario_procedimentos SET competencia = to_char(criado_em, 'YYYY-MM') WHERE competencia IS NULL;
+-- Data do procedimento (define a AIH em que ele entra). Os lancados antes
+-- recebem o 1o dia da competencia em que estavam.
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS data DATE;
+UPDATE prontuario_procedimentos
+   SET data = CASE WHEN competencia ~ '^[0-9]{4}-[0-9]{2}$' THEN to_date(competencia || '-01', 'YYYY-MM-DD')
+                   ELSE criado_em::date END
+ WHERE data IS NULL;
 
 -- ---------------------------------------------------------
 -- DIAS DE INTERNACAO POR COMPETENCIA (faturamento mes a mes de
@@ -474,7 +497,7 @@ UPDATE prontuario_procedimentos SET competencia = to_char(criado_em, 'YYYY-MM') 
 -- ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS prontuario_competencia_faturamento (
     prontuario_id       INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
-    competencia         VARCHAR(7) NOT NULL,  -- 'AAAA-MM'
+    competencia         VARCHAR(20) NOT NULL,  -- chave do bloco da analise (AIH<id>, INTERNACAO ou FORA)
     dias_enfermaria      INTEGER,
     dias_uti             INTEGER,
     diaria_acompanhante  INTEGER,  -- ajustada na analise de Contas Medicas (NULL = soma dos tipos com acompanhante)

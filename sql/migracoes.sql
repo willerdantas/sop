@@ -432,3 +432,51 @@ SELECT DISTINCT pp.perfil_id, 'evolucoes'
 FROM perfil_paginas pp
 WHERE pp.pagina = 'prescricoes' AND EXISTS (SELECT 1 FROM marca)
 ON CONFLICT DO NOTHING;
+
+-- AIHs do prontuario informadas em Analisar (Contas Medicas): varias por
+-- prontuario, cada uma com numero e periodo proprios (sem alta = ate a alta
+-- do prontuario). A analise e o resumo sao separados por AIH, pelo periodo.
+CREATE TABLE IF NOT EXISTS prontuario_aihs (
+    id              SERIAL PRIMARY KEY,
+    prontuario_id   INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    numero          VARCHAR(13) NOT NULL CHECK (numero ~ '^[0-9]+$'),
+    data_internacao DATE NOT NULL,
+    data_alta       DATE CHECK (data_alta IS NULL OR data_alta >= data_internacao),
+    criado_em       TIMESTAMP NOT NULL DEFAULT NOW(),
+    atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
+    UNIQUE (prontuario_id, numero)
+);
+CREATE INDEX IF NOT EXISTS idx_prontuario_aihs_prontuario ON prontuario_aihs (prontuario_id, data_internacao);
+-- A AIH unica de antes (prontuario_aih, datas vazias = as do prontuario)
+-- vira a primeira AIH da lista, uma vez so.
+WITH marca AS (
+    INSERT INTO migracoes_unicas (nome) VALUES ('aih_multipla')
+    ON CONFLICT DO NOTHING RETURNING nome
+)
+INSERT INTO prontuario_aihs (prontuario_id, numero, data_internacao, data_alta)
+SELECT pa.prontuario_id, regexp_replace(pa.numero, '[^0-9]', '', 'g'), COALESCE(pa.data_internacao, p.data_internacao),
+       CASE WHEN COALESCE(pa.data_alta, p.data_alta) >= COALESCE(pa.data_internacao, p.data_internacao)
+            THEN COALESCE(pa.data_alta, p.data_alta) END
+FROM prontuario_aih pa
+JOIN prontuarios p ON p.id = pa.prontuario_id
+WHERE EXISTS (SELECT 1 FROM marca)
+  AND regexp_replace(COALESCE(pa.numero, ''), '[^0-9]', '', 'g') ~ '^[0-9]{1,13}$'
+  AND COALESCE(pa.data_internacao, p.data_internacao) IS NOT NULL
+ON CONFLICT DO NOTHING;
+
+-- Analise de Contas Medicas separada por AIH em vez de competencia: a coluna
+-- "competencia" das tabelas de ajustes guarda a chave do bloco ("AIH<id>",
+-- "INTERNACAO" ou "FORA"); os ajustes antigos por mes ficam sem uso.
+ALTER TABLE prontuario_competencia_dias_tipo ALTER COLUMN competencia TYPE VARCHAR(20);
+ALTER TABLE prontuario_competencia_exame_quantidade ALTER COLUMN competencia TYPE VARCHAR(20);
+ALTER TABLE prontuario_competencia_prescricao_quantidade ALTER COLUMN competencia TYPE VARCHAR(20);
+ALTER TABLE prontuario_competencia_evolucao_quantidade ALTER COLUMN competencia TYPE VARCHAR(20);
+ALTER TABLE prontuario_competencia_faturamento ALTER COLUMN competencia TYPE VARCHAR(20);
+
+-- Data do procedimento (define a AIH em que ele entra). Os lancados antes
+-- recebem o 1o dia da competencia em que estavam.
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS data DATE;
+UPDATE prontuario_procedimentos
+   SET data = CASE WHEN competencia ~ '^[0-9]{4}-[0-9]{2}$' THEN to_date(competencia || '-01', 'YYYY-MM-DD')
+                   ELSE criado_em::date END
+ WHERE data IS NULL;

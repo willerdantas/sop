@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Relatório · Prontuário {{ prontuario.numero_prontuario }}</title>
 {% include "_relatorio_estilo.html" %}
+<style>
+  /* Resumo: cada AIH comeca em pagina nova no PDF. */
+  .pagina-aih + .pagina-aih { break-before: page; page-break-before: always; }
+</style>
 </head>
 <body{% if modo == "resumo" %} class="resumo"{% endif %}>
 
@@ -12,22 +16,16 @@
   <button type="button" onclick="window.print()">Imprimir / Salvar PDF</button>
 </div>
 
-<img src="{{ url_for('static', filename='img/' + logo_paginas) }}" alt="Logo" class="logo-relatorio">
-
 {% from "_relatorio_procedimentos.html" import secoes_procedimentos %}
 
+{# Trechos comuns aos dois modos (capturados uma vez e repetidos onde precisa). #}
+{% set html_titulo %}
+<img src="{{ url_for('static', filename='img/' + logo_paginas) }}" alt="Logo" class="logo-relatorio">
 <h1>Relatório de Auditoria</h1>
 <p class="subtitulo">Prontuário {{ prontuario.numero_prontuario }} · {{ prontuario.paciente_nome }}</p>
+{% endset %}
 
-{% if modo == "resumo" %}
-<h2>AIH</h2>
-<div class="grid-dados">
-  <div class="item"><label>Número da AIH</label><span>{{ dados_aih.numero or "-" }}</span></div>
-  <div class="item"><label>Data de Internação</label><span>{{ dados_aih.data_internacao | data_br }}</span></div>
-  <div class="item"><label>Data de Alta</label><span>{{ dados_aih.data_alta | data_br }}</span></div>
-</div>
-{% endif %}
-
+{% set html_dados_cid %}
 {% include "_relatorio_dados_prontuario.html" %}
 
 <h2>CID</h2>
@@ -47,8 +45,33 @@
     {% endfor %}
   </tbody>
 </table>
+{% endset %}
+
+{% set html_assinatura %}
+<div class="assinatura">
+  <div class="campo-assinatura">
+    <div class="linha">&nbsp;</div>
+    <div class="rotulo">Assinatura do Auditor</div>
+  </div>
+</div>
+{% endset %}
 
 {% if modo == "resumo" %}
+{# Resumo: um resumo completo por AIH, um seguido do outro, cada um em
+   pagina nova, com os itens do periodo daquela AIH. #}
+{% for comp in competencias %}
+<div class="pagina-aih" data-bloco="{{ comp.chave }}">
+{{ html_titulo }}
+
+<h2>AIH</h2>
+<div class="grid-dados">
+  <div class="item"><label>Número da AIH</label><span>{{ comp.aih.numero if comp.aih else "-" }}</span></div>
+  <div class="item"><label>Data de Internação</label><span>{{ (comp.aih.data_internacao if comp.aih else prontuario.data_internacao) | data_br }}</span></div>
+  <div class="item"><label>Data de Alta</label><span>{{ (comp.aih.data_alta if comp.aih else prontuario.data_alta) | data_br }}</span></div>
+</div>
+
+{{ html_dados_cid }}
+
 <h2>Responsáveis</h2>
 <div class="grid-dados">
   {% for r in responsaveis %}
@@ -58,7 +81,94 @@
   </div>
   {% endfor %}
 </div>
+
+{{ secoes_procedimentos(comp.procedimentos, com_data=True) }}
+
+<div class="lado-a-lado">
+<div>
+<h2>Diárias de Internação</h2>
+<table>
+  <thead>
+    <tr><th>Código</th><th>Tipo</th><th>Diárias</th></tr>
+  </thead>
+  <tbody>
+    {% for linha in comp.dias_por_tipo %}
+    <tr>
+      <td>{{ linha.codigo or "-" }}</td>
+      <td>{{ linha.nome }}</td>
+      <td>{{ linha.dias }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3" class="vazio">Sem diárias de internação neste período.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+</div>
+<div>
+<h2>Diárias de Acompanhante</h2>
+<table>
+  <thead>
+    <tr><th>Código</th><th>Tipo</th><th>Diárias</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>{{ comp.diaria_acompanhante_codigo or "-" }}</td>
+      <td>Diária de Acompanhante</td>
+      <td>{{ comp.diaria_acompanhante }}</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+</div>
+
+<h2>Resumo de Prescrições</h2>
+<table>
+  <thead>
+    <tr><th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr>
+  </thead>
+  <tbody>
+    {% for r in comp.resumo_prescricao %}
+    <tr>
+      <td>{{ r.palavra }}</td>
+      <td>{{ r.codigo or "-" }}</td>
+      <td>{{ r.quantidade }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3" class="vazio">Nenhum item com palavra-chave encontrado neste período.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<h2>Resumo de Exames</h2>
+<table>
+  <thead>
+    <tr><th>Exame</th><th>Quantidade</th></tr>
+  </thead>
+  <tbody>
+    {% for ex in comp.resumo_exames_sem_laboratorio | map(attribute="exames") | sum(start=[]) | sort(attribute="nome") %}
+    <tr>
+      <td>{{ ex.nome }}</td>
+      <td>{{ ex.quantidade }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="2" class="vazio">Nenhum exame para o relatório neste período.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+{{ html_assinatura }}
+</div>
 {% else %}
+{{ html_titulo }}
+{{ html_dados_cid }}
+<p class="vazio">Sem dados para o resumo.</p>
+{% endfor %}
+
+{% else %}
+{{ html_titulo }}
+{{ html_dados_cid }}
+
 <h2>AIH</h2>
 <table>
   <thead>
@@ -111,89 +221,10 @@
 {% else %}
 <p class="vazio">Nenhum relatório de alta registrado para esta internação.</p>
 {% endif %}
-{% endif %}
 
 {% for comp in competencias %}
-<h2 style="margin-top:16px; border-bottom-width:3px;">Competência: {{ comp.competencia }}</h2>
+<h2 style="margin-top:16px; border-bottom-width:3px;">{{ comp.competencia }}</h2>
 
-{% if modo == "resumo" %}
-{# Resumo: somente estas secoes, nesta ordem (dados do prontuario e CID
-   ficam no topo, antes das competencias). #}
-{{ secoes_procedimentos(comp.procedimentos) }}
-
-<div class="lado-a-lado">
-<div>
-<h2>Diárias de Internação</h2>
-<table>
-  <thead>
-    <tr><th>Código</th><th>Tipo</th><th>Diárias</th></tr>
-  </thead>
-  <tbody>
-    {% for linha in comp.dias_por_tipo %}
-    <tr>
-      <td>{{ linha.codigo or "-" }}</td>
-      <td>{{ linha.nome }}</td>
-      <td>{{ linha.dias }}</td>
-    </tr>
-    {% else %}
-    <tr><td colspan="3" class="vazio">Sem diárias de internação nesta competência.</td></tr>
-    {% endfor %}
-  </tbody>
-</table>
-
-</div>
-<div>
-<h2>Diárias de Acompanhante</h2>
-<table>
-  <thead>
-    <tr><th>Código</th><th>Tipo</th><th>Diárias</th></tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>{{ comp.diaria_acompanhante_codigo or "-" }}</td>
-      <td>Diária de Acompanhante</td>
-      <td>{{ comp.diaria_acompanhante }}</td>
-    </tr>
-  </tbody>
-</table>
-</div>
-</div>
-
-<h2>Resumo de Prescrições</h2>
-<table>
-  <thead>
-    <tr><th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr>
-  </thead>
-  <tbody>
-    {% for r in comp.resumo_prescricao %}
-    <tr>
-      <td>{{ r.palavra }}</td>
-      <td>{{ r.codigo or "-" }}</td>
-      <td>{{ r.quantidade }}</td>
-    </tr>
-    {% else %}
-    <tr><td colspan="3" class="vazio">Nenhum item com palavra-chave encontrado nesta competência.</td></tr>
-    {% endfor %}
-  </tbody>
-</table>
-
-<h2>Resumo de Exames</h2>
-<table>
-  <thead>
-    <tr><th>Exame</th><th>Quantidade</th></tr>
-  </thead>
-  <tbody>
-    {% for ex in comp.resumo_exames_sem_laboratorio | map(attribute="exames") | sum(start=[]) | sort(attribute="nome") %}
-    <tr>
-      <td>{{ ex.nome }}</td>
-      <td>{{ ex.quantidade }}</td>
-    </tr>
-    {% else %}
-    <tr><td colspan="2" class="vazio">Nenhum exame para o relatório nesta competência.</td></tr>
-    {% endfor %}
-  </tbody>
-</table>
-{% else %}
 <h2>Histórico de Internação</h2>
 <table>
   <thead>
@@ -213,7 +244,7 @@
       <td>{{ h.dias_clinica }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="6" class="vazio">Sem histórico de internação nesta competência.</td></tr>
+    <tr><td colspan="6" class="vazio">Sem histórico de internação neste período.</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -231,7 +262,7 @@
       <td>{{ linha.dias }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="3" class="vazio">Sem dias de internação nesta competência.</td></tr>
+    <tr><td colspan="3" class="vazio">Sem dias de internação neste período.</td></tr>
     {% endfor %}
     <tr>
       <td>{{ comp.diaria_acompanhante_codigo or "-" }}</td>
@@ -261,7 +292,7 @@
       <td>{{ ex.dat_realizacao | data_br }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="7" class="vazio">Nenhum exame para o relatório nesta competência.</td></tr>
+    <tr><td colspan="7" class="vazio">Nenhum exame para o relatório neste período.</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -287,21 +318,17 @@
       </td>
     </tr>
     {% else %}
-    <tr><td colspan="5" class="vazio">Nenhuma prescrição com itens de faturamento nesta competência.</td></tr>
+    <tr><td colspan="5" class="vazio">Nenhuma prescrição com itens de faturamento neste período.</td></tr>
     {% endfor %}
   </tbody>
 </table>
 
-{{ secoes_procedimentos(comp.procedimentos) }}
-{% endif %}
+{{ secoes_procedimentos(comp.procedimentos, com_data=True) }}
 {% endfor %}
 
-<div class="assinatura">
-  <div class="campo-assinatura">
-    <div class="linha">&nbsp;</div>
-    <div class="rotulo">Assinatura do Auditor</div>
-  </div>
-</div>
+{{ html_assinatura }}
+{% endif %}
+
 <p class="rodape-geracao">Relatório gerado em {{ gerado_em.strftime('%d/%m/%Y %H:%M') }}</p>
 
 </body>
