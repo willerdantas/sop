@@ -228,8 +228,24 @@ document.addEventListener("DOMContentLoaded", () => {
       acompanhante.dataset.ajustada = acompanhante.value.trim() === "" ? "0" : "1";
       return;
     }
-    if (ev.target.closest(".input-dias-tipo-diaria")) recalcularDiariaAcompanhante(competencia);
+    if (ev.target.closest(".input-dias-tipo-diaria")) {
+      recalcularDiariaAcompanhante(competencia);
+      recalcularPermanenciaMaior(competencia);
+    }
   });
+
+  // Permanencia Maior: diarias com acompanhante acima de 2x a media de
+  // permanencia do procedimento da AIH (so aparece quando passa).
+  function recalcularPermanenciaMaior(competencia) {
+    const linha = document.getElementById(`linha-permanencia-maior-${competencia}`);
+    if (!linha) return;
+    const media = Number(linha.dataset.media);
+    if (!Number.isFinite(media)) return;
+    const dias = Math.max(0, somaDiariaAcompanhante(competencia) - 2 * media);
+    const celula = linha.querySelector(".dias-permanencia-maior");
+    if (celula) celula.textContent = dias;
+    linha.hidden = dias <= 0;
+  }
 
   function somaDiariaAcompanhante(competencia) {
     const tabela = document.getElementById(`tabela-dias-tipo-${competencia}`);

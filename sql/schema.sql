@@ -59,6 +59,16 @@ CREATE TABLE IF NOT EXISTS diaria_acompanhante_config (
     atualizado_em TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
+-- Codigos da diaria de Permanencia Maior (tela Clinicas): uma linha so (id = 1).
+-- Ela entra nas diarias de internacao da AIH quando as diarias das clinicas
+-- com acompanhante passam do dobro da media de permanencia do procedimento.
+CREATE TABLE IF NOT EXISTS permanencia_maior_config (
+    id            SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    codigo        VARCHAR(20),
+    codigo_60     VARCHAR(20),
+    atualizado_em TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS clinica_tipo_diaria (
     isn_clinica     BIGINT PRIMARY KEY,
     tipo_diaria_id  INTEGER NOT NULL REFERENCES tipos_diaria_clinica(id),

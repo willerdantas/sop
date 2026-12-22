@@ -340,6 +340,17 @@ CREATE TABLE IF NOT EXISTS diaria_acompanhante_config (
 );
 INSERT INTO diaria_acompanhante_config (id) VALUES (1) ON CONFLICT DO NOTHING;
 
+-- Codigos da diaria de Permanencia Maior (tela Clinicas): uma linha so (id = 1).
+-- Ela entra nas diarias de internacao da AIH quando as diarias das clinicas
+-- com acompanhante passam do dobro da media de permanencia do procedimento.
+CREATE TABLE IF NOT EXISTS permanencia_maior_config (
+    id            SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    codigo        VARCHAR(20),
+    codigo_60     VARCHAR(20),
+    atualizado_em TIMESTAMP NOT NULL DEFAULT NOW()
+);
+INSERT INTO permanencia_maior_config (id) VALUES (1) ON CONFLICT DO NOTHING;
+
 -- Dados da AIH informados em Analisar (Contas Medicas): numero e datas
 -- (data NULL = a mesma do prontuario).
 CREATE TABLE IF NOT EXISTS prontuario_aih (

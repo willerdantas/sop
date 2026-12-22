@@ -1897,6 +1897,57 @@ def codigos_diaria_acompanhante():
                     fetchone=True) or {"codigo": None, "codigo_60": None}
 
 
+# Permanencia Maior (tela Clinicas, Tipos de Diaria): entra nas diarias de
+# internacao da AIH quando as diarias das clinicas com acompanhante passam do
+# dobro da Media de Permanencia do procedimento da AIH (o realizado; sem ele,
+# o solicitado); a quantidade e o que passar do dobro.
+PERMANENCIA_MAIOR_NOME = "Permanência Maior"
+
+
+def codigos_permanencia_maior():
+    """Codigos {codigo, codigo_60} da Permanencia Maior (tela Clinicas)."""
+    return db.query("SELECT codigo, codigo_60 FROM permanencia_maior_config WHERE id = 1",
+                    fetchone=True) or {"codigo": None, "codigo_60": None}
+
+
+def dias_permanencia_maior(dias_acompanhante, media):
+    """Diarias de Permanencia Maior: o que passar de 2x a media (0 se nao passar)."""
+    if media is None:
+        return 0
+    return max(0, (dias_acompanhante or 0) - 2 * media)
+
+
+def procedimentos_permanencia_aihs(prontuario_id):
+    """{chave do bloco "AIH<id>": {"codigo", "rotulo", "competencia"}} com o
+    procedimento de cada AIH que vale para a Permanencia Maior: o realizado
+    ou, sem ele, o solicitado (competencia SIGTAP = mes da internacao)."""
+    resultado = {}
+    for a in db.query(
+            """SELECT id, data_internacao, proc_solicitado_codigo, proc_solicitado_nome,
+                      proc_realizado_codigo, proc_realizado_nome
+               FROM prontuario_aihs WHERE prontuario_id = %s""", (prontuario_id,)):
+        campo = "proc_realizado" if a.get("proc_realizado_codigo") else "proc_solicitado"
+        codigo = a.get(f"{campo}_codigo")
+        if not codigo:
+            continue
+        resultado[f"AIH{a['id']}"] = {
+            "codigo": codigo, "tipo": "realizado" if campo == "proc_realizado" else "solicitado",
+            "rotulo": f"{sigtap.formatar_codigo(codigo)} - {a.get(f'{campo}_nome') or ''}".strip(" -"),
+            "competencia": a["data_internacao"].strftime("%Y%m") if a.get("data_internacao") else None,
+        }
+    return resultado
+
+
+def medias_permanencia_seguro(pedidos):
+    """sigtap.medias_permanencia sem derrubar a analise se a SIGTAP estiver
+    fora do ar (sem media = sem Permanencia Maior)."""
+    try:
+        return sigtap.medias_permanencia(pedidos)
+    except (db.BancoIndisponivel, sigtap.SigtapIndisponivel, psycopg2.Error) as exc:
+        print(f"[aviso] media de permanencia indisponivel (SIGTAP): {exc}".strip())
+        return {}
+
+
 def mapa_tipos_diaria_clinica(isns_clinica):
     """Busca, para cada isn_clinica informado, o tipo de diaria cadastrado
     (ver tela Clinicas). Retorna um dict isn_clinica -> {"tipo_diaria_id",
@@ -3042,7 +3093,8 @@ def register_routes(app):
         return render_template(
             "clinicas.html", unidades=unidades, active_page="clinicas",
             pagina=pagina, total_paginas=total_paginas, total=total,
-            tipos_diaria=tipos_diaria, diaria_acompanhante=codigos_diaria_acompanhante()
+            tipos_diaria=tipos_diaria, diaria_acompanhante=codigos_diaria_acompanhante(),
+            permanencia_maior=codigos_permanencia_maior(),
         )
 
     @app.route("/unidade")
@@ -3222,6 +3274,10 @@ def register_routes(app):
         marcar_confirmacao_especiais(prontuario_id, exames, prescricoes)
 
         codigo_acompanhante = codigo_da_diaria(codigos_diaria_acompanhante(), idoso)
+        codigo_permanencia = codigo_da_diaria(codigos_permanencia_maior(), idoso)
+        procs_permanencia = procedimentos_permanencia_aihs(prontuario_id)
+        medias_permanencia = medias_permanencia_seguro(
+            (p["codigo"], p["competencia"]) for p in procs_permanencia.values()) if procs_permanencia else {}
 
         if prontuario is None:
             prontuario = db.query("SELECT * FROM prontuarios WHERE id = %s", (prontuario_id,), fetchone=True)
@@ -3275,6 +3331,23 @@ def register_routes(app):
             comp["diaria_acompanhante_calculada"] = calculada
             comp["diaria_acompanhante_ajustada"] = ajustada is not None
             comp["diaria_acompanhante"] = ajustada if ajustada is not None else calculada
+            # Permanencia Maior: diarias com acompanhante acima de 2x a media
+            # de permanencia do procedimento da AIH (so blocos de AIH com
+            # procedimento e media na SIGTAP).
+            proc = procs_permanencia.get(comp["chave"])
+            media = medias_permanencia.get((proc["codigo"], proc["competencia"])) if proc else None
+            comp["permanencia_maior"] = None
+            if media is not None:
+                dias_pm = dias_permanencia_maior(calculada, media)
+                comp["permanencia_maior"] = {
+                    "media": media, "limite": 2 * media, "dias_acompanhante": calculada, "dias": dias_pm,
+                    "procedimento": proc["rotulo"], "procedimento_tipo": proc["tipo"], **codigo_permanencia,
+                }
+                if dias_pm > 0:
+                    dias_por_tipo.append({
+                        "tipo_diaria_id": None, "nome": PERMANENCIA_MAIOR_NOME, "acompanhante": False,
+                        "dias": dias_pm, "permanencia_maior": True, **codigo_permanencia,
+                    })
         return {"competencias": competencias}
 
     def _ctx_form_pendencia(prontuario, historico_leitos):
@@ -3497,7 +3570,8 @@ def register_routes(app):
         dias_por_tipo = {}
         for comp in competencias:
             for linha in comp["dias_por_tipo"]:
-                total = dias_por_tipo.setdefault(linha["tipo_diaria_id"], {
+                chave_soma = "permanencia_maior" if linha.get("permanencia_maior") else linha["tipo_diaria_id"]
+                total = dias_por_tipo.setdefault(chave_soma, {
                     "nome": linha["nome"], "codigo": linha["codigo"], "dias": 0})
                 total["dias"] += linha["dias"] or 0
         # Mesmo procedimento lancado mais de uma vez: uma linha com o total.
@@ -5541,6 +5615,20 @@ def register_routes(app):
         data = v.corpo_json()
         return jsonify(db.execute(
             """INSERT INTO diaria_acompanhante_config (id, codigo, codigo_60) VALUES (1, %s, %s)
+               ON CONFLICT (id) DO UPDATE SET
+                   codigo = EXCLUDED.codigo, codigo_60 = EXCLUDED.codigo_60, atualizado_em = NOW()
+               RETURNING codigo, codigo_60""",
+            (v.texto(data.get("codigo"), "codigo", 20), v.texto(data.get("codigo_60"), "codigo 60+", 20))
+        ))
+
+    @app.route("/api/permanencia-maior", methods=["PUT"])
+    @login_required
+    @perfil_required("admin")
+    def api_editar_permanencia_maior():
+        """Codigos (normal e 60+) da diaria de Permanencia Maior."""
+        data = v.corpo_json()
+        return jsonify(db.execute(
+            """INSERT INTO permanencia_maior_config (id, codigo, codigo_60) VALUES (1, %s, %s)
                ON CONFLICT (id) DO UPDATE SET
                    codigo = EXCLUDED.codigo, codigo_60 = EXCLUDED.codigo_60, atualizado_em = NOW()
                RETURNING codigo, codigo_60""",

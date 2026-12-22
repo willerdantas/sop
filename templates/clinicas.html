@@ -99,6 +99,18 @@
             <button class="acao-edicao btn btn-outline btn-sm" onclick='editarDiariaAcompanhante({{ diaria_acompanhante | tojson }})'>Editar</button>
           </td>
         </tr>
+        <tr id="linha-permanencia-maior">
+          <td>{{ permanencia_maior.codigo or "-" }}</td>
+          <td>{{ permanencia_maior.codigo_60 or "-" }}</td>
+          <td><strong>Permanência Maior</strong>
+            <div class="texto-suave" style="font-size:0.8rem;">Entra nas diárias de internação da AIH só quando as diárias
+              das clínicas com acompanhante passam do dobro da Média de Permanência do procedimento da AIH
+              (o realizado; sem ele, o solicitado). Quantidade: o que passar do dobro.</div></td>
+          <td>-</td>
+          <td class="acoes-linha">
+            <button class="acao-edicao btn btn-outline btn-sm" onclick='editarPermanenciaMaior({{ permanencia_maior | tojson }})'>Editar</button>
+          </td>
+        </tr>
       </tbody>
     </table>
   </div>
@@ -239,6 +251,34 @@
       </div>
       <div class="form-acoes">
         <button type="button" class="btn btn-ghost" data-fechar-modal="modal-diaria-acompanhante">Cancelar</button>
+        <button type="submit" class="btn btn-primario">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal dos codigos da diaria de Permanencia Maior -->
+<div class="modal-fundo" id="modal-permanencia-maior">
+  <div class="modal-caixa">
+    <button class="modal-fechar" data-fechar-modal="modal-permanencia-maior">{{ icons.icone('x') }}</button>
+    <h3>Permanência Maior</h3>
+    <form id="form-permanencia-maior">
+      <div class="form-grid">
+        <div class="campo">
+          <label>Código</label>
+          <input type="text" name="codigo" maxlength="20">
+        </div>
+        <div class="campo">
+          <label>Cód. 60+</label>
+          <input type="text" name="codigo_60" maxlength="20">
+        </div>
+        <small class="texto-suave" style="grid-column: 1 / -1;">
+          O Cód. 60+ substitui o código quando o paciente completa 60 anos até a data da alta.
+          Em branco, vale o código normal.
+        </small>
+      </div>
+      <div class="form-acoes">
+        <button type="button" class="btn btn-ghost" data-fechar-modal="modal-permanencia-maior">Cancelar</button>
         <button type="submit" class="btn btn-primario">Salvar</button>
       </div>
     </form>

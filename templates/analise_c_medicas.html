@@ -387,7 +387,8 @@
               </tr>
             </thead>
             <tbody>
-              {% for linha in comp.dias_por_tipo %}
+              {# Permanencia Maior tem linha propria (abaixo), recalculada na tela. #}
+              {% for linha in comp.dias_por_tipo if not linha.permanencia_maior %}
               <tr>
                 <td>{{ linha.codigo or "-" }}{% if linha.codigo_e_60 %} <span class="badge badge-unidade" title="Paciente com 60 anos completos até a alta">60+</span>{% endif %}</td>
                 <td>{{ linha.nome }}</td>
@@ -405,6 +406,14 @@
               {% else %}
               <tr><td colspan="3" class="vazio-estado">Sem dias de internação neste período.</td></tr>
               {% endfor %}
+              {% if comp.permanencia_maior %}{% set pm = comp.permanencia_maior %}
+              <tr class="linha-permanencia-maior" id="linha-permanencia-maior-{{ comp.chave }}" data-media="{{ pm.media }}"{% if not pm.dias %} hidden{% endif %}>
+                <td>{{ pm.codigo or "-" }}{% if pm.codigo_e_60 %} <span class="badge badge-unidade" title="Paciente com 60 anos completos até a alta">60+</span>{% endif %}</td>
+                <td>Permanência Maior
+                  <div class="texto-suave" style="font-size:0.8rem;">Diárias com acompanhante acima de {{ pm.limite }} (2 × média de {{ pm.media }} dias do procedimento {{ pm.procedimento_tipo }} {{ pm.procedimento }})</div></td>
+                <td class="dias-permanencia-maior">{{ pm.dias }}</td>
+              </tr>
+              {% endif %}
               <tr class="linha-diaria-acompanhante">
                 <td>{{ comp.diaria_acompanhante_codigo or "-" }}{% if comp.diaria_acompanhante_codigo_e_60 %} <span class="badge badge-unidade" title="Paciente com 60 anos completos até a alta">60+</span>{% endif %}</td>
                 <td>Diária de Acompanhante</td>

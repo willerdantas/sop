@@ -91,6 +91,19 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  const formPermanencia = document.getElementById("form-permanencia-maior");
+  if (formPermanencia) formPermanencia.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const dados = Object.fromEntries(new FormData(ev.target).entries());
+    try {
+      await apiFetch("/api/permanencia-maior", { method: "PUT", body: JSON.stringify(dados) });
+      fecharModal("modal-permanencia-maior");
+      window.location.reload();
+    } catch (e) {
+      alert(e.message);
+    }
+  });
+
   document.getElementById("form-tipo-diaria-clinica").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const form = ev.target;
@@ -135,6 +148,13 @@ function editarDiariaAcompanhante(codigos) {
   form.querySelector('[name="codigo"]').value = codigos.codigo || "";
   form.querySelector('[name="codigo_60"]').value = codigos.codigo_60 || "";
   abrirModal("modal-diaria-acompanhante");
+}
+
+function editarPermanenciaMaior(codigos) {
+  const form = document.getElementById("form-permanencia-maior");
+  form.querySelector('[name="codigo"]').value = codigos.codigo || "";
+  form.querySelector('[name="codigo_60"]').value = codigos.codigo_60 || "";
+  abrirModal("modal-permanencia-maior");
 }
 
 async function excluirTipoDiaria(id) {
