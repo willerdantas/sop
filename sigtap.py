@@ -61,12 +61,14 @@ ROTULOS_COLUNAS = {
     "co_regra_condicionada": "Regra Condicionada", "co_renases": "RENASES",
     "co_componente_rede": "Componente de Rede", "co_rede_atencao": "Rede de Atenção",
     "ds_procedimento": "Descrição",
+    "co_cid_subcategoria": "CID", "co_cbo_ocupacao": "CBO",
+    "co_servico_classificacao": "Serviço/Classificação",
 }
 # Titulo de cada secao (tabela rl_procedimento_<sufixo>).
 TITULOS_SECOES = {
     "cid": "CID", "ocupacao": "CBO (Ocupações)", "habilitacao": "Habilitação", "leito": "Leito",
     "modalidade": "Modalidade", "registro": "Instrumento de Registro", "servico": "Serviço/Classificação",
-    "compativel": "Procedimentos Compatíveis", "detalhe": "Detalhes", "incremento": "Incremento",
+    "compativel": "Procedimentos Compatíveis", "detalhe": "Atributos Complementares", "incremento": "Incremento",
     "sia_sih": "Procedimento SIA/SIH", "origem": "Procedimento de Origem", "tuss": "TUSS",
     "regra_cond": "Regras Condicionadas", "renases": "RENASES", "comp_rede": "Componente de Rede",
 }
@@ -75,11 +77,16 @@ ORDEM_SECOES = ("registro", "modalidade", "cid", "ocupacao", "habilitacao", "lei
 COMPLEXIDADE = {"0": "Não se aplica", "1": "Atenção Básica", "2": "Média Complexidade", "3": "Alta Complexidade"}
 SEXO = {"M": "Masculino", "F": "Feminino", "I": "Ambos", "N": "Não se aplica"}
 NAO_SE_APLICA = {"9999", "99999"}
-CHAVES_PROCEDIMENTO_RELACAO = ("co_procedimento", "co_procedimento_principal")
+# sq_procedimento: layout com chaves sq_* (as rl_procedimento_* ligam pelo
+# sq_procedimento de tb_procedimento, nao pelo codigo).
+CHAVES_PROCEDIMENTO_RELACAO = ("co_procedimento", "co_procedimento_principal", "sq_procedimento")
+# Relacoes resumidas nos atributos do procedimento (como na Tabela Unificada).
+RESUMO_RELACOES = (("modalidade", "Modalidade de Atendimento"), ("registro", "Instrumento de Registro"),
+                   ("detalhe", "Atributos Complementares"))
 # co_X_principal / co_X_compativel (ex.: co_registro_principal) ligam na
 # tabela de apoio de chave co_X (tb_registro), como na Tabela Unificada.
 _SUFIXOS_PAPEL = ("_principal", "_compativel", "_secundario", "_origem")
-_PREFIXOS = ("co_", "no_", "ds_", "vl_", "qt_", "tp_", "st_", "nu_", "dt_")
+_PREFIXOS = ("co_", "no_", "ds_", "vl_", "qt_", "tp_", "st_", "nu_", "dt_", "sq_")
 # Busca por nome sem diferenciar acento: translate() no banco + sem_acento() no termo.
 _ACENTOS_SQL = ("ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇáàâãäéèêëíìîïóòôõöúùûüç",
                 "AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc")
@@ -98,6 +105,8 @@ def humanizar(nome):
 
 
 def rotulo_coluna(nome):
+    if nome.startswith("sq_") and "co_" + nome[3:] in ROTULOS_COLUNAS:
+        return ROTULOS_COLUNAS["co_" + nome[3:]]  # sq_registro -> rotulo de co_registro
     return ROTULOS_COLUNAS.get(nome) or humanizar(nome)
 
 
@@ -183,10 +192,34 @@ def _tem(est, tabela, coluna):
     return coluna in est["tabelas"].get(tabela, [])
 
 
-def _ligacoes(est, tabela, alias, colunas, excluir=("co_procedimento",)):
+def _tabela_do_sq(est, coluna, origem):
+    """(tabela, coluna sq, coluna do codigo, coluna do nome) para uma coluna
+    sq_X: tb_X que tem a mesma sq_X (sq_registro -> tb_registro); sq_procedimento_X
+    -> tb_procedimento. None se nao houver."""
+    base = coluna[3:]
+    if base.startswith("procedimento"):
+        if origem != "tb_procedimento" or coluna != "sq_procedimento":
+            if _tem(est, "tb_procedimento", "sq_procedimento"):
+                return "tb_procedimento", "sq_procedimento", "co_procedimento", "no_procedimento"
+        return None
+    alvo = "tb_" + base
+    colunas = est["tabelas"].get(alvo)
+    if not colunas or alvo == origem or coluna not in colunas:
+        return None
+    codigo = ("co_" + base) if ("co_" + base) in colunas else next((c for c in colunas if c.startswith("co_")), None)
+    nome = (est["apoio"].get(alvo) or {}).get("nome") or \
+        next((c for c in colunas if c.startswith("no_")), None) or next((c for c in colunas if c.startswith("ds_")), None)
+    if not codigo and not nome:
+        return None
+    return alvo, coluna, codigo, nome
+
+
+def _ligacoes(est, tabela, alias, colunas, excluir=("co_procedimento", "sq_procedimento")):
     """Ligacoes por chaves de nomes iguais: para a tabela 'tabela' (alias
-    'alias'), as tabelas de apoio cujas chaves co_* estao todas nela.
-    Devolve [(join, select do nome, alias do nome, chave exibida)]."""
+    'alias'), as tabelas de apoio cujas chaves co_* estao todas nela e, no
+    layout com chaves sq_*, a tb_X de cada coluna sq_X (ver _tabela_do_sq).
+    Devolve [(join, select do nome, alias do nome, chave exibida)] e, nas
+    ligacoes sq_*, um quinto item: o alias do codigo (exibido no lugar do sq)."""
     co_origem = {c for c in colunas if c.startswith("co_") and c not in excluir}
     tem_comp = "dt_competencia" in colunas
     resultado = []
@@ -228,6 +261,24 @@ def _ligacoes(est, tabela, alias, colunas, excluir=("co_procedimento",)):
         sel = psql.SQL("{}.{} AS {}").format(psql.Identifier(alias_t), psql.Identifier(a["nome"]),
                                              psql.Identifier(nome_alias))
         resultado.append((join, sel, nome_alias, c))
+        cobertas.add(c)
+    # sq_X -> tb_X pela mesma coluna sq_X: traz o codigo (co_*) e o nome.
+    for i, c in enumerate(sorted(c for c in colunas if c.startswith("sq_") and c not in excluir)):
+        alvo = _tabela_do_sq(est, c, tabela)
+        if not alvo:
+            continue
+        t, sq_alvo, codigo, nome = alvo
+        alias_t = f"s{i}"
+        join = psql.SQL("LEFT JOIN {} {} ON {}.{} = {}.{}").format(
+            psql.Identifier(t), psql.Identifier(alias_t), psql.Identifier(alias_t), psql.Identifier(sq_alvo),
+            psql.Identifier(alias), psql.Identifier(c))
+        nome_alias, codigo_alias = f"nome__{c}", f"codigo__{c}"
+        sel = psql.SQL("{} AS {}, {} AS {}").format(
+            psql.SQL("{}.{}").format(psql.Identifier(alias_t), psql.Identifier(codigo)) if codigo else psql.SQL("NULL"),
+            psql.Identifier(codigo_alias),
+            psql.SQL("{}.{}").format(psql.Identifier(alias_t), psql.Identifier(nome)) if nome else psql.SQL("NULL"),
+            psql.Identifier(nome_alias))
+        resultado.append((join, sel, nome_alias, c, codigo_alias))
         cobertas.add(c)
     # co_procedimento_X sem tabela propria: liga no proprio tb_procedimento.
     for i, c in enumerate(sorted(co_origem - cobertas)):
@@ -537,6 +588,7 @@ def detalhe(codigo, competencia=None):
         tipos = est["tipos"]
         valores = {c: _valor_reais(p.get(c), tipos.get(("tb_procedimento", c))) for c in ("vl_sh", "vl_sa", "vl_sp")}
         nomes_ligados = {l[3]: p.get(l[2]) for l in ligacoes}
+        codigos_ligados = {l[3]: p.get(l[4]) for l in ligacoes if len(l) > 4}
         atributos = []
 
         def add(rotulo, valor):
@@ -557,11 +609,13 @@ def detalhe(codigo, competencia=None):
         add("Pontos", _quantidade(p.get("qt_pontos")))
         conhecidas = {"co_procedimento", "no_procedimento", "dt_competencia", "tp_complexidade", "tp_sexo",
                       "vl_idade_minima", "vl_idade_maxima", "qt_maxima_execucao", "qt_dias_permanencia",
-                      "qt_tempo_permanencia", "qt_pontos", "vl_sh", "vl_sa", "vl_sp"}
+                      "qt_tempo_permanencia", "qt_pontos", "vl_sh", "vl_sa", "vl_sp",
+                      # layout sq_*: chave interna, forma (ja na hierarquia) e descricao (abaixo)
+                      "sq_procedimento", "sq_forma_organizacao", "ds_procedimento"}
         for c in colunas_proc:
             if c in conhecidas:
                 continue
-            valor = _texto(p.get(c))
+            valor = _texto(codigos_ligados[c] if c in codigos_ligados else p.get(c))
             nome = _texto(nomes_ligados.get(c))
             if nome:
                 valor = f"{valor} - {nome}" if valor else nome
@@ -578,8 +632,22 @@ def detalhe(codigo, competencia=None):
             linha = _uma_linha(conn, psql.SQL("SELECT {} AS ds FROM {} WHERE {} LIMIT 1").format(
                 psql.Identifier(d["coluna"]), psql.Identifier(d["tabela"]), psql.SQL(" AND ").join(cond_d)), params_d)
             descricao = _texto(linha["ds"]) if linha else None
+        if not descricao:
+            descricao = _texto(p.get("ds_procedimento"))
 
         secoes = [_secao(conn, est, tabela, codigo, comp) for tabela in _ordenar_relacoes(est["relacoes"])]
+        # Modalidade, instrumento de registro e atributos complementares
+        # tambem nos atributos (nomes das linhas da relacao).
+        resumo = []
+        for sufixo, rotulo in RESUMO_RELACOES:
+            s = next((x for x in secoes if x and x["tabela"] == f"rl_procedimento_{sufixo}"), None)
+            col_nome = next((c["chave"] for c in s["colunas"] if c["chave"].startswith("nome__")), None) if s else None
+            nomes = [linha[col_nome] for linha in s["linhas"] if linha.get(col_nome)] if col_nome else []
+            if nomes:
+                resumo.append({"rotulo": rotulo, "valor": ", ".join(nomes)})
+        n_hierarquia = sum(1 for a in atributos if a["rotulo"] in ("Grupo", "Sub-grupo", "Forma de Organização"))
+        atributos[n_hierarquia:n_hierarquia] = [r for r in resumo if r["rotulo"] != "Atributos Complementares"]
+        atributos += [r for r in resumo if r["rotulo"] == "Atributos Complementares"]
     return {
         "codigo": codigo, "codigo_formatado": formatar_codigo(codigo), "nome": _texto(p["no_procedimento"]),
         "competencia": comp, "competencia_rotulo": _rotulo_competencia(comp) if comp else None,
@@ -633,7 +701,12 @@ def _secao(conn, est, tabela, codigo, comp):
     colunas = est["relacoes"][tabela]
     chave = est["chave_relacao"][tabela]
     ligacoes = _ligacoes(est, tabela, "r", colunas, excluir=(chave,))
-    cond = [psql.SQL("trim(r.{}::text) = %s").format(psql.Identifier(chave))]
+    if chave.startswith("sq_"):
+        # Layout sq_*: liga pelo sq_procedimento do codigo pedido.
+        cond = [psql.SQL("r.{} IN (SELECT sq_procedimento FROM tb_procedimento "
+                         "WHERE trim(co_procedimento::text) = %s)").format(psql.Identifier(chave))]
+    else:
+        cond = [psql.SQL("trim(r.{}::text) = %s").format(psql.Identifier(chave))]
     params = [codigo]
     if comp and "dt_competencia" in colunas:
         cond.append(psql.SQL("trim(r.dt_competencia::text) = %s"))
@@ -652,8 +725,10 @@ def _secao(conn, est, tabela, codigo, comp):
         return None
     # Colunas exibidas: cada chave seguida do nome ligado a ela.
     nomes_por_chave = {}
-    for _join, _sel, nome_alias, chave_exibida in ligacoes:
-        nomes_por_chave.setdefault(chave_exibida, []).append(nome_alias)
+    for lig in ligacoes:
+        nomes_por_chave.setdefault(lig[3], []).append(lig[2])
+    # Coluna sq_*: exibe o codigo da tabela ligada no lugar do numero interno.
+    codigo_do_sq = {lig[3]: lig[4] for lig in ligacoes if len(lig) > 4}
     exibir = []
     for c in visiveis:
         exibir.append({"chave": c, "rotulo": rotulo_coluna(c)})
@@ -663,7 +738,8 @@ def _secao(conn, est, tabela, codigo, comp):
     return {
         "tabela": tabela, "titulo": TITULOS_SECOES.get(sufixo) or humanizar("x_" + sufixo),
         "colunas": exibir,
-        "linhas": [{e["chave"]: _formatar_celula(e["chave"], r.get(e["chave"])) for e in exibir}
+        "linhas": [{e["chave"]: _formatar_celula(
+                        e["chave"], r.get(codigo_do_sq.get(e["chave"], e["chave"]))) for e in exibir}
                    for r in linhas[:LIMITE_LINHAS_SECAO]],
         "truncado": len(linhas) > LIMITE_LINHAS_SECAO,
     }
@@ -673,7 +749,7 @@ def _formatar_celula(coluna, valor):
     texto = _texto(valor)
     if texto is None:
         return None
-    if coluna.startswith("co_procedimento"):
+    if coluna.startswith(("co_procedimento", "sq_procedimento")):
         return formatar_codigo(texto)
     if coluna.startswith("st_"):
         return {"S": "Sim", "N": "Não"}.get(texto, texto)
