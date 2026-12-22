@@ -249,60 +249,63 @@ def chave_bloco_da_data(periodos, valor):
     return "FORA"
 
 
-def _trechos_fora(s, e, primeiro_inicio, ultimo_fim):
-    """Partes de [s, e) antes da primeira AIH ou depois da ultima, como
-    trechos "FORA" (o que fica entre duas AIHs e descartado)."""
-    trechos = []
-    if s < primeiro_inicio:
-        trechos.append((s, min(e, primeiro_inicio), "FORA"))
-    if e > ultimo_fim:
-        trechos.append((max(s, ultimo_fim), e, "FORA"))
-    return trechos
-
-
 def dividir_leitos_por_aih(historico_leitos, periodos):
-    """Quebra os registros de leito pelos periodos das AIH (dias contados
-    como no historico: do dia de entrada ate o dia de saida, sem contar o
-    dia de saida). Devolve {chave_bloco: [segmentos]}; o que fica antes da
-    primeira AIH ou depois da ultima vai para "FORA". Um leito que atravessa
-    o intervalo entre duas AIHs e cortado nas datas delas: o intervalo nao
-    entra em nenhum bloco. Leito sem nenhum dia dentro de AIH vai inteiro
-    para "FORA". Sem AIH, tudo em "INTERNACAO"."""
-    if not periodos:
-        return {"INTERNACAO": [dict(h) for h in historico_leitos]} if historico_leitos else {}
-    primeiro_inicio = min(p["inicio"] for p in periodos)
-    ultimo_fim = max(p["fim"] for p in periodos)
+    """Conta os dias de internacao de cada registro de leito com a data
+    inicial e a final, sem repetir dia: no dia de troca de leito o dia fica
+    no leito novo; o dia da saida so conta se nenhum outro leito comeca nele
+    (ex.: alta da internacao). Cada dia vai para o bloco da sua data
+    (chave_bloco_da_data) e o leito e quebrado nesses blocos; cada segmento
+    mostra o primeiro e o ultimo dia contados ("dat_alta" = None se o leito
+    segue em aberto) e "dias_clinica" = quantidade de dias.
+    Devolve {chave_bloco: [segmentos]}: o que fica antes da primeira AIH ou
+    depois da ultima vai para "FORA"; dias no intervalo entre duas AIHs nao
+    entram em nenhum bloco (o leito e cortado nas datas delas), a nao ser que
+    o leito nao tenha nenhum dia em AIH (ai vai inteiro para "FORA"). Sem
+    AIH, tudo em "INTERNACAO"."""
+    if not historico_leitos:
+        return {}
+    hoje = date.today()
+    faixas = [(_so_data(h.get("dat_internacao")), _so_data(h.get("dat_alta")) or hoje) for h in historico_leitos]
+    primeiro_inicio = min(p["inicio"] for p in periodos) if periodos else None
+    ultimo_fim = max(p["fim"] for p in periodos) if periodos else None
     resultado = {}
-    for h in historico_leitos:
-        inicio = h.get("dat_internacao")
-        fim_real = h.get("dat_alta")
-        fim_calculo = fim_real or date.today()
-        if not inicio or fim_calculo <= inicio:
+    for i, h in enumerate(historico_leitos):
+        inicio, fim = faixas[i]
+        if not inicio or fim < inicio:
             resultado.setdefault(chave_bloco_da_data(periodos, inicio), []).append(dict(h))
             continue
-        cobertos = []
-        for p in periodos:
-            s, e = max(inicio, p["inicio"]), min(fim_calculo, p["fim"])
-            if e > s:
-                cobertos.append((s, e, p["chave"]))
-        # Trechos do leito fora de todas as AIH: so os de antes da primeira
-        # ou depois da ultima vao para "FORA"; o intervalo entre duas AIHs
-        # fica de fora (o leito e cortado nas datas das AIHs).
-        atual = inicio
-        for s, e, _ in sorted(cobertos):
-            if s > atual:
-                cobertos.extend(_trechos_fora(atual, s, primeiro_inicio, ultimo_fim))
-            atual = max(atual, e)
-        if atual < fim_calculo:
-            cobertos.extend(_trechos_fora(atual, fim_calculo, primeiro_inicio, ultimo_fim))
-        if not cobertos:
-            cobertos.append((inicio, fim_calculo, "FORA"))
-        for s, e, chave in sorted(cobertos):
-            segmento = dict(h)
-            segmento["dat_internacao"] = s
-            segmento["dat_alta"] = fim_real if e == fim_calculo else e
-            segmento["dias_clinica"] = (e - s).days
-            resultado.setdefault(chave, []).append(segmento)
+        dias = [inicio + timedelta(days=n) for n in range((fim - inicio).days)]
+        # Dia da saida: conta aqui so se nao for o dia de entrada (ou de
+        # permanencia) de outro leito.
+        if not any(j != i and ini and ini <= fim < fim_j for j, (ini, fim_j) in enumerate(faixas)):
+            dias.append(fim)
+        if not dias:
+            # Entrou e saiu no mesmo dia, ja contado no leito seguinte.
+            segmento = {**h, "dias_clinica": 0}
+            resultado.setdefault(chave_bloco_da_data(periodos, inicio), []).append(segmento)
+            continue
+        chaves = []
+        for dia in dias:
+            chave = chave_bloco_da_data(periodos, dia)
+            if chave == "FORA" and periodos and primeiro_inicio <= dia <= ultimo_fim:
+                chave = None  # intervalo entre duas AIHs
+            chaves.append(chave)
+        if all(c in (None, "FORA") for c in chaves):
+            chaves = ["FORA"] * len(chaves)
+        # Dias seguidos no mesmo bloco viram um segmento.
+        n = 0
+        while n < len(dias):
+            fim_trecho = n
+            while fim_trecho + 1 < len(dias) and chaves[fim_trecho + 1] == chaves[n]:
+                fim_trecho += 1
+            if chaves[n] is not None:
+                ultimo = dias[fim_trecho]
+                segmento = dict(h)
+                segmento["dat_internacao"] = dias[n]
+                segmento["dat_alta"] = None if (h.get("dat_alta") is None and ultimo == dias[-1]) else ultimo
+                segmento["dias_clinica"] = fim_trecho - n + 1
+                resultado.setdefault(chaves[n], []).append(segmento)
+            n = fim_trecho + 1
     return resultado
 
 
