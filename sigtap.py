@@ -318,8 +318,10 @@ def _valor_reais(valor, tipo):
         return None
 
 
-def _idade(valor):
-    """Idades da SIGTAP sao em meses (9999 = nao se aplica)."""
+def _idade(valor, em_anos=False):
+    """Idades da SIGTAP sao em meses (9999 = nao se aplica). em_anos: a
+    partir de 24 meses, em anos so com a parte inteira (1565 meses -> "130
+    anos"); abaixo disso, como as demais."""
     if valor is None or str(valor).strip() == "":
         return None
     texto = str(valor).strip()
@@ -329,6 +331,8 @@ def _idade(valor):
         meses = int(Decimal(texto))
     except (InvalidOperation, ValueError):
         return texto
+    if em_anos and meses >= 24:
+        return f"{meses // 12} anos"
     if meses >= 12 and meses % 12 == 0:
         return f"{meses // 12} ano(s)"
     return f"{meses} mes(es)"
@@ -602,7 +606,7 @@ def detalhe(codigo, competencia=None):
         add("Complexidade", COMPLEXIDADE.get(complexidade or "", complexidade))
         add("Sexo", SEXO.get(sexo or "", sexo))
         add("Idade Mínima", _idade(p.get("vl_idade_minima")))
-        add("Idade Máxima", _idade(p.get("vl_idade_maxima")))
+        add("Idade Máxima", _idade(p.get("vl_idade_maxima"), em_anos=True))
         add("Quantidade Máxima", _quantidade(p.get("qt_maxima_execucao")))
         add("Média de Permanência (dias)", _quantidade(p.get("qt_dias_permanencia")))
         add("Tempo de Permanência", _quantidade(p.get("qt_tempo_permanencia")))
