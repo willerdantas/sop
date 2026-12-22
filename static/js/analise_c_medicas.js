@@ -363,9 +363,45 @@ document.addEventListener("DOMContentLoaded", () => {
     // Um botao "Incluir ..." por competencia e por tipo (Procedimento
     // Cirurgico, Procedimento Clinico, Procedimentos): abre o mesmo modal,
     // marcando em qual competencia e secao o procedimento deve entrar.
+    // Editar: o mesmo modal, preenchido com a linha; a secao (tipo) nao muda.
+    const btnEditarProc = ev.target.closest(".btn-editar-procedimento");
+    if (btnEditarProc) {
+      const p = JSON.parse(btnEditarProc.dataset.procedimento || "{}");
+      const tbody = btnEditarProc.closest(".tbody-procedimentos-competencia");
+      const tipo = p.tipo || (tbody && tbody.dataset.tipo) || "geral";
+      document.getElementById("form-incluir-procedimento").reset();
+      document.getElementById("input-procedimento-id").value = p.id;
+      document.getElementById("input-competencia-procedimento").value = tbody ? tbody.dataset.competencia : "";
+      const campoTipo = document.getElementById("input-tipo-procedimento");
+      if (campoTipo) campoTipo.value = tipo;
+      const tituloModal = document.getElementById("titulo-modal-incluir-procedimento");
+      if (tituloModal) tituloModal.textContent = `Editar ${ROTULO_PROCEDIMENTO_POR_TIPO[tipo] || "Procedimento"}`;
+      const btnIncluirSecao = btnEditarProc.closest("details")?.querySelector(".btn-incluir-procedimento");
+      document.getElementById("texto-competencia-procedimento").textContent =
+        btnIncluirSecao ? btnIncluirSecao.dataset.competenciaRotulo : "-";
+      document.getElementById("input-data-procedimento").value = p.data_iso || "";
+      selecionarProcedimento(String(p.codigo || "").replace(/\D/g, ""), `${p.codigo} - ${p.descricao || ""}`);
+      const inputProf = document.getElementById("profissional-procedimento");
+      limparBuscaMedico(inputProf);
+      if (p.isn_profissional) {
+        inputProf.value = p.profissional || "";
+        inputProf.dataset.isn = p.isn_profissional;
+        mostrarCadastroMedico("procedimento", p.isn_profissional, { cns: p.profissional_cns, cbo: p.profissional_cbo });
+      }
+      document.getElementById("input-quantidade-procedimento").value = p.quantidade || 1;
+      const salvar = document.getElementById("btn-salvar-procedimento");
+      if (salvar) salvar.textContent = "Salvar";
+      abrirModal("modal-incluir-procedimento");
+      return;
+    }
+
     const btnProcedimento = ev.target.closest(".btn-incluir-procedimento");
     if (btnProcedimento) {
       document.getElementById("form-incluir-procedimento").reset();
+      const campoId = document.getElementById("input-procedimento-id");
+      if (campoId) campoId.value = "";
+      const salvar = document.getElementById("btn-salvar-procedimento");
+      if (salvar) salvar.textContent = "Incluir";
       document.getElementById("input-procedimento-codigo").value = "";
       limparBuscaMedico(document.getElementById("profissional-procedimento"));
       document.getElementById("input-competencia-procedimento").value = btnProcedimento.dataset.competencia;
@@ -453,9 +489,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const competencia = document.getElementById("input-competencia-procedimento").value;
     const tipo = (document.getElementById("input-tipo-procedimento") || {}).value || "geral";
     if (botao) botao.disabled = true;
+    const idEdicao = (document.getElementById("input-procedimento-id") || {}).value || "";
     try {
-      const resposta = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/procedimentos`, {
-        method: "POST",
+      const resposta = await apiFetch(idEdicao
+        ? `/api/prontuarios/${PRONTUARIO_ID}/procedimentos/${Number(idEdicao)}`
+        : `/api/prontuarios/${PRONTUARIO_ID}/procedimentos`, {
+        method: idEdicao ? "PUT" : "POST",
         body: JSON.stringify({
           codigo: procedimentoSelecionadoCodigo,
           isn_profissional: isnProfissional,
@@ -464,6 +503,13 @@ document.addEventListener("DOMContentLoaded", () => {
           tipo,
         }),
       });
+      if (idEdicao) {
+        // Tira a linha antiga (a nova data pode cair em outra AIH).
+        const antiga = document.querySelector(`tr[data-procedimento-id="${Number(idEdicao)}"]`);
+        const tbodyAntigo = antiga && antiga.closest(".tbody-procedimentos-competencia");
+        if (antiga) antiga.remove();
+        if (tbodyAntigo) atualizarContadorProcedimentos(tbodyAntigo);
+      }
       inserirLinhaProcedimento(resposta.procedimento, competencia, tipo);
       fecharModal("modal-incluir-procedimento");
       procedimentoSelecionadoCodigo = null;
@@ -630,6 +676,21 @@ function tbodyProcedimentos(competencia, tipo = "geral") {
     .find((tb) => tb.dataset.competencia === competencia && (tb.dataset.tipo || "geral") === tipo) || null;
 }
 
+const ROTULO_PROCEDIMENTO_POR_TIPO = {
+  cirurgico: "Procedimento Cirúrgico",
+  clinico: "Procedimento Clínico",
+  geral: "Procedimento",
+};
+
+/** Dados que o botao Editar leva para preencher o modal (os mesmos do template). */
+function dadosEdicaoProcedimento(p) {
+  return {
+    id: p.id, data_iso: p.data_iso || "", codigo: p.codigo, descricao: p.descricao, quantidade: p.quantidade,
+    tipo: p.tipo, isn_profissional: p.isn_profissional, profissional: p.profissional,
+    profissional_cns: p.profissional_cns, profissional_cbo: p.profissional_cbo,
+  };
+}
+
 const VAZIO_PROCEDIMENTO_POR_TIPO = {
   cirurgico: "Nenhum procedimento cirúrgico incluído neste período.",
   clinico: "Nenhum procedimento clínico incluído neste período.",
@@ -672,7 +733,9 @@ function inserirLinhaProcedimento(p, competencia, tipo) {
       <td>${esc(p.profissional_cns || "-")}</td>
       <td>${esc(p.profissional_cbo || "-")}</td>
       <td class="acoes-linha">${podeEditar
-        ? `<button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-procedimento" data-item-id="${esc(p.id)}">Excluir</button>`
+        ? `<button type="button" class="acao-edicao btn btn-outline btn-sm btn-editar-procedimento"
+                   data-procedimento="${esc(JSON.stringify(dadosEdicaoProcedimento(p)))}">Editar</button>
+           <button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-procedimento" data-item-id="${esc(p.id)}">Excluir</button>`
         : "-"}</td>
     </tr>`);
   atualizarContadorProcedimentos(tbody);

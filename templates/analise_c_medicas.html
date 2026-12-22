@@ -750,6 +750,11 @@
                   <td>{{ p.profissional_cbo or "-" }}</td>
                   <td class="acoes-linha">
                     {% if prontuario.status_atual not in ('finalizado', 'nac') %}
+                    <button type="button" class="acao-edicao btn btn-outline btn-sm btn-editar-procedimento"
+                            data-procedimento='{{ {"id": p.id, "data_iso": p.data_iso, "codigo": p.codigo, "descricao": p.descricao,
+                                                   "quantidade": p.quantidade, "tipo": p.tipo, "isn_profissional": p.isn_profissional,
+                                                   "profissional": p.profissional, "profissional_cns": p.profissional_cns,
+                                                   "profissional_cbo": p.profissional_cbo} | tojson }}'>Editar</button>
                     <button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-procedimento" data-item-id="{{ p.id }}">Excluir</button>
                     {% else %}
                     -
@@ -945,6 +950,7 @@
     <h3 id="titulo-modal-incluir-procedimento">Incluir Procedimento</h3>
     <p class="texto-suave">AIH: <strong id="texto-competencia-procedimento">-</strong></p>
     <form id="form-incluir-procedimento">
+      <input type="hidden" id="input-procedimento-id">
       <input type="hidden" name="codigo" id="input-procedimento-codigo">
       <input type="hidden" name="competencia" id="input-competencia-procedimento">
       <input type="hidden" name="tipo" id="input-tipo-procedimento" value="geral">
@@ -979,7 +985,7 @@
       </div>
       <div class="form-acoes">
         <button type="button" class="btn btn-ghost" data-fechar-modal="modal-incluir-procedimento">Cancelar</button>
-        <button type="submit" class="btn btn-primario">Incluir</button>
+        <button type="submit" class="btn btn-primario" id="btn-salvar-procedimento">Incluir</button>
       </div>
     </form>
   </div>

@@ -2401,6 +2401,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_buscar_evolucoes": ("evolucoes",),
     "api_listar_procedimentos_prontuario": ("unidade", "contas_medicas"),
     "api_incluir_procedimento_prontuario": ("contas_medicas",),
+    "api_editar_procedimento_prontuario": ("contas_medicas",),
     "api_excluir_procedimento_prontuario": ("contas_medicas",),
     "api_buscar_lote_opms": ("contas_medicas",),
     "api_listar_opms_prontuario": ("unidade", "contas_medicas"),
@@ -5670,6 +5671,7 @@ def register_routes(app):
         rows = db.query(
             """SELECT pp.id, pp.quantidade, pp.criado_em, pp.competencia, pp.tipo, pp.data,
                       pp.codigo_sigtap AS codigo, pp.descricao_sigtap AS descricao,
+                      pp.isn_profissional,
                       pp.profissional_nome, pp.profissional_conselho, pp.profissional_num_conselho,
                       pc.cns AS profissional_cns, pc.cbo AS profissional_cbo,
                       u.nome AS usuario_nome
@@ -5684,6 +5686,7 @@ def register_routes(app):
             r["codigo"] = sigtap.formatar_codigo(r["codigo"])
             r["criado_em_br"] = data_br(r["criado_em"])
             r["data_br"] = data_br(r["data"])
+            r["data_iso"] = r["data"].isoformat() if r["data"] else ""
             r["profissional"] = profissional_br(
                 r["profissional_nome"], r["profissional_conselho"], r["profissional_num_conselho"])
         return rows
@@ -5696,13 +5699,14 @@ def register_routes(app):
             return erro
         return jsonify(procedimentos_do_prontuario(prontuario_id))
 
-    @app.route("/api/prontuarios/<int:prontuario_id>/procedimentos", methods=["POST"])
-    @login_required
-    def api_incluir_procedimento_prontuario(prontuario_id):
-        data = v.corpo_json()
+    def _dados_procedimento(data):
+        """Valida o corpo de incluir/editar procedimento: (campos, None) ou
+        (None, resposta de erro). campos = dict com codigo e descricao (da
+        SIGTAP da competencia da data), quantidade, competencia, tipo, data e
+        o profissional (copiado do sistema hospitalar)."""
         codigo = re.sub(r"\D", "", str(data.get("codigo") or ""))
         if len(codigo) != 10:
-            return jsonify({"erro": "informe o codigo SIGTAP do procedimento (10 digitos)"}), 400
+            return None, (jsonify({"erro": "informe o codigo SIGTAP do procedimento (10 digitos)"}), 400)
         quantidade = v.inteiro(data.get("quantidade"), "quantidade", minimo=1, maximo=999, padrao=1)
         # Data do procedimento: define em qual AIH ele entra (pelo periodo) e
         # a competencia da SIGTAP usada na validacao. Opcional para as
@@ -5711,38 +5715,76 @@ def register_routes(app):
         competencia = chave_competencia(data_proc)
         tipo = str(data.get("tipo") or "").strip() or "geral"
         if tipo not in dict(TIPOS_PROCEDIMENTO):
-            return jsonify({"erro": "tipo de procedimento invalido"}), 400
+            return None, (jsonify({"erro": "tipo de procedimento invalido"}), 400)
         isn_profissional = v.inteiro(data.get("isn_profissional"), "profissional", obrigatorio=True, minimo=1)
-        atual, erro = obter_prontuario_autorizado(prontuario_id)
-        if erro:
-            return erro
         try:
             profissional = db.query_integra(SQL_PROFISSIONAIS + " AND p.isn_usuario = %s LIMIT 1",
                                             (isn_profissional,), fetchone=True)
         except ERROS_TABELA_OPCIONAL as exc:
-            return resposta_tabela_indisponivel("Profissionais", exc)
+            return None, resposta_tabela_indisponivel("Profissionais", exc)
         except ERROS_INTEGRA_LENTO as exc:
-            return resposta_consulta_lenta("Profissionais", exc)
+            return None, resposta_consulta_lenta("Profissionais", exc)
         if not profissional:
-            return jsonify({"erro": "profissional nao encontrado no sistema hospitalar"}), 400
+            return None, (jsonify({"erro": "profissional nao encontrado no sistema hospitalar"}), 400)
         # Valida na SIGTAP da competencia da data (AAAA-MM -> AAAAMM; se ela
         # nao estiver carregada no banco de procedimentos, na mais recente).
         resposta = _resposta_sigtap(lambda: sigtap.procedimento(codigo, competencia.replace("-", "")) or {})
         if isinstance(resposta, tuple):
-            return resposta
+            return None, resposta
         proc = resposta.get_json()
         if not proc:
-            return jsonify({"erro": "procedimento nao encontrado na tabela SIGTAP"}), 404
+            return None, (jsonify({"erro": "procedimento nao encontrado na tabela SIGTAP"}), 404)
+        return {"codigo": proc["codigo"], "descricao": (proc["nome"] or "")[:255], "quantidade": quantidade,
+                "competencia": competencia, "tipo": tipo, "isn_profissional": isn_profissional,
+                "profissional_nome": profissional["nome"], "profissional_conselho": profissional["conselho"],
+                "profissional_num_conselho": profissional["numero_conselho"], "data": data_proc}, None
 
+    @app.route("/api/prontuarios/<int:prontuario_id>/procedimentos/<int:item_id>", methods=["PUT"])
+    @login_required
+    def api_editar_procedimento_prontuario(prontuario_id, item_id):
+        """Edita data, procedimento, profissional e quantidade (o tipo/secao
+        continua o mesmo). Devolve o item com a AIH (bloco) da nova data."""
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        if not db.query("SELECT 1 FROM prontuario_procedimentos WHERE id = %s AND prontuario_id = %s",
+                        (item_id, prontuario_id), fetchone=True):
+            return jsonify({"erro": "procedimento nao encontrado"}), 404
+        campos, erro = _dados_procedimento(v.corpo_json())
+        if erro:
+            return erro
+        db.execute(
+            """UPDATE prontuario_procedimentos
+               SET codigo_sigtap = %s, descricao_sigtap = %s, quantidade = %s, competencia = %s, tipo = %s,
+                   isn_profissional = %s, profissional_nome = %s, profissional_conselho = %s,
+                   profissional_num_conselho = %s, data = %s
+               WHERE id = %s AND prontuario_id = %s""",
+            (campos["codigo"], campos["descricao"], campos["quantidade"], campos["competencia"], campos["tipo"],
+             campos["isn_profissional"], campos["profissional_nome"], campos["profissional_conselho"],
+             campos["profissional_num_conselho"], campos["data"], item_id, prontuario_id))
+        item = procedimentos_do_prontuario(prontuario_id, item_id)[0]
+        item["bloco"] = chave_bloco_da_data(periodos_aih_prontuario(atual), campos["data"])
+        return jsonify({"ok": True, "procedimento": item})
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/procedimentos", methods=["POST"])
+    @login_required
+    def api_incluir_procedimento_prontuario(prontuario_id):
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        campos, erro = _dados_procedimento(v.corpo_json())
+        if erro:
+            return erro
         novo = db.execute(
             """INSERT INTO prontuario_procedimentos
                    (prontuario_id, codigo_sigtap, descricao_sigtap, quantidade, usuario_id, competencia, tipo,
                     isn_profissional, profissional_nome, profissional_conselho, profissional_num_conselho, data)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
-            (prontuario_id, proc["codigo"], (proc["nome"] or "")[:255], quantidade, session["usuario_id"],
-             competencia, tipo, isn_profissional, profissional["nome"],
-             profissional["conselho"], profissional["numero_conselho"], data_proc)
+            (prontuario_id, campos["codigo"], campos["descricao"], campos["quantidade"], session["usuario_id"],
+             campos["competencia"], campos["tipo"], campos["isn_profissional"], campos["profissional_nome"],
+             campos["profissional_conselho"], campos["profissional_num_conselho"], campos["data"])
         )
+        data_proc = campos["data"]
         # Devolve o item como a lista o mostra, com a AIH (bloco) em que ele
         # entra pela data: a tela insere a linha nessa AIH sem recarregar.
         item = procedimentos_do_prontuario(prontuario_id, novo["id"])[0]
