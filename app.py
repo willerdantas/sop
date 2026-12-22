@@ -474,7 +474,7 @@ def create_app():
     app.add_template_filter(data_br, "data_br")
     app.add_template_filter(profissional_br, "profissional_br")
     app.jinja_env.globals["TIPOS_PROCEDIMENTO"] = TIPOS_PROCEDIMENTO
-    app.jinja_env.globals["limites_utilizacao_opms"] = limites_utilizacao_opms
+    app.jinja_env.globals["limites_internacao_prontuario"] = limites_internacao_prontuario
     register_routes(app)
     return app
 
@@ -609,9 +609,10 @@ def fim_padrao_aih(prontuario):
     return prontuario.get("data_alta") or date.today()
 
 
-def limites_utilizacao_opms(prontuario):
-    """(inicio, fim) permitidos para a data de utilizacao de OPMS: a
-    internacao e a alta do prontuario (sem alta: hoje). None = sem limite."""
+def limites_internacao_prontuario(prontuario):
+    """(inicio, fim) do periodo de internacao do paciente: a internacao e a
+    alta do prontuario (sem alta: hoje). None = sem limite. As datas das AIH
+    e a data de utilizacao das OPMS tem de ficar dentro dele."""
     inicio = _so_data(prontuario.get("data_internacao"))
     fim = _so_data(prontuario.get("data_alta")) or (date.today() if inicio else None)
     return inicio, fim
@@ -4408,12 +4409,15 @@ def register_routes(app):
             return jsonify({"erro": "CID10 nao encontrado no sistema hospitalar"}), 404
         return jsonify({"tipo": tipo, **cid})
 
-    def _validar_aih(prontuario_id, data, aih_id=None):
+    def _validar_aih(prontuario, data, aih_id=None):
         """(numero, data_internacao, data_alta) da AIH ou (None, resposta de
         erro). Numero obrigatorio (so numeros, ate 13) e unico no prontuario;
         internacao obrigatoria; alta opcional (sem alta = ate a alta do
-        prontuario); periodos de AIHs do mesmo prontuario nao podem se
-        sobrepor (so encostar: uma termina no dia em que a outra comeca)."""
+        prontuario); as duas datas dentro do periodo de internacao do
+        paciente (limites_internacao_prontuario); periodos de AIHs do mesmo
+        prontuario nao podem se sobrepor (so encostar: uma termina no dia em
+        que a outra comeca)."""
+        prontuario_id = prontuario["id"]
         numero = v.texto(data.get("numero"), "numero da AIH", 13, obrigatorio=True)
         if not re.fullmatch(r"[0-9]+", numero):
             return None, (jsonify({"erro": "o numero da AIH deve ter somente numeros"}), 400)
@@ -4421,6 +4425,12 @@ def register_routes(app):
         alta = v.data_iso(data.get("data_alta"), "data de alta")
         if alta and alta < internacao:
             return None, (jsonify({"erro": "a data de alta nao pode ser anterior a data da internacao"}), 400)
+        inicio_pac, fim_pac = limites_internacao_prontuario(prontuario)
+        for valor in (internacao, alta):
+            if valor and ((inicio_pac and valor < inicio_pac) or (fim_pac and valor > fim_pac)):
+                return None, (jsonify({"erro": "as datas da AIH devem estar entre a internacao "
+                                               f"({data_br(inicio_pac) if inicio_pac else '-'}) e a alta "
+                                               f"({data_br(fim_pac) if fim_pac else '-'}) do paciente"}), 400)
         fim_novo = alta or date.max
         for outra in listar_aihs_prontuario(prontuario_id):
             if outra["id"] == aih_id:
@@ -4434,10 +4444,10 @@ def register_routes(app):
     @app.route("/api/prontuarios/<int:prontuario_id>/aihs", methods=["POST"])
     @login_required
     def api_incluir_aih_prontuario(prontuario_id):
-        _, erro = obter_prontuario_autorizado(prontuario_id)
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
-        dados, erro = _validar_aih(prontuario_id, v.corpo_json())
+        dados, erro = _validar_aih(atual, v.corpo_json())
         if erro:
             return erro
         novo = db.execute(
@@ -4449,10 +4459,10 @@ def register_routes(app):
     @app.route("/api/prontuarios/<int:prontuario_id>/aihs/<int:aih_id>", methods=["PUT"])
     @login_required
     def api_editar_aih_prontuario(prontuario_id, aih_id):
-        _, erro = obter_prontuario_autorizado(prontuario_id)
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
-        dados, erro = _validar_aih(prontuario_id, v.corpo_json(), aih_id)
+        dados, erro = _validar_aih(atual, v.corpo_json(), aih_id)
         if erro:
             return erro
         atualizado = db.execute(
@@ -5724,7 +5734,7 @@ def register_routes(app):
         if len(digitos) != 14:
             raise v.EntradaInvalida("CNPJ deve ter 14 digitos")
         uso = v.data_iso(data.get("data_utilizacao"), "data de utilizacao", obrigatorio=True)
-        inicio, fim = limites_utilizacao_opms(prontuario)
+        inicio, fim = limites_internacao_prontuario(prontuario)
         if (inicio and uso < inicio) or (fim and uso > fim):
             raise v.EntradaInvalida(
                 f"data de utilizacao deve estar entre a internacao ({data_br(inicio) if inicio else '-'}) "

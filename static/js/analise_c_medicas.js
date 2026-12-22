@@ -891,6 +891,16 @@ function configurarAih() {
     if (ev.target.id !== "form-aih") return;
     ev.preventDefault();
     const dados = Object.fromEntries(new FormData(ev.target).entries());
+    // Datas da AIH so dentro da internacao do paciente (min/max dos campos).
+    for (const campo of ["aih-data-internacao", "aih-data-alta"]) {
+      const el = document.getElementById(campo);
+      if (el && el.value && ((el.min && el.value < el.min) || (el.max && el.value > el.max))) {
+        const br = (d) => (d ? d.split("-").reverse().join("/") : "-");
+        alert(`As datas da AIH devem estar entre a internação (${br(el.min)}) e a alta (${br(el.max)}) do paciente.`);
+        el.focus();
+        return;
+      }
+    }
     const id = dados.id;
     delete dados.id;
     try {

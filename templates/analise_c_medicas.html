@@ -900,11 +900,17 @@
         </div>
         <div class="campo">
           <label for="aih-data-internacao">Data da Internação *</label>
-          <input type="date" id="aih-data-internacao" name="data_internacao" required>
+          {# Datas da AIH so dentro da internacao do paciente (sem alta: ate hoje); conferido tambem no servidor. #}
+          {% set limites_aih = limites_internacao_prontuario(prontuario) %}
+          {% set min_aih = limites_aih[0].isoformat() if limites_aih[0] else '' %}
+          {% set max_aih = limites_aih[1].isoformat() if limites_aih[1] else '' %}
+          <input type="date" id="aih-data-internacao" name="data_internacao" required min="{{ min_aih }}" max="{{ max_aih }}"
+                 title="Entre a internação ({{ limites_aih[0] | data_br }}) e a alta ({{ limites_aih[1] | data_br }}) do paciente">
         </div>
         <div class="campo">
           <label for="aih-data-alta">Data de Alta</label>
-          <input type="date" id="aih-data-alta" name="data_alta">
+          <input type="date" id="aih-data-alta" name="data_alta" min="{{ min_aih }}" max="{{ max_aih }}"
+                 title="Entre a internação ({{ limites_aih[0] | data_br }}) e a alta ({{ limites_aih[1] | data_br }}) do paciente">
         </div>
       </div>
       <div class="form-acoes">
@@ -983,7 +989,7 @@
         <div class="campo">
           <label for="opms-data-utilizacao">Data Utilização *</label>
           {# So entre a internacao e a alta do paciente (sem alta: ate hoje); conferido tambem no servidor. #}
-          {% set limites_opms = limites_utilizacao_opms(prontuario) %}
+          {% set limites_opms = limites_internacao_prontuario(prontuario) %}
           <input type="date" name="data_utilizacao" id="opms-data-utilizacao" required
                  min="{{ limites_opms[0].isoformat() if limites_opms[0] else '' }}"
                  max="{{ limites_opms[1].isoformat() if limites_opms[1] else '' }}"
