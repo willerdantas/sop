@@ -22,6 +22,7 @@ document.addEventListener("DOMContentLoaded", () => {
   configurarResponsaveis();
   configurarEdicaoLocalizacaoFisica();
   configurarInserirExameResumo();
+  configurarOpms();
 
   const btnNovaPendencia = document.getElementById("btn-nova-pendencia");
   if (btnNovaPendencia) {
@@ -1053,3 +1054,188 @@ function editarCidProntuario(tipo, tipoLabel, isnCid10, codCid10, dscCid10) {
   abrirModal("modal-editar-cid");
 }
 
+/**
+ * OPMS (abaixo de Procedimentos, uma tabela por AIH). "Incluir OPMS" abre o
+ * modal; "Buscar" consulta o lote no banco de materiais e preenche produto,
+ * codigo, validade, CNPJ, fornecedor e a nota (tudo continua editavel). Se
+ * o lote nao for encontrado, os campos sao preenchidos a mao. A data de
+ * utilizacao e informada pelo usuario e define a AIH em que a OPMS entra.
+ */
+const CAMPOS_OPMS = {
+  lote: "opms-lote", produto: "opms-produto", codigo: "opms-codigo", validade: "opms-validade",
+  cnpj: "opms-cnpj", fornecedor: "opms-fornecedor", nota_fiscal: "opms-nota-fiscal",
+  serie: "opms-serie", emissao: "opms-emissao", data_utilizacao: "opms-data-utilizacao",
+};
+let lotesOpmsEncontrados = [];
+
+function preencherOpms(item) {
+  for (const campo of ["lote", "produto", "codigo", "validade", "cnpj", "fornecedor", "nota_fiscal", "serie", "emissao"]) {
+    // So sobrescreve com o que veio da consulta; campo vazio no banco fica para digitar.
+    if (item[campo]) document.getElementById(CAMPOS_OPMS[campo]).value = item[campo];
+  }
+}
+
+async function buscarLoteOpms() {
+  const lote = document.getElementById("opms-lote").value.trim();
+  const resultado = document.getElementById("resultado-lote-opms");
+  if (!lote) {
+    resultado.textContent = "Informe o lote.";
+    return;
+  }
+  resultado.textContent = "Buscando...";
+  try {
+    const dados = await apiFetch(`/api/materiais/lotes?${new URLSearchParams({ lote })}`);
+    lotesOpmsEncontrados = dados.itens || [];
+    if (!lotesOpmsEncontrados.length) {
+      resultado.textContent = "Lote não encontrado no banco de materiais: preencha os dados manualmente.";
+      return;
+    }
+    preencherOpms(lotesOpmsEncontrados[0]);
+    if (lotesOpmsEncontrados.length === 1) {
+      resultado.textContent = "Dados do lote preenchidos. Confira e edite se precisar.";
+      return;
+    }
+    resultado.innerHTML = `<div>${lotesOpmsEncontrados.length} produtos com este lote. Escolha:</div>` +
+      lotesOpmsEncontrados.map((it, i) => `
+        <div class="item-resultado-lote-opms" data-indice="${i}" tabindex="0"
+             style="padding:6px 0; cursor:pointer; border-bottom:1px solid var(--cor-borda);">
+          <strong>${esc(it.codigo || "-")}</strong> · ${esc(it.produto)} · ${esc(it.fornecedor || "-")}
+          · validade ${esc(it.validade ? it.validade.split("-").reverse().join("/") : "-")}
+        </div>`).join("");
+  } catch (e) {
+    resultado.textContent = `Não foi possível consultar o lote (${e.message}). Preencha os dados manualmente.`;
+  }
+}
+
+function tbodyOpms(competencia) {
+  return [...document.querySelectorAll(".tbody-opms-competencia")]
+    .find((tb) => tb.dataset.competencia === competencia) || null;
+}
+
+function atualizarContadorOpms(tbody) {
+  const total = tbody.querySelectorAll("tr[data-opms-id]").length;
+  const contador = [...document.querySelectorAll(".contador-opms")]
+    .find((el) => el.dataset.competencia === tbody.dataset.competencia);
+  if (contador) contador.textContent = total;
+  const vazio = tbody.querySelector(".linha-sem-opms");
+  if (total && vazio) vazio.remove();
+  if (!total && !vazio) {
+    tbody.insertAdjacentHTML("beforeend",
+      `<tr class="linha-sem-opms"><td colspan="11" class="vazio-estado">Nenhuma OPMS incluída neste período.</td></tr>`);
+  }
+}
+
+/** Coloca a OPMS no topo da tabela da AIH em que ela entra (o.bloco, pela
+ * data de utilizacao). Sem essa AIH na tela, recarrega a pagina. */
+function inserirLinhaOpms(o, competencia) {
+  const tbody = tbodyOpms(o.bloco || competencia);
+  if (!tbody) {
+    window.location.reload();
+    return;
+  }
+  const podeEditar = tbody.dataset.podeEditar === "sim";
+  tbody.insertAdjacentHTML("afterbegin", `
+    <tr data-opms-id="${esc(o.id)}">
+      <td>${esc(o.data_utilizacao_br)}</td>
+      <td>${esc(o.lote)}</td>
+      <td>${esc(o.produto)}</td>
+      <td><strong>${esc(o.codigo)}</strong></td>
+      <td>${esc(o.validade_br)}</td>
+      <td>${esc(o.cnpj)}</td>
+      <td>${esc(o.fornecedor)}</td>
+      <td>${esc(o.nota_fiscal)}</td>
+      <td>${esc(o.serie)}</td>
+      <td>${esc(o.emissao_br)}</td>
+      <td class="acoes-linha">${podeEditar
+        ? `<button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-opms" data-item-id="${esc(o.id)}">Excluir</button>`
+        : "-"}</td>
+    </tr>`);
+  atualizarContadorOpms(tbody);
+  const secao = tbody.closest("details");
+  if (secao) secao.open = true;
+}
+
+function configurarOpms() {
+  const form = document.getElementById("form-incluir-opms");
+  if (!form) return;
+  let competenciaOpms = null;
+
+  document.addEventListener("click", async (ev) => {
+    const btnIncluir = ev.target.closest(".btn-incluir-opms");
+    if (btnIncluir) {
+      form.reset();
+      lotesOpmsEncontrados = [];
+      competenciaOpms = btnIncluir.dataset.competencia;
+      document.getElementById("texto-competencia-opms").textContent = btnIncluir.dataset.competenciaRotulo;
+      document.getElementById("resultado-lote-opms").textContent = "";
+      document.getElementById("opms-data-utilizacao").value =
+        btnIncluir.dataset.dataPadrao || new Date().toLocaleDateString("sv-SE");
+      abrirModal("modal-incluir-opms");
+      document.getElementById("opms-lote").focus();
+      return;
+    }
+    const btnExcluir = ev.target.closest(".btn-excluir-opms");
+    if (btnExcluir) {
+      if (!confirm("Excluir esta OPMS do prontuário?")) return;
+      btnExcluir.disabled = true;
+      try {
+        await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/opms/${btnExcluir.dataset.itemId}`, { method: "DELETE" });
+        const tbody = btnExcluir.closest(".tbody-opms-competencia");
+        btnExcluir.closest("tr").remove();
+        if (tbody) atualizarContadorOpms(tbody);
+      } catch (e) {
+        btnExcluir.disabled = false;
+        alert(e.message);
+      }
+    }
+  });
+
+  document.getElementById("btn-buscar-lote-opms").addEventListener("click", buscarLoteOpms);
+  document.getElementById("opms-lote").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      buscarLoteOpms();
+    }
+  });
+  const resultado = document.getElementById("resultado-lote-opms");
+  const escolher = (ev) => {
+    const item = ev.target.closest(".item-resultado-lote-opms");
+    if (!item || !(ev.type === "click" || ev.key === "Enter")) return;
+    ev.preventDefault();
+    preencherOpms(lotesOpmsEncontrados[Number(item.dataset.indice)] || {});
+    resultado.textContent = "Dados do lote preenchidos. Confira e edite se precisar.";
+  };
+  resultado.addEventListener("click", escolher);
+  resultado.addEventListener("keydown", escolher);
+
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const corpo = {};
+    for (const [campo, id] of Object.entries(CAMPOS_OPMS)) {
+      corpo[campo] = document.getElementById(id).value.trim();
+      if (!corpo[campo]) {
+        alert("Preencha todos os campos da OPMS.");
+        document.getElementById(id).focus();
+        return;
+      }
+    }
+    if (corpo.cnpj.replace(/\D/g, "").length !== 14) {
+      alert("O CNPJ deve ter 14 dígitos.");
+      document.getElementById("opms-cnpj").focus();
+      return;
+    }
+    const botao = form.querySelector('button[type="submit"]');
+    botao.disabled = true;
+    try {
+      const resposta = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/opms`, {
+        method: "POST", body: JSON.stringify(corpo),
+      });
+      inserirLinhaOpms(resposta.opms, competenciaOpms);
+      fecharModal("modal-incluir-opms");
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      botao.disabled = false;
+    }
+  });
+}

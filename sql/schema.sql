@@ -592,3 +592,24 @@ ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS isn_profissional B
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_nome VARCHAR(200);
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_conselho VARCHAR(30);
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_num_conselho VARCHAR(30);
+
+-- OPMS utilizadas no prontuario (Analisar de Contas Medicas, abaixo de
+-- Procedimentos). Dados buscados pelo lote no banco de materiais e
+-- conferidos/editados antes de incluir. A data de utilizacao define a AIH.
+CREATE TABLE IF NOT EXISTS prontuario_opms (
+    id              SERIAL PRIMARY KEY,
+    prontuario_id   INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    data_utilizacao DATE NOT NULL,
+    lote            VARCHAR(60) NOT NULL,
+    produto         VARCHAR(255) NOT NULL,
+    codigo          VARCHAR(30) NOT NULL,
+    validade        DATE NOT NULL,
+    cnpj            VARCHAR(18) NOT NULL,
+    fornecedor      VARCHAR(255) NOT NULL,
+    nota_fiscal     VARCHAR(30) NOT NULL,
+    serie           VARCHAR(10) NOT NULL,
+    emissao         DATE NOT NULL,
+    usuario_id      INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    criado_em       TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_prontuario_opms_prontuario ON prontuario_opms (prontuario_id, data_utilizacao);

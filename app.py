@@ -55,6 +55,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 import configuracao_inicial
 import db
+import materiais
 import seguranca
 import sigtap
 import validacao as v
@@ -2343,6 +2344,10 @@ ENDPOINT_PARA_PAGINAS = {
     "api_listar_procedimentos_prontuario": ("unidade", "contas_medicas"),
     "api_incluir_procedimento_prontuario": ("contas_medicas",),
     "api_excluir_procedimento_prontuario": ("contas_medicas",),
+    "api_buscar_lote_opms": ("contas_medicas",),
+    "api_listar_opms_prontuario": ("unidade", "contas_medicas"),
+    "api_incluir_opms_prontuario": ("contas_medicas",),
+    "api_excluir_opms_prontuario": ("contas_medicas",),
 }
 
 # Secoes dentro de uma pagina que podem ser restritas por perfil (tela
@@ -3062,10 +3067,11 @@ def register_routes(app):
         return {"evolucoes": evolucoes}
 
     def _ctx_procedimentos(prontuario_id):
-        return {"procedimentos": procedimentos_do_prontuario(prontuario_id)}
+        return {"procedimentos": procedimentos_do_prontuario(prontuario_id),
+                "opms": opms_do_prontuario(prontuario_id)}
 
     def _ctx_competencias(prontuario_id, historico_leitos, exames, prescricoes, evolucoes, procedimentos,
-                          exames_marcados=None, idoso=False, prontuario=None):
+                          exames_marcados=None, idoso=False, prontuario=None, opms=()):
         """Separa historico/exames/prescricoes/evolucoes/procedimentos por AIH
         (ver montar_blocos_aih: um bloco por AIH, pelo periodo dela; sem AIH,
         um bloco da internacao inteira), com os valores de faturamento ja
@@ -3091,6 +3097,7 @@ def register_routes(app):
             prescricoes=(prescricoes, "dat_prescricao"),
             evolucoes=(evolucoes, "dat_cadastro"),
             procedimentos=(procedimentos, "data"),
+            opms=(opms, "data_utilizacao"),
         )
         chaves_blocos = {comp["chave"] for comp in competencias}
         linhas_inseridas = [l for l in linhas_inseridas if l["competencia"] in chaves_blocos]
@@ -3166,7 +3173,7 @@ def register_routes(app):
         ctx.update(_ctx_competencias(prontuario_id, ctx["historico_leitos"], ctx["exames"],
                                      ctx["prescricoes"], ctx["evolucoes"], ctx["procedimentos"],
                                      exames_marcados, idoso=_paciente_idoso(prontuario, base),
-                                     prontuario=prontuario))
+                                     prontuario=prontuario, opms=ctx["opms"]))
         ctx.update(_ctx_form_pendencia(prontuario, ctx["historico_leitos"]))
         ctx.update(_ctx_dados(prontuario, base))
         ctx.update(cids=montar_lista_cids(isn_internacao, prontuario_id),
@@ -3205,7 +3212,8 @@ def register_routes(app):
             ctx.update(_ctx_procedimentos(prontuario["id"]))
             ctx.update(_ctx_competencias(prontuario["id"], ctx["historico_leitos"], ctx["exames"],
                                          ctx["prescricoes"], ctx["evolucoes"], ctx["procedimentos"],
-                                         idoso=_paciente_idoso(prontuario, base), prontuario=prontuario))
+                                         idoso=_paciente_idoso(prontuario, base), prontuario=prontuario,
+                                         opms=ctx["opms"]))
         elif parte == "form_pendencia":
             ctx.update(_ctx_form_pendencia(prontuario, ctx["historico_leitos"]))
         # "historico_internacao" so usa o historico_leitos ja carregado.
@@ -5654,6 +5662,104 @@ def register_routes(app):
             "DELETE FROM prontuario_procedimentos WHERE id = %s AND prontuario_id = %s",
             (item_id, prontuario_id)
         )
+        return jsonify({"ok": True})
+
+    # -----------------------------------------------------------
+    # API - OPMS DE UM PRONTUARIO (Contas Medicas, abaixo de Procedimentos)
+    # Busca pelo lote no banco de materiais (materiais.py); o usuario confere
+    # e pode editar tudo antes de incluir, ou digitar se o lote nao existir.
+    # A data de utilizacao define a AIH em que a OPMS entra.
+    # -----------------------------------------------------------
+    def opms_do_prontuario(prontuario_id, item_id=None):
+        filtro = " AND o.id = %s" if item_id else ""
+        rows = db.query(
+            """SELECT o.id, o.data_utilizacao, o.lote, o.produto, o.codigo, o.validade, o.cnpj,
+                      o.fornecedor, o.nota_fiscal, o.serie, o.emissao, o.criado_em,
+                      u.nome AS usuario_nome
+               FROM prontuario_opms o
+               LEFT JOIN usuarios u ON u.id = o.usuario_id
+               WHERE o.prontuario_id = %s""" + filtro + """
+               ORDER BY o.data_utilizacao DESC, o.criado_em DESC""",
+            (prontuario_id, item_id) if item_id else (prontuario_id,)
+        )
+        for r in rows:
+            r["data_utilizacao_br"] = data_br(r["data_utilizacao"])
+            r["validade_br"] = data_br(r["validade"])
+            r["emissao_br"] = data_br(r["emissao"])
+        return rows
+
+    @app.route("/api/materiais/lotes", methods=["GET"])
+    @login_required
+    def api_buscar_lote_opms():
+        """Produto, fornecedor e nota de um lote (lote.lotefornecedor)."""
+        lote = v.texto(request.args.get("lote"), "lote", 60, obrigatorio=True)
+        try:
+            return jsonify({"itens": materiais.buscar_por_lote(lote)})
+        except (db.BancoIndisponivel, materiais.MateriaisIndisponivel) as exc:
+            return jsonify({"erro": str(exc)}), 503
+        except psycopg2.errors.QueryCanceled:
+            return jsonify({"erro": "A consulta ao banco de materiais demorou demais."}), 503
+        except psycopg2.Error as exc:
+            print(f"[aviso] consulta de lote (materiais) falhou: {(exc.pgerror or str(exc)).strip()}")
+            materiais.limpar_cache()  # a estrutura pode ter mudado: le de novo na proxima
+            return jsonify({"erro": "Não foi possível consultar o lote no banco de materiais."}), 503
+
+    def _dados_opms(data):
+        """Campos da OPMS validados (todos obrigatorios)."""
+        cnpj = v.texto(data.get("cnpj"), "CNPJ", 18, obrigatorio=True)
+        digitos = re.sub(r"\D", "", cnpj)
+        if len(digitos) != 14:
+            raise v.EntradaInvalida("CNPJ deve ter 14 digitos")
+        return dict(
+            data_utilizacao=v.data_iso(data.get("data_utilizacao"), "data de utilizacao", obrigatorio=True),
+            lote=v.texto(data.get("lote"), "lote", 60, obrigatorio=True),
+            produto=v.texto(data.get("produto"), "produto", 255, obrigatorio=True),
+            codigo=v.texto(data.get("codigo"), "codigo", 30, obrigatorio=True),
+            validade=v.data_iso(data.get("validade"), "validade", obrigatorio=True),
+            cnpj=materiais.formatar_cnpj(digitos),
+            fornecedor=v.texto(data.get("fornecedor"), "fornecedor", 255, obrigatorio=True),
+            nota_fiscal=v.texto(data.get("nota_fiscal"), "numero da nota", 30, obrigatorio=True),
+            serie=v.texto(data.get("serie"), "serie", 10, obrigatorio=True),
+            emissao=v.data_iso(data.get("emissao"), "emissao", obrigatorio=True),
+        )
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/opms", methods=["GET"])
+    @login_required
+    def api_listar_opms_prontuario(prontuario_id):
+        _, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        return jsonify(opms_do_prontuario(prontuario_id))
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/opms", methods=["POST"])
+    @login_required
+    def api_incluir_opms_prontuario(prontuario_id):
+        dados = _dados_opms(v.corpo_json())
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        novo = db.execute(
+            """INSERT INTO prontuario_opms
+                   (prontuario_id, data_utilizacao, lote, produto, codigo, validade, cnpj, fornecedor,
+                    nota_fiscal, serie, emissao, usuario_id)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (prontuario_id, dados["data_utilizacao"], dados["lote"], dados["produto"], dados["codigo"],
+             dados["validade"], dados["cnpj"], dados["fornecedor"], dados["nota_fiscal"], dados["serie"],
+             dados["emissao"], session["usuario_id"])
+        )
+        # Devolve a linha como a tabela mostra e a AIH (bloco) em que ela
+        # entra pela data de utilizacao: a tela insere sem recarregar.
+        item = opms_do_prontuario(prontuario_id, novo["id"])[0]
+        item["bloco"] = chave_bloco_da_data(periodos_aih_prontuario(atual), dados["data_utilizacao"])
+        return jsonify({"ok": True, "opms": item}), 201
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/opms/<int:item_id>", methods=["DELETE"])
+    @login_required
+    def api_excluir_opms_prontuario(prontuario_id, item_id):
+        _, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        db.execute("DELETE FROM prontuario_opms WHERE id = %s AND prontuario_id = %s", (item_id, prontuario_id))
         return jsonify({"ok": True})
 
     # -----------------------------------------------------------

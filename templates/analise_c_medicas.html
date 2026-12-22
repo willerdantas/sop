@@ -760,6 +760,66 @@
       </details>
       {% endfor %}
 
+      {# OPMS (orteses, proteses e materiais especiais): pela data de utilizacao. #}
+      {% set opms_bloco = comp.opms or [] %}
+      <details class="secao-recolhivel" style="margin-bottom:10px;">
+        <summary><strong>OPMS</strong> &middot; <span class="contador-opms" data-competencia="{{ comp.chave }}">{{ opms_bloco | length }}</span> item(ns)</summary>
+        <div style="margin-top:12px;">
+          {% if prontuario.status_atual not in ('finalizado', 'nac') %}
+          <button class="acao-edicao btn btn-laranja btn-sm btn-incluir-opms" type="button"
+                  data-competencia="{{ comp.chave }}" data-competencia-rotulo="{{ comp.competencia }}"
+                  data-data-padrao="{{ comp.aih.inicio.isoformat() if comp.aih else '' }}">
+            {{ icons.icone('plus') }} Incluir OPMS
+          </button>
+          {% endif %}
+          <div class="tabela-wrap" style="margin-top:12px;">
+            <table class="tabela-padrao">
+              <thead>
+                <tr>
+                  <th>Data Utilização</th>
+                  <th>Lote</th>
+                  <th>Produto</th>
+                  <th>Código</th>
+                  <th>Validade</th>
+                  <th>CNPJ</th>
+                  <th>Fornecedor</th>
+                  <th>Nº Nota</th>
+                  <th>Série</th>
+                  <th>Emissão</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody class="tbody-opms-competencia" data-competencia="{{ comp.chave }}"
+                     data-pode-editar="{{ 'sim' if prontuario.status_atual not in ('finalizado', 'nac') else 'nao' }}">
+                {% for o in opms_bloco %}
+                <tr data-opms-id="{{ o.id }}">
+                  <td>{{ o.data_utilizacao_br }}</td>
+                  <td>{{ o.lote }}</td>
+                  <td>{{ o.produto }}</td>
+                  <td><strong>{{ o.codigo }}</strong></td>
+                  <td>{{ o.validade_br }}</td>
+                  <td>{{ o.cnpj }}</td>
+                  <td>{{ o.fornecedor }}</td>
+                  <td>{{ o.nota_fiscal }}</td>
+                  <td>{{ o.serie }}</td>
+                  <td>{{ o.emissao_br }}</td>
+                  <td class="acoes-linha">
+                    {% if prontuario.status_atual not in ('finalizado', 'nac') %}
+                    <button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-opms" data-item-id="{{ o.id }}">Excluir</button>
+                    {% else %}
+                    -
+                    {% endif %}
+                  </td>
+                </tr>
+                {% else %}
+                <tr class="linha-sem-opms"><td colspan="11" class="vazio-estado">Nenhuma OPMS incluída neste período.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </details>
+
     </div>
   </details>
 </div>
@@ -893,6 +953,69 @@
       </div>
       <div class="form-acoes">
         <button type="button" class="btn btn-ghost" data-fechar-modal="modal-incluir-procedimento">Cancelar</button>
+        <button type="submit" class="btn btn-primario">Incluir</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal incluir OPMS -->
+<div class="modal-fundo" id="modal-incluir-opms">
+  <div class="modal-caixa" style="max-width:760px;">
+    <button class="modal-fechar" data-fechar-modal="modal-incluir-opms">{{ icons.icone('x') }}</button>
+    <h3>Incluir OPMS</h3>
+    <p class="texto-suave">AIH: <strong id="texto-competencia-opms">-</strong></p>
+    <form id="form-incluir-opms">
+      <div class="form-grid">
+        <div class="campo" style="grid-column: 1 / -1;">
+          <label for="opms-lote">Lote *</label>
+          <div style="display:flex; gap:8px;">
+            <input type="text" name="lote" id="opms-lote" maxlength="60" required autocomplete="off"
+                   placeholder="Digite o lote e clique em Buscar (Enter)">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-buscar-lote-opms" style="width:auto; margin:0;">Buscar</button>
+          </div>
+          <div id="resultado-lote-opms" class="texto-suave" style="margin-top:6px; max-height:160px; overflow-y:auto;" role="status"></div>
+        </div>
+        <div class="campo">
+          <label for="opms-data-utilizacao">Data Utilização *</label>
+          <input type="date" name="data_utilizacao" id="opms-data-utilizacao" required>
+        </div>
+        <div class="campo" style="grid-column: span 2;">
+          <label for="opms-produto">Produto *</label>
+          <input type="text" name="produto" id="opms-produto" maxlength="255" required>
+        </div>
+        <div class="campo">
+          <label for="opms-codigo">Código *</label>
+          <input type="text" name="codigo" id="opms-codigo" maxlength="30" required>
+        </div>
+        <div class="campo">
+          <label for="opms-validade">Validade *</label>
+          <input type="date" name="validade" id="opms-validade" required>
+        </div>
+        <div class="campo">
+          <label for="opms-cnpj">CNPJ *</label>
+          <input type="text" name="cnpj" id="opms-cnpj" maxlength="18" required inputmode="numeric"
+                 placeholder="00.000.000/0000-00" pattern="\D*(\d\D*){14}" title="14 dígitos">
+        </div>
+        <div class="campo" style="grid-column: span 2;">
+          <label for="opms-fornecedor">Fornecedor *</label>
+          <input type="text" name="fornecedor" id="opms-fornecedor" maxlength="255" required>
+        </div>
+        <div class="campo">
+          <label for="opms-nota-fiscal">Nº Nota *</label>
+          <input type="text" name="nota_fiscal" id="opms-nota-fiscal" maxlength="30" required>
+        </div>
+        <div class="campo">
+          <label for="opms-serie">Série *</label>
+          <input type="text" name="serie" id="opms-serie" maxlength="10" required>
+        </div>
+        <div class="campo">
+          <label for="opms-emissao">Emissão *</label>
+          <input type="date" name="emissao" id="opms-emissao" required>
+        </div>
+      </div>
+      <div class="form-acoes">
+        <button type="button" class="btn btn-ghost" data-fechar-modal="modal-incluir-opms">Cancelar</button>
         <button type="submit" class="btn btn-primario">Incluir</button>
       </div>
     </form>

@@ -1,0 +1,200 @@
+"""
+Consulta de OPMS pelo lote no banco de materiais (Configuracao do Banco).
+
+Campos e origem (tela Analisar de Contas Medicas, "Incluir OPMS"):
+- lote       lote.lotefornecedor (filtro da busca)
+- produto    produto.nome            (lote.produto -> produto)
+- codigo     produto.referenciasus
+- validade   lote.validade
+- cnpj       pessoajuridica.cnp      (lote.fornecedor -> fornecedor.pessoa -> pessoajuridica.pessoa)
+- fornecedor pessoa.nome             (fornecedor.pessoa -> pessoa)
+- nota_fiscal / serie / emissao      notacabecalho.notafiscal / serienota / emissaonota,
+                                     pela notaitem do mesmo produto do lote (a nota
+                                     mais recente; se a notaitem tiver o lote ou a
+                                     nota tiver o fornecedor, as do mesmo lote/
+                                     fornecedor vem antes)
+
+As chaves primarias (produto, fornecedor, pessoa, notacabecalho) e a ligacao
+notaitem -> notacabecalho sao lidas do proprio banco: pela chave estrangeira
+quando existe, senao pelo nome usual (coluna com o nome da tabela, "id",
+"id<tabela>" ou "cod<tabela>"). Somente leitura (db.conexao_materiais);
+identificadores sempre citados (psycopg2.sql.Identifier).
+"""
+import re
+import time
+from datetime import date, datetime
+
+import psycopg2.extras
+from psycopg2 import sql as psql
+
+import db
+
+CACHE_SEGUNDOS = 600
+LIMITE_RESULTADOS = 20
+TABELAS = ("lote", "produto", "fornecedor", "pessoa", "pessoajuridica", "notaitem", "notacabecalho")
+COLUNAS_OBRIGATORIAS = {
+    "lote": ("lotefornecedor", "validade", "produto", "fornecedor"),
+    "produto": ("nome", "referenciasus"),
+    "fornecedor": ("pessoa",),
+    "pessoa": ("nome",),
+    "pessoajuridica": ("pessoa",),
+    "notaitem": ("produto",),
+    "notacabecalho": ("notafiscal", "serienota", "emissaonota"),
+}
+_cache = {"chave": None, "em": 0.0, "estrutura": None}
+
+
+class MateriaisIndisponivel(Exception):
+    """O banco de materiais nao tem as tabelas/colunas esperadas."""
+
+
+def limpar_cache():
+    _cache.update(chave=None, em=0.0, estrutura=None)
+
+
+def _ler_estrutura(conn):
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT table_name, column_name FROM information_schema.columns
+                WHERE table_schema = current_schema() AND table_name = ANY(%s)""",
+            (list(TABELAS),))
+        colunas = {}
+        for tabela, coluna in cur.fetchall():
+            colunas.setdefault(tabela, set()).add(coluna)
+        # Chaves estrangeiras de uma coluna so, no schema configurado:
+        # {(tabela, coluna): (tabela_destino, coluna_destino)}
+        cur.execute(
+            """SELECT cl.relname, a.attname, clf.relname, af.attname
+                 FROM pg_constraint c
+                 JOIN pg_class cl  ON cl.oid = c.conrelid
+                 JOIN pg_class clf ON clf.oid = c.confrelid
+                 JOIN pg_attribute a  ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+                 JOIN pg_attribute af ON af.attrelid = c.confrelid AND af.attnum = c.confkey[1]
+                WHERE c.contype = 'f' AND array_length(c.conkey, 1) = 1
+                  AND c.connamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())""")
+        fks = {(tabela, coluna): (destino, coluna_destino)
+               for tabela, coluna, destino, coluna_destino in cur.fetchall()}
+    return {"colunas": colunas, "fks": fks}
+
+
+def estrutura(conn):
+    chave = db._banco_materiais
+    if _cache["chave"] == chave and time.time() - _cache["em"] < CACHE_SEGUNDOS:
+        return _cache["estrutura"]
+    est = _ler_estrutura(conn)
+    faltando = []
+    for tabela in TABELAS:
+        if tabela not in est["colunas"]:
+            faltando.append(f"tabela {tabela}")
+            continue
+        faltando += [f"{tabela}.{c}" for c in COLUNAS_OBRIGATORIAS[tabela] if c not in est["colunas"][tabela]]
+    if "pessoajuridica" in est["colunas"] and not ({"cnp", "cnpj"} & est["colunas"]["pessoajuridica"]):
+        faltando.append("pessoajuridica.cnp")
+    if faltando:
+        raise MateriaisIndisponivel("Banco de materiais sem: " + ", ".join(faltando) + ".")
+    _cache.update(chave=chave, em=time.time(), estrutura=est)
+    return est
+
+
+def _chave_primaria(est, tabela, origem=None):
+    """Coluna de 'tabela' referenciada por 'origem' (tabela, coluna): pela
+    chave estrangeira, se houver; senao pelo nome usual."""
+    if origem and origem in est["fks"] and est["fks"][origem][0] == tabela:
+        return est["fks"][origem][1]
+    for candidata in (tabela, "id", f"id{tabela}", f"cod{tabela}", f"id_{tabela}", f"cod_{tabela}"):
+        if candidata in est["colunas"][tabela]:
+            return candidata
+    raise MateriaisIndisponivel(f"Não foi possível identificar a chave da tabela {tabela} no banco de materiais.")
+
+
+def _ligacao_nota(est):
+    """(coluna da notaitem, coluna da notacabecalho) que ligam item e nota."""
+    for (tabela, coluna), (destino, coluna_destino) in est["fks"].items():
+        if tabela == "notaitem" and destino == "notacabecalho":
+            return coluna, coluna_destino
+    pk = _chave_primaria(est, "notacabecalho")
+    for candidata in ("notacabecalho", "nota", "cabecalho", "idnotacabecalho", "id_notacabecalho", pk):
+        if candidata in est["colunas"]["notaitem"] and candidata != "produto":
+            return candidata, pk
+    raise MateriaisIndisponivel("Não foi possível identificar a ligação notaitem → notacabecalho no banco de materiais.")
+
+
+def _data_iso(valor):
+    if isinstance(valor, datetime):
+        return valor.date().isoformat()
+    if isinstance(valor, date):
+        return valor.isoformat()
+    return None
+
+
+def formatar_cnpj(valor):
+    texto = str(valor or "").strip()
+    digitos = re.sub(r"\D", "", texto)
+    if len(digitos) == 14:
+        return f"{digitos[:2]}.{digitos[2:5]}.{digitos[5:8]}/{digitos[8:12]}-{digitos[12:]}"
+    return texto
+
+
+def _texto(valor):
+    return str(valor).strip() if valor is not None else ""
+
+
+def buscar_por_lote(lote):
+    """Lotes (lote.lotefornecedor igual ao informado, sem diferenciar
+    maiusculas/espacos nas pontas) com produto, fornecedor e a nota de
+    entrada. Lista vazia se nao achar."""
+    lote = (lote or "").strip()
+    if not lote:
+        return []
+    with db.conexao_materiais() as conn:
+        est = estrutura(conn)
+        I = psql.Identifier
+        pk_lote = _chave_primaria(est, "lote")
+        pk_produto = _chave_primaria(est, "produto", ("lote", "produto"))
+        pk_fornecedor = _chave_primaria(est, "fornecedor", ("lote", "fornecedor"))
+        pk_pessoa = _chave_primaria(est, "pessoa", ("fornecedor", "pessoa"))
+        item_nota, pk_nota = _ligacao_nota(est)
+        col_cnpj = "cnp" if "cnp" in est["colunas"]["pessoajuridica"] else "cnpj"
+        # Preferencias na escolha da nota (so se as colunas existirem).
+        ordem = []
+        if "lote" in est["colunas"]["notaitem"]:
+            ordem.append(psql.SQL("(ni.lote = l.{}) DESC NULLS LAST").format(I(pk_lote)))
+        if "fornecedor" in est["colunas"]["notacabecalho"]:
+            ordem.append(psql.SQL("(nc.fornecedor = l.fornecedor) DESC NULLS LAST"))
+        ordem.append(psql.SQL("nc.emissaonota DESC NULLS LAST"))
+        consulta = psql.SQL("""
+            SELECT l.lotefornecedor AS lote, l.validade, p.nome AS produto, p.referenciasus AS codigo,
+                   pj.{cnpj} AS cnpj, pe.nome AS fornecedor,
+                   n.notafiscal AS nota_fiscal, n.serienota AS serie, n.emissaonota AS emissao
+              FROM lote l
+              JOIN produto p ON p.{pk_produto} = l.produto
+              LEFT JOIN fornecedor f ON f.{pk_fornecedor} = l.fornecedor
+              LEFT JOIN pessoa pe ON pe.{pk_pessoa} = f.pessoa
+              LEFT JOIN pessoajuridica pj ON pj.pessoa = f.pessoa
+              LEFT JOIN LATERAL (
+                    SELECT nc.notafiscal, nc.serienota, nc.emissaonota
+                      FROM notaitem ni
+                      JOIN notacabecalho nc ON nc.{pk_nota} = ni.{item_nota}
+                     WHERE ni.produto = l.produto
+                     ORDER BY {ordem}
+                     LIMIT 1) n ON TRUE
+             WHERE upper(trim(l.lotefornecedor::text)) = upper(%s)
+             ORDER BY l.validade DESC NULLS LAST
+             LIMIT {limite}""").format(
+            cnpj=I(col_cnpj), pk_produto=I(pk_produto), pk_fornecedor=I(pk_fornecedor),
+            pk_pessoa=I(pk_pessoa), pk_nota=I(pk_nota), item_nota=I(item_nota),
+            ordem=psql.SQL(", ").join(ordem), limite=psql.Literal(LIMITE_RESULTADOS))
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(consulta, (lote,))
+            linhas = cur.fetchall()
+    return [{
+        "lote": _texto(r["lote"]),
+        "produto": _texto(r["produto"]),
+        "codigo": _texto(r["codigo"]),
+        "validade": _data_iso(r["validade"]),
+        "cnpj": formatar_cnpj(r["cnpj"]),
+        "fornecedor": _texto(r["fornecedor"]),
+        "nota_fiscal": _texto(r["nota_fiscal"]),
+        "serie": _texto(r["serie"]),
+        "emissao": _data_iso(r["emissao"]),
+    } for r in linhas]

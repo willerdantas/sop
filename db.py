@@ -481,6 +481,36 @@ def conexao_procedimentos():
         conn.close()
 
 
+_banco_materiais = (None, "public")
+
+
+def definir_banco_materiais(dsn, schema):
+    """Conexao usada por conexao_materiais (Configuracao do Banco)."""
+    global _banco_materiais
+    _banco_materiais = (dsn, schema)
+
+
+@contextmanager
+def conexao_materiais():
+    """Conexao somente-leitura ao banco de materiais (consulta de OPMS pelo
+    lote), com o schema configurado como search_path. Uma por requisicao."""
+    dsn, schema = _banco_materiais
+    if not dsn:
+        raise BancoIndisponivel("Banco de materiais não configurado.")
+    if not SCHEMA_VALIDO.match(schema or ""):
+        raise BancoIndisponivel(f"schema de materiais inválido: {schema!r}")
+    try:
+        conn = psycopg2.connect(dsn, connect_timeout=CONNECT_TIMEOUT,
+                                options=f'-c search_path="{schema}" -c statement_timeout={SIGTAP_TIMEOUT_MS}')
+    except (psycopg2.Error, UnicodeDecodeError) as exc:
+        raise BancoIndisponivel(f"Banco de materiais: {_mensagem_erro(exc)}") from None
+    try:
+        conn.set_session(readonly=True, autocommit=True)
+        yield conn
+    finally:
+        conn.close()
+
+
 def pools_ativos():
     return _pool is not None and _pool_integra is not None
 

@@ -112,6 +112,7 @@ def _conectar_bancos():
     _estado["urls_tentadas"] = _configuracao_conexoes()
     db.definir_banco_usuarios(ler_url_usuarios())
     db.definir_banco_procedimentos(ler_url_procedimentos(), ler_procedimentos_schema())
+    db.definir_banco_materiais(ler_url_materiais(), ler_materiais_schema())
     # Cria o banco principal (e o schema) e/ou as tabelas, se faltarem. Se
     # falhar, o substituir_pools abaixo reporta o erro de conexao.
     _, acoes = db.preparar_banco(urls[0], SCHEMA_PATH, schema_principal)
@@ -138,7 +139,8 @@ def _conectar_bancos():
 
 def _configuracao_conexoes():
     """O que, mudando, exige reconectar (comparado em _sincronizar_com_env)."""
-    return (ler_urls_banco(), ler_integra_schema(), ler_principal_schema(), ler_url_usuarios())
+    return (ler_urls_banco(), ler_integra_schema(), ler_principal_schema(), ler_url_usuarios(),
+            ler_url_procedimentos(), ler_procedimentos_schema(), ler_url_materiais(), ler_materiais_schema())
 
 
 def _ler_env_monitorado():
