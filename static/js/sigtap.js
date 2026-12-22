@@ -31,6 +31,25 @@ document.addEventListener("DOMContentLoaded", () => {
     clearTimeout(timer);
     timer = setTimeout(() => buscarSigtap(1), 300);
   });
+  // Limpar: volta grupo/sub-grupo/forma/busca ao inicio e a competencia
+  // para a mais recente (a primeira da lista), e fecha o detalhe aberto.
+  const limpar = document.getElementById("btn-sigtap-limpar");
+  if (limpar) limpar.addEventListener("click", () => {
+    clearTimeout(timer);
+    document.getElementById("sigtap-busca").value = "";
+    document.getElementById("sigtap-grupo").value = "";
+    document.getElementById("sigtap-detalhe").style.display = "none";
+    SIGTAP.codigoAberto = null;
+    const comp = document.getElementById("sigtap-competencia");
+    const maisRecente = comp.options.length ? comp.options[0].value : "";
+    if (comp.value !== maisRecente) {
+      carregarFiltrosSigtap(maisRecente);  // recarrega as listas e a busca
+      return;
+    }
+    preencherSubgrupos();
+    preencherFormas();
+    buscarSigtap(1);
+  });
   document.getElementById("btn-sigtap-anterior").addEventListener("click", () => buscarSigtap(SIGTAP.pagina - 1));
   document.getElementById("btn-sigtap-proxima").addEventListener("click", () => buscarSigtap(SIGTAP.pagina + 1));
 
