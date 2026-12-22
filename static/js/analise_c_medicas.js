@@ -888,7 +888,9 @@ function configurarAih() {
     }
   });
   document.addEventListener("submit", async (ev) => {
-    if (ev.target.id !== "form-aih") return;
+    // getAttribute: o form tem um campo name="id", e form.id devolveria esse
+    // campo (nao o texto "form-aih"), deixando o form ir como GET nativo.
+    if (ev.target.getAttribute("id") !== "form-aih") return;
     ev.preventDefault();
     const dados = Object.fromEntries(new FormData(ev.target).entries());
     // Datas da AIH so dentro da internacao do paciente (min/max dos campos).
