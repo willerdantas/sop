@@ -353,19 +353,65 @@ def _uma_linha(conn, consulta, params):
         return cur.fetchone()
 
 
-def _lista_nomes(conn, est, tabela, chaves, competencia):
-    """[{chaves..., nome}] de uma tabela de apoio (grupo/subgrupo/forma)."""
+# Niveis da hierarquia e os codigos que identificam cada um (GG.SS.FF).
+NIVEIS_HIERARQUIA = {
+    "tb_grupo": ("co_grupo",),
+    "tb_sub_grupo": ("co_grupo", "co_sub_grupo"),
+    "tb_forma_organizacao": ("co_grupo", "co_sub_grupo", "co_forma_organizacao"),
+}
+# Ligacao de cada nivel com o de cima quando a tabela nao traz o codigo do
+# nivel de cima (layout com chaves sq_*): tb_sub_grupo.sq_grupo =
+# tb_grupo.sq_grupo e tb_forma_organizacao.sq_sub_grupo = tb_sub_grupo.sq_sub_grupo.
+PAI_HIERARQUIA = {"tb_sub_grupo": ("tb_grupo", "sq_grupo"),
+                  "tb_forma_organizacao": ("tb_sub_grupo", "sq_sub_grupo")}
+
+
+def _fonte_nivel(est, tabela):
+    """Como ler um nivel da hierarquia: {"from", "chaves": {co_*: expressao},
+    "nome", "competencia"} ou None se a tabela nao existir/nao der para
+    ligar. Cada codigo vem da propria tabela (layout DATASUS, co_grupo em
+    tb_sub_grupo) ou, se ela nao o tiver, do nivel de cima pelo join sq_*."""
     a = est["apoio"].get(tabela)
-    if not a or not set(chaves) <= set(a["chaves"]):
+    if not a or tabela not in NIVEIS_HIERARQUIA:
+        return None
+    joins, chaves = [], {}
+    alias, atual, n = "n0", tabela, 0
+    for codigo in reversed(NIVEIS_HIERARQUIA[tabela]):
+        while not _tem(est, atual, codigo):
+            pai = PAI_HIERARQUIA.get(atual)
+            if not pai or not _tem(est, atual, pai[1]) or not _tem(est, pai[0], pai[1]):
+                return None
+            n += 1
+            novo = f"n{n}"
+            joins.append(psql.SQL(" JOIN {} {} ON {}.{} = {}.{}").format(
+                psql.Identifier(pai[0]), psql.Identifier(novo), psql.Identifier(novo), psql.Identifier(pai[1]),
+                psql.Identifier(alias), psql.Identifier(pai[1])))
+            alias, atual = novo, pai[0]
+        chaves[codigo] = psql.SQL("{}.{}").format(psql.Identifier(alias), psql.Identifier(codigo))
+    return {
+        "from": psql.SQL("{} n0").format(psql.Identifier(tabela)) + psql.SQL("").join(joins),
+        "chaves": {c: chaves[c] for c in NIVEIS_HIERARQUIA[tabela]},
+        "nome": psql.SQL("n0.{}").format(psql.Identifier(a["nome"])),
+        "competencia": psql.SQL("n0.dt_competencia") if a["competencia"] else None,
+    }
+
+
+def _lista_nomes(conn, est, tabela, competencia):
+    """[{co_*..., nome}] de um nivel da hierarquia (grupo/subgrupo/forma)."""
+    fonte = _fonte_nivel(est, tabela)
+    if not fonte:
         return []
     filtro = psql.SQL("")
     params = []
-    if competencia and a["competencia"]:
-        filtro = psql.SQL(" WHERE trim(dt_competencia::text) = %s")
+    if competencia and fonte["competencia"] is not None:
+        filtro = psql.SQL(" WHERE trim({}::text) = %s").format(fonte["competencia"])
         params.append(competencia)
-    lista_chaves = psql.SQL(", ").join(psql.Identifier(c) for c in chaves)
+    chaves = list(fonte["chaves"])
+    colunas = psql.SQL(", ").join(
+        psql.SQL("trim({}::text) AS {}").format(expr, psql.Identifier(c)) for c, expr in fonte["chaves"].items())
+    ordem = psql.SQL(", ").join(psql.Identifier(c) for c in chaves)
     consulta = psql.SQL("SELECT DISTINCT {}, {} AS nome FROM {}{} ORDER BY {}").format(
-        lista_chaves, psql.Identifier(a["nome"]), psql.Identifier(tabela), filtro, lista_chaves)
+        colunas, fonte["nome"], fonte["from"], filtro, ordem)
     with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute(consulta, params)
         return [{**{c: _texto(r[c]) for c in chaves}, "nome": _texto(r["nome"])} for r in cur.fetchall()]
@@ -381,10 +427,9 @@ def filtros(competencia=None):
             "schema": est["schema"],
             "competencias": [{"valor": c, "rotulo": _rotulo_competencia(c)} for c in competencias],
             "competencia": comp,
-            "grupos": _lista_nomes(conn, est, "tb_grupo", ["co_grupo"], comp),
-            "subgrupos": _lista_nomes(conn, est, "tb_sub_grupo", ["co_grupo", "co_sub_grupo"], comp),
-            "formas": _lista_nomes(conn, est, "tb_forma_organizacao",
-                                   ["co_grupo", "co_sub_grupo", "co_forma_organizacao"], comp),
+            "grupos": _lista_nomes(conn, est, "tb_grupo", comp),
+            "subgrupos": _lista_nomes(conn, est, "tb_sub_grupo", comp),
+            "formas": _lista_nomes(conn, est, "tb_forma_organizacao", comp),
         }
 
 
@@ -551,25 +596,25 @@ def detalhe(codigo, competencia=None):
 
 
 def _hierarquia(conn, est, codigo, comp):
-    """Grupo, Sub-grupo e Forma de Organizacao (pelos digitos do codigo)."""
+    """Grupo, Sub-grupo e Forma de Organizacao (pelos digitos do codigo;
+    sub-grupo e forma ligados ao nivel de cima - ver _fonte_nivel)."""
     if len(codigo) < 6:
         return []
-    niveis = (("Grupo", "tb_grupo", {"co_grupo": codigo[0:2]}),
-              ("Sub-grupo", "tb_sub_grupo", {"co_grupo": codigo[0:2], "co_sub_grupo": codigo[2:4]}),
-              ("Forma de Organização", "tb_forma_organizacao",
-               {"co_grupo": codigo[0:2], "co_sub_grupo": codigo[2:4], "co_forma_organizacao": codigo[4:6]}))
+    digitos = {"co_grupo": codigo[0:2], "co_sub_grupo": codigo[2:4], "co_forma_organizacao": codigo[4:6]}
+    niveis = (("Grupo", "tb_grupo"), ("Sub-grupo", "tb_sub_grupo"), ("Forma de Organização", "tb_forma_organizacao"))
     resultado = []
-    for rotulo, tabela, chaves in niveis:
-        a = est["apoio"].get(tabela)
-        if not a or not set(chaves) <= set(a["chaves"]):
+    for rotulo, tabela in niveis:
+        fonte = _fonte_nivel(est, tabela)
+        if not fonte:
             continue
-        cond = [psql.SQL("trim({}::text) = %s").format(psql.Identifier(c)) for c in chaves]
+        chaves = {c: digitos[c] for c in fonte["chaves"]}
+        cond = [psql.SQL("trim({}::text) = %s").format(expr) for expr in fonte["chaves"].values()]
         params = list(chaves.values())
-        if comp and a["competencia"]:
-            cond.append(psql.SQL("trim(dt_competencia::text) = %s"))
+        if comp and fonte["competencia"] is not None:
+            cond.append(psql.SQL("trim({}::text) = %s").format(fonte["competencia"]))
             params.append(comp)
         linha = _uma_linha(conn, psql.SQL("SELECT {} AS nome FROM {} WHERE {} LIMIT 1").format(
-            psql.Identifier(a["nome"]), psql.Identifier(tabela), psql.SQL(" AND ").join(cond)), params)
+            fonte["nome"], fonte["from"], psql.SQL(" AND ").join(cond)), params)
         codigo_nivel = list(chaves.values())[-1]
         resultado.append((rotulo, f"{codigo_nivel} - {_texto(linha['nome'])}" if linha else codigo_nivel))
     return resultado
