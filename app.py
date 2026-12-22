@@ -934,9 +934,12 @@ def resumir_prescricao_por_palavra_chave(prescricoes):
     """Agrupa os itens de prescricao (ja classificados, ver itens_prescricao)
     pela palavra-chave encontrada, contando quantas vezes cada uma aparece
     (um item com mais de uma palavra-chave conta em cada uma delas). So
-    entram itens com alguma palavra-chave encontrada."""
+    entram itens com alguma palavra-chave encontrada, de prescricoes nao
+    desmarcadas em Procedimentos Especiais (ver marcar_confirmacao_especiais)."""
     grupos = {}
     for p in prescricoes:
+        if not p.get("confirmado", True):
+            continue
         for item in p["itens"]:
             for pc in item["palavras_chave"]:
                 linha = grupos.setdefault(pc["id"], {
@@ -1713,13 +1716,46 @@ def isns_exames_relatorio():
 
 def exames_para_resumo(exames, marcados):
     """Exames do historico que entram no Resumo de Exames: so os marcados na
-    tela Exames e sem data de cancelamento (o historico continua mostrando
-    todos, inclusive os cancelados)."""
+    tela Exames, sem data de cancelamento e nao desmarcados em Procedimentos
+    Especiais (ver marcar_confirmacao_especiais; o historico continua
+    mostrando todos, inclusive os cancelados)."""
     return [
         ex for ex in exames
-        if not ex.get("dat_cancelamento")
+        if not ex.get("dat_cancelamento") and ex.get("confirmado", True)
         and ex.get("isn_exame") is not None and int(ex["isn_exame"]) in marcados
     ]
+
+
+# Confirmacao em Procedimentos Especiais: tudo vem marcado; so os
+# desmarcados sao gravados (prontuario_especiais_desmarcados) e saem das
+# contagens (Resumo de Exames / Resumo de Prescricao) da analise e dos
+# relatorios.
+TIPOS_CONFIRMACAO_ESPECIAIS = ("exame", "prescricao")
+# Situacoes em que a confirmacao fica so para consulta (como os demais
+# botoes de edicao da analise).
+STATUS_SEM_CONFIRMACAO_ESPECIAIS = ("finalizado", "nac", "nao_faturado")
+
+
+def chave_confirmacao_exame(ex):
+    """Identifica um exame solicitado: exame + data/hora da solicitacao."""
+    data = ex.get("dat_solicitacao")
+    return f"{ex.get('isn_exame')}|{data.isoformat() if hasattr(data, 'isoformat') else data or ''}"
+
+
+def chave_confirmacao_prescricao(p):
+    return str(p.get("isn_prescricao_pep"))
+
+
+def marcar_confirmacao_especiais(prontuario_id, exames, prescricoes):
+    """Preenche "chave_confirmacao" e "confirmado" (False = desmarcado em
+    Procedimentos Especiais) em cada exame e prescricao, no lugar."""
+    desmarcados = {(r["tipo"], r["chave"]) for r in db.query(
+        "SELECT tipo, chave FROM prontuario_especiais_desmarcados WHERE prontuario_id = %s", (prontuario_id,))}
+    for tipo, itens, chave_de in (("exame", exames, chave_confirmacao_exame),
+                                  ("prescricao", prescricoes, chave_confirmacao_prescricao)):
+        for item in itens:
+            item["chave_confirmacao"] = chave_de(item)
+            item["confirmado"] = (tipo, item["chave_confirmacao"]) not in desmarcados
 
 
 def exames_para_relatorio(exames, resumo_exames, marcados):
@@ -2366,6 +2402,8 @@ ENDPOINT_PARA_PAGINAS = {
     "resumo_prontuario_contas_medicas": ("contas_medicas", "nac"),
     "procedimentos_especiais_prontuario_contas_medicas": ("contas_medicas", "nac"),
     "procedimentos_especiais_competencia_contas_medicas": ("contas_medicas", "nac"),
+    "procedimentos_especiais_editar_contas_medicas": ("contas_medicas", "nac"),
+    "api_confirmacao_procedimentos_especiais": ("contas_medicas",),
     "api_listar_prontuarios": ("sop", "unidade", "contas_medicas", "nac", "localizacao_prontuario"),
     "api_obter_prontuario": ("sop", "unidade", "contas_medicas", "nac"),
     "api_buscar_internacoes_prontuario": ("sop", "contas_medicas"),
@@ -3181,6 +3219,7 @@ def register_routes(app):
          mapa_acompanhante_salvo) = valores_salvos_competencias(prontuario_id)
         mapa_tipos = mapa_tipos_diaria_clinica(h.get("isn_clinica") for h in historico_leitos)
         mapa_quantidade_evolucao_salvos = quantidades_evolucao_salvas(prontuario_id)
+        marcar_confirmacao_especiais(prontuario_id, exames, prescricoes)
 
         codigo_acompanhante = codigo_da_diaria(codigos_diaria_acompanhante(), idoso)
 
@@ -3404,6 +3443,8 @@ def register_routes(app):
             comp["exames"], comp["resumo_exames"], exames_marcados)
         prescricoes_faturamento = []
         for p in comp["prescricoes"]:
+            if not p.get("confirmado", True):
+                continue
             itens_faturamento = [item for item in p["itens"] if item["faturamento"]]
             if itens_faturamento:
                 prescricoes_faturamento.append({**p, "itens": itens_faturamento})
@@ -3437,14 +3478,18 @@ def register_routes(app):
             responsaveis=listar_responsaveis_prontuario(contexto["prontuario"]["id"]) if modo == "resumo" else [],
         )
 
-    def _renderizar_procedimentos_especiais(contexto, competencias, prescricoes, exames, competencia=None):
-        """Relatorio de Procedimentos Especiais (ver
-        templates/relatorio_procedimentos_especiais.html): dados do
-        prontuario, procedimentos lancados (so as secoes que tiverem algum),
-        prescricoes so com os itens que tem palavra-chave (com
-        quem prescreveu e quem aprazou) e os exames solicitados e nao
-        cancelados (todos, nao so os marcados na tela Exames), seguidos da
-        assinatura do medico responsavel. Diarias de internacao (por tipo) e
+    def _renderizar_procedimentos_especiais(contexto, competencias, prescricoes, exames, competencia=None,
+                                            editar=False):
+        """Relatorio de Procedimentos Especiais
+        (templates/relatorio_procedimentos_especiais.html) ou, com editar, a
+        pagina que edita as informacoes dele (templates/procedimentos_especiais.html,
+        botao abaixo de Analisar na aba Auditoria de Contas Medicas).
+        Dados do prontuario, procedimentos lancados (so as secoes que tiverem
+        algum), prescricoes so com os itens que tem palavra-chave (com quem
+        prescreveu e quem aprazou) e os exames marcados na tela Exames e nao
+        cancelados (com solicitante e quem realizou). Exames e prescricoes
+        tem a caixa de confirmacao (ver marcar_confirmacao_especiais): os
+        desmarcados continuam listados, mas saem dos resumos. Diarias de internacao (por tipo) e
         de acompanhante vem das competencias passadas, somadas quando ha mais
         de uma (com os ajustes salvos na analise), assim como os resumos de
         exames e de prescricao; linhas zeradas nao saem. competencia: rotulo da AIH
@@ -3484,9 +3529,14 @@ def register_routes(app):
             itens = [item for item in p["itens"] if item["faturamento"]]
             if itens:
                 prescricoes_palavra_chave.append({**p, "itens": itens})
+        exames_marcados = isns_exames_relatorio()
+        prontuario = contexto["prontuario"]
         return render_template(
-            "relatorio_procedimentos_especiais.html",
-            prontuario=contexto["prontuario"],
+            "procedimentos_especiais.html" if editar else "relatorio_procedimentos_especiais.html",
+            active_page="contas_medicas",
+            pode_confirmar=(not session.get("somente_leitura")
+                            and prontuario["status_atual"] not in STATUS_SEM_CONFIRMACAO_ESPECIAIS),
+            prontuario=prontuario,
             dat_nascimento=contexto["dat_nascimento"], idade=contexto["idade"],
             dsc_mae=contexto["dsc_mae"], num_cpf=contexto["num_cpf"], num_cns=contexto["num_cns"],
             procedimentos=sem_zerados(procedimentos.values()),
@@ -3496,8 +3546,11 @@ def register_routes(app):
             diaria_acompanhante=sum(comp["diaria_acompanhante"] or 0 for comp in competencias),
             # O codigo e o mesmo em todas as competencias (idade ate a alta).
             diaria_acompanhante_codigo=competencias[0]["diaria_acompanhante_codigo"] if competencias else None,
-            prescricoes=prescricoes_palavra_chave,
-            exames=[ex for ex in exames if not ex.get("dat_cancelamento")],
+            # O relatorio sai so com os confirmados; a pagina de edicao lista todos.
+            prescricoes=[p for p in prescricoes_palavra_chave if editar or p.get("confirmado", True)],
+            exames=[ex for ex in exames if not ex.get("dat_cancelamento")
+                    and ex.get("isn_exame") is not None and int(ex["isn_exame"]) in exames_marcados
+                    and (editar or ex.get("confirmado", True))],
             competencia=competencia, gerado_em=agora_local(),
         )
 
@@ -3522,9 +3575,10 @@ def register_routes(app):
         contexto = montar_contexto_analise(prontuario_id, "contas_medicas")
         if contexto is None:
             return redirect(url_for("contas_medicas"))
-        if modo == "especiais":
+        if modo in ("especiais", "especiais_editar"):
             return _renderizar_procedimentos_especiais(
-                contexto, contexto["competencias"], contexto["prescricoes"], contexto["exames"])
+                contexto, contexto["competencias"], contexto["prescricoes"], contexto["exames"],
+                editar=modo == "especiais_editar")
         return _renderizar_relatorio(contexto, contexto["competencias"], modo)
 
     @app.route("/analise_c_medicas/<int:prontuario_id>/relatorio/<competencia>")
@@ -3556,6 +3610,43 @@ def register_routes(app):
     @login_required
     def procedimentos_especiais_competencia_contas_medicas(prontuario_id, competencia):
         return _montar_relatorio_competencia(prontuario_id, competencia, "especiais")
+
+    @app.route("/analise_c_medicas/<int:prontuario_id>/procedimentos-especiais/editar")
+    @login_required
+    def procedimentos_especiais_editar_contas_medicas(prontuario_id):
+        """Pagina que edita as informacoes do relatorio de Procedimentos
+        Especiais (confirmacao de exames e prescricoes)."""
+        return _montar_relatorio_prontuario(prontuario_id, "especiais_editar")
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/procedimentos-especiais/confirmacao", methods=["PUT"])
+    @login_required
+    def api_confirmacao_procedimentos_especiais(prontuario_id):
+        """Marca/desmarca a confirmacao de um exame ou prescricao em
+        Procedimentos Especiais ({tipo, chave, confirmado}). Desmarcado sai
+        das contagens da analise e dos relatorios."""
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        if atual["status_atual"] in STATUS_SEM_CONFIRMACAO_ESPECIAIS:
+            return jsonify({"erro": "prontuario encerrado: a confirmacao nao pode mais ser alterada"}), 409
+        data = v.corpo_json()
+        tipo = data.get("tipo")
+        if tipo not in TIPOS_CONFIRMACAO_ESPECIAIS:
+            return jsonify({"erro": "tipo invalido"}), 400
+        chave = v.texto(data.get("chave"), "chave", 80, obrigatorio=True)
+        confirmado = data.get("confirmado")
+        if not isinstance(confirmado, bool):
+            return jsonify({"erro": "confirmado deve ser true ou false"}), 400
+        if confirmado:
+            db.execute("""DELETE FROM prontuario_especiais_desmarcados
+                          WHERE prontuario_id = %s AND tipo = %s AND chave = %s""", (prontuario_id, tipo, chave))
+        else:
+            db.execute("""INSERT INTO prontuario_especiais_desmarcados (prontuario_id, tipo, chave, usuario_id)
+                          VALUES (%s,%s,%s,%s)
+                          ON CONFLICT (prontuario_id, tipo, chave) DO UPDATE SET
+                              usuario_id = EXCLUDED.usuario_id, desmarcado_em = NOW()""",
+                       (prontuario_id, tipo, chave, session.get("usuario_id")))
+        return jsonify({"ok": True, "tipo": tipo, "chave": chave, "confirmado": confirmado})
 
     @app.route("/painel")
     @login_required

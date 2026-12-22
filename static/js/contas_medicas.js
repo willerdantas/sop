@@ -319,6 +319,7 @@ const CM_LINHA = {
       <td class="acoes-linha">
         ${USUARIO_PERFIL === "faturista" ? semAcaoCM() : `
         <button class="btn btn-outline btn-sm" onclick="analisarAuditoria(${esc(p.id)})">Analisar</button>
+        <button class="btn btn-outline btn-sm" onclick="navegarComCarregamento('/analise_c_medicas/${esc(p.id)}/procedimentos-especiais/editar')">Procedimentos Especiais</button>
         <button class="acao-edicao btn btn-primario btn-sm" onclick="enviarParaFaturamento(${esc(p.id)})">Enviar para Faturamento</button>
         `}${botaoAlterarResponsavel(p)}
       </td>

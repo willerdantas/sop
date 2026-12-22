@@ -518,3 +518,16 @@ CREATE INDEX IF NOT EXISTS idx_prontuario_opms_prontuario ON prontuario_opms (pr
 ALTER TABLE prontuario_opms ALTER COLUMN nota_fiscal DROP NOT NULL;
 ALTER TABLE prontuario_opms ALTER COLUMN serie DROP NOT NULL;
 ALTER TABLE prontuario_opms ALTER COLUMN emissao DROP NOT NULL;
+
+-- Procedimentos Especiais (Contas Medicas): exames e prescricoes vem
+-- confirmados por padrao; aqui ficam so os desmarcados, que saem das
+-- contagens da analise e dos relatorios. chave: exame = "isn_exame|data/hora
+-- da solicitacao"; prescricao = isn_prescricao_pep (sistema hospitalar).
+CREATE TABLE IF NOT EXISTS prontuario_especiais_desmarcados (
+    prontuario_id INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    tipo          VARCHAR(12) NOT NULL CHECK (tipo IN ('exame','prescricao')),
+    chave         VARCHAR(80) NOT NULL,
+    usuario_id    INTEGER,
+    desmarcado_em TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (prontuario_id, tipo, chave)
+);

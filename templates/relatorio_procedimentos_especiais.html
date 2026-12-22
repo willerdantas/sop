@@ -83,19 +83,20 @@
 <h2>Exames</h2>
 <table>
   <thead>
-    <tr><th>Exame</th><th>Solicitante</th><th>Data de Solicitação</th><th>Data de Realização</th><th class="col-assinatura">Assinatura</th></tr>
+    <tr><th>Exame</th><th>Solicitante</th><th>Realizado por</th><th>Data de Solicitação</th><th>Data de Realização</th><th class="col-confirmacao">Confirmado</th></tr>
   </thead>
   <tbody>
     {% for ex in exames %}
     <tr>
       <td>{{ ex.dsc_exame or "-" }}</td>
       <td>{{ ex.solicitante_nome | profissional_br(ex.solicitante_conselho, ex.solicitante_num_conselho) }}</td>
+      <td>{{ ex.realizacao_nome | profissional_br(ex.realizacao_conselho, ex.realizacao_num_conselho) }}</td>
       <td>{{ ex.dat_solicitacao | data_br }}</td>
       <td>{{ ex.dat_realizacao | data_br }}</td>
-      <td class="col-assinatura"></td>
+      <td class="col-confirmacao"><input type="checkbox" checked disabled aria-label="Confirmado"></td>
     </tr>
     {% else %}
-    <tr><td colspan="5" class="vazio">Nenhum exame solicitado (não cancelado).</td></tr>
+    <tr><td colspan="6" class="vazio">Nenhum exame confirmado (marcado para o relatório e não cancelado).</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -121,7 +122,7 @@
 <h2>Prescrições</h2>
 <table>
   <thead>
-    <tr><th>Data</th><th>Itens Prescritos</th><th>Prescrito por</th><th>Aprazado por</th></tr>
+    <tr><th>Data</th><th>Itens Prescritos</th><th>Prescrito por</th><th>Aprazado por</th><th class="col-confirmacao">Confirmado</th></tr>
   </thead>
   <tbody>
     {% for p in prescricoes %}
@@ -136,9 +137,10 @@
       </td>
       <td>{{ p.profissional_nome | profissional_br(p.profissional_conselho, p.profissional_num_conselho) }}</td>
       <td>{{ p.aprazamento_nome | profissional_br(p.aprazamento_conselho, p.aprazamento_num_conselho) }}</td>
+      <td class="col-confirmacao"><input type="checkbox" checked disabled aria-label="Confirmado"></td>
     </tr>
     {% else %}
-    <tr><td colspan="4" class="vazio">Nenhuma prescrição com palavra-chave.</td></tr>
+    <tr><td colspan="5" class="vazio">Nenhuma prescrição confirmada com palavra-chave.</td></tr>
     {% endfor %}
   </tbody>
 </table>
