@@ -447,6 +447,13 @@ CREATE TABLE IF NOT EXISTS prontuario_aihs (
     UNIQUE (prontuario_id, numero)
 );
 CREATE INDEX IF NOT EXISTS idx_prontuario_aihs_prontuario ON prontuario_aihs (prontuario_id, data_internacao);
+-- Procedimentos solicitado e realizado da AIH (opcionais): codigo SIGTAP
+-- (10 digitos) e nome copiado da SIGTAP ao salvar.
+ALTER TABLE prontuario_aihs
+    ADD COLUMN IF NOT EXISTS proc_solicitado_codigo VARCHAR(10),
+    ADD COLUMN IF NOT EXISTS proc_solicitado_nome   VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS proc_realizado_codigo  VARCHAR(10),
+    ADD COLUMN IF NOT EXISTS proc_realizado_nome    VARCHAR(255);
 -- A AIH unica de antes (prontuario_aih, datas vazias = as do prontuario)
 -- vira a primeira AIH da lista, uma vez so.
 WITH marca AS (

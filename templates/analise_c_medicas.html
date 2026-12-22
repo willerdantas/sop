@@ -145,6 +145,8 @@
           <th>Número da AIH</th>
           <th>Data da Internação</th>
           <th>Data de Alta</th>
+          <th>Procedimento Solicitado</th>
+          <th>Procedimento Realizado</th>
           <th>Ações</th>
         </tr>
       </thead>
@@ -154,16 +156,20 @@
           <td><strong>{{ a.numero }}</strong></td>
           <td>{{ a.data_internacao | data_br }}</td>
           <td>{{ a.data_alta | data_br if a.data_alta else "Em aberto" }}</td>
+          <td>{{ a.proc_solicitado_rotulo or "-" }}</td>
+          <td>{{ a.proc_realizado_rotulo or "-" }}</td>
           <td class="acoes-linha">
             <button type="button" class="acao-edicao btn btn-outline btn-sm btn-editar-aih" data-id="{{ a.id }}"
                     data-numero="{{ a.numero }}" data-internacao="{{ a.data_internacao.isoformat() }}"
-                    data-alta="{{ a.data_alta.isoformat() if a.data_alta else '' }}">Editar</button>
+                    data-alta="{{ a.data_alta.isoformat() if a.data_alta else '' }}"
+                    data-solicitado="{{ a.proc_solicitado_codigo or '' }}" data-solicitado-rotulo="{{ a.proc_solicitado_rotulo }}"
+                    data-realizado="{{ a.proc_realizado_codigo or '' }}" data-realizado-rotulo="{{ a.proc_realizado_rotulo }}">Editar</button>
             <button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-aih" data-id="{{ a.id }}"
                     data-numero="{{ a.numero }}">Excluir</button>
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="4" class="vazio-estado">Nenhuma AIH cadastrada. Sem AIH, a análise considera a internação inteira.</td></tr>
+        <tr><td colspan="6" class="vazio-estado">Nenhuma AIH cadastrada. Sem AIH, a análise considera a internação inteira.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -912,6 +918,17 @@
           <input type="date" id="aih-data-alta" name="data_alta" min="{{ min_aih }}" max="{{ max_aih }}"
                  title="Entre a internação ({{ limites_aih[0] | data_br }}) e a alta ({{ limites_aih[1] | data_br }}) do paciente">
         </div>
+        {# Procedimentos da AIH: sugere os lancados no prontuario e busca na SIGTAP (competencia da internacao da AIH). #}
+        {% for campo, rotulo in [("solicitado", "Procedimento Solicitado"), ("realizado", "Procedimento Realizado")] %}
+        <div class="campo campo-proc-aih" style="grid-column: 1 / -1;">
+          <label for="aih-proc-{{ campo }}-busca">{{ rotulo }}</label>
+          <input type="hidden" name="procedimento_{{ campo }}" id="aih-proc-{{ campo }}">
+          <input type="text" id="aih-proc-{{ campo }}-busca" class="busca-proc-aih" data-alvo="aih-proc-{{ campo }}"
+                 autocomplete="off" placeholder="Código ou nome: procedimentos lançados ou tabela SIGTAP">
+          <div class="resultados-proc-aih" id="aih-proc-{{ campo }}-resultados"
+               style="max-height:220px; overflow-y:auto;"></div>
+        </div>
+        {% endfor %}
       </div>
       <div class="form-acoes">
         <button type="button" class="btn btn-ghost" data-fechar-modal="modal-aih">Cancelar</button>

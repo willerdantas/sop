@@ -126,6 +126,11 @@ CREATE TABLE IF NOT EXISTS prontuario_aihs (
     numero          VARCHAR(13) NOT NULL CHECK (numero ~ '^[0-9]+$'),
     data_internacao DATE NOT NULL,
     data_alta       DATE CHECK (data_alta IS NULL OR data_alta >= data_internacao),
+    -- Procedimentos solicitado e realizado (opcionais): codigo SIGTAP e nome.
+    proc_solicitado_codigo VARCHAR(10),
+    proc_solicitado_nome   VARCHAR(255),
+    proc_realizado_codigo  VARCHAR(10),
+    proc_realizado_nome    VARCHAR(255),
     criado_em       TIMESTAMP NOT NULL DEFAULT NOW(),
     atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
     UNIQUE (prontuario_id, numero)

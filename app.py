@@ -632,10 +632,21 @@ def listar_responsaveis_prontuario(prontuario_id):
 
 
 def listar_aihs_prontuario(prontuario_id):
-    """AIHs informadas em Analisar (Contas Medicas), pela data de internacao."""
-    return db.query(
-        """SELECT id, numero, data_internacao, data_alta FROM prontuario_aihs
+    """AIHs informadas em Analisar (Contas Medicas), pela data de internacao,
+    com os procedimentos solicitado/realizado (codigo SIGTAP, nome e
+    "*_rotulo" = "03.01.01.007-2 - NOME" para exibir)."""
+    aihs = db.query(
+        """SELECT id, numero, data_internacao, data_alta,
+                  proc_solicitado_codigo, proc_solicitado_nome,
+                  proc_realizado_codigo, proc_realizado_nome
+           FROM prontuario_aihs
            WHERE prontuario_id = %s ORDER BY data_internacao, id""", (prontuario_id,))
+    for a in aihs:
+        for campo in ("proc_solicitado", "proc_realizado"):
+            codigo = a.get(f"{campo}_codigo")
+            a[f"{campo}_rotulo"] = (f"{sigtap.formatar_codigo(codigo)} - {a.get(f'{campo}_nome') or ''}".strip(" -")
+                                    if codigo else "")
+    return aihs
 
 
 def fim_padrao_aih(prontuario):
@@ -4466,14 +4477,39 @@ def register_routes(app):
                                                f"({data_br(inicio_pac) if inicio_pac else '-'}) e a alta "
                                                f"({data_br(fim_pac) if fim_pac else '-'}) do paciente"}), 400)
         fim_novo = alta or date.max
+        propria = {}
         for outra in listar_aihs_prontuario(prontuario_id):
             if outra["id"] == aih_id:
+                propria = outra
                 continue
             if outra["numero"] == numero:
                 return None, (jsonify({"erro": "ja existe uma AIH com este numero no prontuario"}), 409)
             if internacao < (outra["data_alta"] or date.max) and outra["data_internacao"] < fim_novo:
                 return None, (jsonify({"erro": "o periodo se sobrepoe ao da AIH " + outra["numero"]}), 409)
-        return (numero, internacao, alta), None
+        # Procedimentos solicitado/realizado (opcionais): conferidos na SIGTAP
+        # da competencia da internacao da AIH; grava codigo e nome. Campo
+        # ausente no pedido (tela antiga) mantem o que ja estava gravado.
+        procedimentos = []
+        for campo, rotulo in (("procedimento_solicitado", "solicitado"), ("procedimento_realizado", "realizado")):
+            if campo not in data:
+                coluna = "proc_" + rotulo
+                procedimentos += [propria.get(f"{coluna}_codigo"), propria.get(f"{coluna}_nome")]
+                continue
+            codigo = re.sub(r"\D", "", str(data.get(campo) or ""))
+            if not codigo:
+                procedimentos += [None, None]
+                continue
+            if len(codigo) != 10:
+                return None, (jsonify({"erro": f"procedimento {rotulo}: informe o codigo SIGTAP (10 digitos)"}), 400)
+            resposta = _resposta_sigtap(
+                lambda c=codigo: sigtap.procedimento(c, internacao.strftime("%Y%m")) or {})
+            if isinstance(resposta, tuple):
+                return None, resposta
+            proc = resposta.get_json()
+            if not proc:
+                return None, (jsonify({"erro": f"procedimento {rotulo} nao encontrado na tabela SIGTAP"}), 404)
+            procedimentos += [proc["codigo"], (proc["nome"] or "")[:255]]
+        return (numero, internacao, alta, *procedimentos), None
 
     @app.route("/api/prontuarios/<int:prontuario_id>/aihs", methods=["POST"])
     @login_required
@@ -4485,8 +4521,10 @@ def register_routes(app):
         if erro:
             return erro
         novo = db.execute(
-            """INSERT INTO prontuario_aihs (prontuario_id, numero, data_internacao, data_alta)
-               VALUES (%s,%s,%s,%s) RETURNING id, numero, data_internacao, data_alta""",
+            """INSERT INTO prontuario_aihs (prontuario_id, numero, data_internacao, data_alta,
+                                           proc_solicitado_codigo, proc_solicitado_nome,
+                                           proc_realizado_codigo, proc_realizado_nome)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id, numero, data_internacao, data_alta""",
             (prontuario_id, *dados))
         return jsonify(novo), 201
 
@@ -4501,6 +4539,8 @@ def register_routes(app):
             return erro
         atualizado = db.execute(
             """UPDATE prontuario_aihs SET numero = %s, data_internacao = %s, data_alta = %s,
+                      proc_solicitado_codigo = %s, proc_solicitado_nome = %s,
+                      proc_realizado_codigo = %s, proc_realizado_nome = %s,
                       atualizado_em = NOW()
                WHERE id = %s AND prontuario_id = %s
                RETURNING id, numero, data_internacao, data_alta""",

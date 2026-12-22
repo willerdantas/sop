@@ -848,17 +848,114 @@ function configurarEdicaoCid() {
  * (tela carregada por partes). */
 function configurarAih() {
   const form = () => document.getElementById("form-aih");
-  const abrir = (titulo, valores) => {
+  const CAMPOS_PROC_AIH = ["solicitado", "realizado"];
+  // Procedimentos ja lancados no prontuario: sugeridos primeiro na busca
+  // dos procedimentos da AIH (lidos de novo a cada abertura do modal).
+  let procedimentosLancados = null;
+  const abrir = (titulo, valores, procs = {}) => {
     const f = form();
     f.reset();
     Object.entries(valores).forEach(([nome, valor]) => { f.querySelector(`[name="${nome}"]`).value = valor || ""; });
+    CAMPOS_PROC_AIH.forEach((campo) => {
+      // Hidden nao volta com reset(): define sempre. (Sem os campos - pagina
+      // antiga ainda em memoria no servidor -, o modal abre do jeito antigo.)
+      const p = procs[campo] || {};
+      const oculto = document.getElementById(`aih-proc-${campo}`);
+      const busca = document.getElementById(`aih-proc-${campo}-busca`);
+      const resultados = document.getElementById(`aih-proc-${campo}-resultados`);
+      if (oculto) oculto.value = p.codigo || "";
+      if (busca) busca.value = p.rotulo || "";
+      if (resultados) resultados.innerHTML = "";
+    });
+    procedimentosLancados = null;
     document.getElementById("titulo-modal-aih").textContent = titulo;
     abrirModal("modal-aih");
   };
+  const carregarLancados = async () => {
+    if (procedimentosLancados) return procedimentosLancados;
+    try {
+      const lista = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/procedimentos`);
+      const porCodigo = new Map();
+      (lista || []).forEach((p) => {
+        const codigo = String(p.codigo || "").replace(/\D/g, "");
+        if (codigo.length === 10 && !porCodigo.has(codigo)) {
+          porCodigo.set(codigo, { codigo, rotulo: `${p.codigo} - ${p.descricao || ""}` });
+        }
+      });
+      procedimentosLancados = [...porCodigo.values()];
+    } catch (e) {
+      procedimentosLancados = [];
+    }
+    return procedimentosLancados;
+  };
+  const semAcento = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const itemProcAih = (p) => `
+    <div class="item-resultado-proc-aih" data-codigo="${esc(p.codigo)}" data-rotulo="${esc(p.rotulo)}" tabindex="0"
+         style="padding:6px 0; cursor:pointer; border-bottom:1px solid var(--cor-borda);">${esc(p.rotulo)}</div>`;
+  const timersProcAih = {};
+  const buscarProcAih = (busca) => {
+    const campo = busca.dataset.alvo;
+    const resultados = document.getElementById(`${campo}-resultados`);
+    clearTimeout(timersProcAih[campo]);
+    timersProcAih[campo] = setTimeout(async () => {
+      const termo = busca.value.trim();
+      const termoDigitos = termo.replace(/\D/g, "");
+      const lancados = (await carregarLancados()).filter((p) => !termo
+        || (termoDigitos && p.codigo.includes(termoDigitos)) || semAcento(p.rotulo).includes(semAcento(termo)));
+      let html = lancados.length
+        ? `<div class="texto-suave" style="padding:4px 0;"><strong>Lançados no prontuário</strong></div>${lancados.map(itemProcAih).join("")}`
+        : "";
+      if (termo) {
+        // SIGTAP na competencia da internacao da AIH (AAAAMM).
+        const params = new URLSearchParams({ q: termo });
+        const competencia = document.getElementById("aih-data-internacao").value.slice(0, 7).replace("-", "");
+        if (competencia) params.set("competencia", competencia);
+        try {
+          const dados = await apiFetchMaisRecente(`busca-sigtap-${campo}`, `/api/sigtap/procedimentos?${params}`);
+          if (!dados) return;
+          html += `<div class="texto-suave" style="padding:4px 0;"><strong>Tabela SIGTAP</strong></div>`;
+          html += dados.itens.length
+            ? dados.itens.map((p) => itemProcAih({ codigo: p.codigo, rotulo: `${p.codigo_formatado} - ${p.nome}` })).join("")
+              + (dados.total > dados.itens.length
+                ? `<div style="padding:6px 0;">Mostrando ${dados.itens.length} de ${dados.total}. Refine a busca.</div>` : "")
+            : `<div>Nenhum procedimento encontrado na tabela SIGTAP.</div>`;
+        } catch (e) {
+          html += `<div>Erro ao buscar na SIGTAP: ${esc(e.message)}</div>`;
+        }
+      }
+      if (busca.value.trim() !== termo) return; // digitou de novo enquanto buscava
+      resultados.innerHTML = html;
+    }, 300);
+  };
+  document.addEventListener("input", (ev) => {
+    if (!ev.target.classList || !ev.target.classList.contains("busca-proc-aih")) return;
+    document.getElementById(ev.target.dataset.alvo).value = "";
+    buscarProcAih(ev.target);
+  });
+  document.addEventListener("focusin", (ev) => {
+    // Ao entrar no campo vazio, mostra os procedimentos ja lancados.
+    if (ev.target.classList && ev.target.classList.contains("busca-proc-aih") && !ev.target.value.trim()) {
+      buscarProcAih(ev.target);
+    }
+  });
+  const escolherProcAih = (ev) => {
+    const item = ev.target.closest && ev.target.closest(".item-resultado-proc-aih");
+    if (!item || !(ev.type === "click" || ev.key === "Enter")) return;
+    ev.preventDefault();
+    const caixa = item.closest(".campo-proc-aih");
+    caixa.querySelector('input[type="hidden"]').value = item.dataset.codigo;
+    caixa.querySelector(".busca-proc-aih").value = item.dataset.rotulo;
+    caixa.querySelector(".resultados-proc-aih").innerHTML = "";
+  };
+  document.addEventListener("keydown", escolherProcAih);
   document.addEventListener("input", (ev) => {
     if (ev.target.id === "aih-numero") ev.target.value = ev.target.value.replace(/\D/g, "");
   });
   document.addEventListener("click", async (ev) => {
+    if (ev.target.closest(".item-resultado-proc-aih")) {
+      escolherProcAih(ev);
+      return;
+    }
     const incluir = ev.target.closest(".btn-incluir-aih");
     if (incluir) {
       // Primeira AIH: sugere as datas do prontuario.
@@ -873,6 +970,9 @@ function configurarAih() {
       abrir("Editar AIH", {
         id: editar.dataset.id, numero: editar.dataset.numero,
         data_internacao: editar.dataset.internacao, data_alta: editar.dataset.alta,
+      }, {
+        solicitado: { codigo: editar.dataset.solicitado, rotulo: editar.dataset.solicitadoRotulo },
+        realizado: { codigo: editar.dataset.realizado, rotulo: editar.dataset.realizadoRotulo },
       });
       return;
     }
@@ -900,6 +1000,15 @@ function configurarAih() {
         const br = (d) => (d ? d.split("-").reverse().join("/") : "-");
         alert(`As datas da AIH devem estar entre a internação (${br(el.min)}) e a alta (${br(el.max)}) do paciente.`);
         el.focus();
+        return;
+      }
+    }
+    // Procedimento digitado sem escolher na lista: nao grava texto solto.
+    for (const campo of CAMPOS_PROC_AIH) {
+      const busca = document.getElementById(`aih-proc-${campo}-busca`);
+      if (busca && busca.value.trim() && !document.getElementById(`aih-proc-${campo}`).value) {
+        alert(`Selecione o procedimento ${campo} na lista de resultados (ou apague o campo).`);
+        busca.focus();
         return;
       }
     }
