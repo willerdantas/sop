@@ -160,6 +160,7 @@ CREATE TABLE IF NOT EXISTS prontuario_aihs (
     especialidade_id       INTEGER REFERENCES aih_cadastro_itens(id),
     carater_atendimento_id INTEGER REFERENCES aih_cadastro_itens(id),
     motivo_saida_id        INTEGER REFERENCES aih_cadastro_itens(id),
+    cid_principal_isn      INTEGER,  -- isn_cid10 (NULL = CID principal da internacao)
     criado_em       TIMESTAMP NOT NULL DEFAULT NOW(),
     atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
     UNIQUE (prontuario_id, numero)

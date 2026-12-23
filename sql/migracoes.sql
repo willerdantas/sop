@@ -570,3 +570,7 @@ ALTER TABLE prontuario_aihs
     ADD COLUMN IF NOT EXISTS especialidade_id       INTEGER REFERENCES aih_cadastro_itens(id),
     ADD COLUMN IF NOT EXISTS carater_atendimento_id INTEGER REFERENCES aih_cadastro_itens(id),
     ADD COLUMN IF NOT EXISTS motivo_saida_id        INTEGER REFERENCES aih_cadastro_itens(id);
+
+-- CID principal da AIH (Analisar, Contas Medicas): isn_cid10 do CID10 do
+-- sistema hospitalar escolhido na AIH (NULL = CID principal da internacao).
+ALTER TABLE prontuario_aihs ADD COLUMN IF NOT EXISTS cid_principal_isn INTEGER;

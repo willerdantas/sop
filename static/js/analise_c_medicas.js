@@ -17,7 +17,6 @@ document.addEventListener("DOMContentLoaded", () => {
   configurarBuscaProfissional();
   configurarToggleItensPrescricao();
   configurarFiltroHistoricoExames();
-  configurarEdicaoCid();
   configurarAih();
   configurarResponsaveis();
   configurarEdicaoLocalizacaoFisica();
@@ -908,49 +907,6 @@ function configurarFiltroHistoricoExames() {
   });
 }
 
-/** Edicao de CID (Principal/Secundario/Terciario): busca por codigo ou
- * descricao no CID10 do sistema hospitalar (ver /api/cid10/buscar) e salva
- * o ajuste manual para este prontuario. */
-function configurarEdicaoCid() {
-  const inputBusca = document.getElementById("input-busca-cid10");
-  const form = document.getElementById("form-editar-cid");
-  if (!inputBusca || !form) return;
-
-  let timerBuscaCid10;
-  inputBusca.addEventListener("input", () => {
-    document.getElementById("input-cid10-selecionado").value = "";
-    clearTimeout(timerBuscaCid10);
-    const termo = inputBusca.value.trim();
-    const resultados = document.getElementById("resultados-cid10");
-    if (termo.length < 2) {
-      resultados.innerHTML = "";
-      return;
-    }
-    timerBuscaCid10 = setTimeout(() => buscarCid10(termo), 300);
-  });
-
-  form.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const tipo = form.querySelector('[name="tipo"]').value;
-    const isnCid10 = document.getElementById("input-cid10-selecionado").value;
-    if (!isnCid10) {
-      alert("Selecione um CID10 na lista de resultados.");
-      return;
-    }
-    try {
-      const resultado = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/cid/${tipo}`, {
-        method: "PUT",
-        body: JSON.stringify({ isn_cid10: isnCid10 }),
-      });
-      document.getElementById(`cid-codigo-${tipo}`).textContent = resultado.cod_cid10;
-      document.getElementById(`cid-descricao-${tipo}`).textContent = resultado.dsc_cid10 || "-";
-      fecharModal("modal-editar-cid");
-    } catch (e) {
-      alert(e.message);
-    }
-  });
-}
-
 /** AIHs do prontuario (varias, cada uma com numero e periodo): incluir,
  * editar e excluir pelo modal. A analise e separada por AIH, entao depois de
  * gravar a pagina e recarregada. Eventos delegados: a secao chega depois
@@ -988,6 +944,19 @@ function configurarAih() {
       }
       select.value = item.id || "";
     });
+    // CID principal: vazio = o da internacao (mostrado como padrao).
+    const cid = procs.cid || {};
+    const cidOculto = document.getElementById("aih-cid");
+    const cidBusca = document.getElementById("aih-cid-busca");
+    if (cidOculto && cidBusca) {
+      const daInternacao = (document.getElementById("tabela-aihs") || { dataset: {} }).dataset.cidInternacao || "";
+      cidOculto.value = cid.id || "";
+      cidBusca.value = cid.id ? (cid.rotulo || "") : "";
+      cidBusca.placeholder = daInternacao || "Código ou descrição do CID10";
+      document.getElementById("aih-cid-padrao").textContent = daInternacao
+        ? `Vazio = CID principal da internação (${daInternacao}).` : "Vazio = sem CID principal na internação.";
+      document.getElementById("aih-cid-resultados").innerHTML = "";
+    }
     procedimentosLancados = null;
     document.getElementById("titulo-modal-aih").textContent = titulo;
     abrirModal("modal-aih");
@@ -1072,11 +1041,48 @@ function configurarAih() {
   document.addEventListener("input", (ev) => {
     if (ev.target.id === "aih-numero") ev.target.value = ev.target.value.replace(/\D/g, "");
   });
+  // CID principal: busca no CID10 do sistema hospitalar (/api/cid10/buscar).
+  let timerCidAih;
+  document.addEventListener("input", (ev) => {
+    if (ev.target.id !== "aih-cid-busca") return;
+    document.getElementById("aih-cid").value = "";
+    const resultados = document.getElementById("aih-cid-resultados");
+    clearTimeout(timerCidAih);
+    const termo = ev.target.value.trim();
+    if (termo.length < 2) {
+      resultados.innerHTML = "";
+      return;
+    }
+    timerCidAih = setTimeout(async () => {
+      try {
+        const lista = await apiFetchMaisRecente("busca-cid-aih", `/api/cid10/buscar?q=${encodeURIComponent(termo)}`);
+        if (!lista || ev.target.value.trim() !== termo) return;
+        resultados.innerHTML = lista.length ? lista.map((c) => `
+          <div class="item-resultado-cid-aih" data-isn="${esc(c.isn_cid10)}" data-rotulo="${esc(`${c.cod_cid10} - ${c.dsc_cid10 || ""}`)}"
+               tabindex="0" style="padding:6px 0; cursor:pointer; border-bottom:1px solid var(--cor-borda);">
+            <strong>${esc(c.cod_cid10)}</strong> - ${esc(c.dsc_cid10 || "")}
+          </div>`).join("") : "<div>Nenhum CID10 encontrado.</div>";
+      } catch (e) {
+        resultados.innerHTML = `<div>Erro: ${esc(e.message)}</div>`;
+      }
+    }, 300);
+  });
+  const escolherCidAih = (ev) => {
+    const item = ev.target.closest && ev.target.closest(".item-resultado-cid-aih");
+    if (!item || !(ev.type === "click" || ev.key === "Enter")) return false;
+    ev.preventDefault();
+    document.getElementById("aih-cid").value = item.dataset.isn;
+    document.getElementById("aih-cid-busca").value = item.dataset.rotulo;
+    document.getElementById("aih-cid-resultados").innerHTML = "";
+    return true;
+  };
+  document.addEventListener("keydown", escolherCidAih);
   document.addEventListener("click", async (ev) => {
     if (ev.target.closest(".item-resultado-proc-aih")) {
       escolherProcAih(ev);
       return;
     }
+    if (escolherCidAih(ev)) return;
     const incluir = ev.target.closest(".btn-incluir-aih");
     if (incluir) {
       // Primeira AIH: sugere as datas do prontuario.
@@ -1094,6 +1100,7 @@ function configurarAih() {
       }, {
         solicitado: { codigo: editar.dataset.solicitado, rotulo: editar.dataset.solicitadoRotulo },
         realizado: { codigo: editar.dataset.realizado, rotulo: editar.dataset.realizadoRotulo },
+        cid: { id: editar.dataset.cid, rotulo: editar.dataset.cidRotulo },
         itens: {
           especialidade_id: { id: editar.dataset.especialidade, rotulo: editar.dataset.especialidadeRotulo },
           carater_atendimento_id: { id: editar.dataset.caraterAtendimento, rotulo: editar.dataset.caraterAtendimentoRotulo },
@@ -1137,6 +1144,13 @@ function configurarAih() {
         busca.focus();
         return;
       }
+    }
+    // CID digitado sem escolher na lista: nao grava texto solto.
+    const cidBusca = document.getElementById("aih-cid-busca");
+    if (cidBusca && cidBusca.value.trim() && !document.getElementById("aih-cid").value) {
+      alert("Selecione o CID principal na lista de resultados (ou apague o campo para usar o da internação).");
+      cidBusca.focus();
+      return;
     }
     const id = dados.id;
     delete dados.id;
@@ -1261,44 +1275,6 @@ function configurarResponsaveis() {
       alert(e.message);
     }
   });
-}
-
-async function buscarCid10(termo) {
-  const resultados = document.getElementById("resultados-cid10");
-  try {
-    const lista = await apiFetch(`/api/cid10/buscar?q=${encodeURIComponent(termo)}`);
-    if (!lista.length) {
-      resultados.innerHTML = `<div>Nenhum CID10 encontrado.</div>`;
-      return;
-    }
-    resultados.innerHTML = lista.map((c) => `
-      <div style="padding:6px 0; cursor:pointer; border-bottom:1px solid var(--cor-borda);"
-           onclick='selecionarCid10(${esc(c.isn_cid10)}, ${argJs(c.cod_cid10)}, ${argJs(c.dsc_cid10)})'>
-        <strong>${esc(c.cod_cid10)}</strong> - ${esc(c.dsc_cid10)}
-      </div>
-    `).join("");
-  } catch (e) {
-    resultados.innerHTML = `<div>Erro: ${esc(e.message)}</div>`;
-  }
-}
-
-function selecionarCid10(isnCid10, codCid10, dscCid10) {
-  document.getElementById("input-cid10-selecionado").value = isnCid10;
-  document.getElementById("input-busca-cid10").value = codCid10;
-  document.getElementById("cid10-selecionado-texto").value = `${codCid10} - ${dscCid10 || ""}`;
-  document.getElementById("resultados-cid10").innerHTML = "";
-}
-
-function editarCidProntuario(tipo, tipoLabel, isnCid10, codCid10, dscCid10) {
-  const form = document.getElementById("form-editar-cid");
-  form.reset();
-  form.querySelector('[name="tipo"]').value = tipo;
-  document.getElementById("input-busca-cid10").value = "";
-  document.getElementById("input-cid10-selecionado").value = isnCid10 || "";
-  document.getElementById("resultados-cid10").innerHTML = "";
-  document.getElementById("cid10-selecionado-texto").value = codCid10 ? `${codCid10} - ${dscCid10 || ""}` : "";
-  document.getElementById("titulo-modal-editar-cid").textContent = `Editar CID ${tipoLabel}`;
-  abrirModal("modal-editar-cid");
 }
 
 /**

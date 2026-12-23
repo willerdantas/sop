@@ -902,6 +902,13 @@ table.tabela-padrao tbody tr.prescricao-faturamento:hover > td { background: #FF
 .badge-nota-fiscal { background: #C62828; color: #fff; }
 .badge-nac { background: rgba(94,53,177,0.14); color: #5E35B1; }
 .badge-cancelado { background: var(--cor-perigo); color: #fff; }
+/* CID da AIH fora dos CIDs permitidos pelo procedimento (Analisar, Contas Medicas). */
+.alerta-cid-aih {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; margin-left: 6px; border-radius: 50%;
+  background: #D32F2F; color: #fff; font-weight: 700; font-size: 12px; line-height: 1;
+  cursor: help; vertical-align: middle;
+}
 .badge-nao-faturado { background: rgba(235,96,10,0.13); color: var(--cor-laranja); }
 .badge-hemodinamica { background: var(--cor-teal); color: #fff; }
 .badge-centro-cirurgico { background: var(--cor-teal-escuro); color: #fff; }

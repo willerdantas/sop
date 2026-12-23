@@ -713,7 +713,8 @@ def listar_aihs_prontuario(prontuario_id):
                   a.especialidade_id, esp.codigo AS especialidade_codigo, esp.descricao AS especialidade_descricao,
                   a.carater_atendimento_id, car.codigo AS carater_atendimento_codigo,
                   car.descricao AS carater_atendimento_descricao,
-                  a.motivo_saida_id, mot.codigo AS motivo_saida_codigo, mot.descricao AS motivo_saida_descricao
+                  a.motivo_saida_id, mot.codigo AS motivo_saida_codigo, mot.descricao AS motivo_saida_descricao,
+                  a.cid_principal_isn
            FROM prontuario_aihs a
            LEFT JOIN aih_cadastro_itens esp ON esp.id = a.especialidade_id
            LEFT JOIN aih_cadastro_itens car ON car.id = a.carater_atendimento_id
@@ -726,6 +727,44 @@ def listar_aihs_prontuario(prontuario_id):
                                     if codigo else "")
         for tipo, _ in TIPOS_CADASTRO_AIH:
             a[f"{tipo}_rotulo"] = rotulo_item_aih(a.get(f"{tipo}_codigo"), a.get(f"{tipo}_descricao"))
+    return aihs
+
+
+def anexar_cid_aihs(aihs, cid_internacao):
+    """CID principal de cada AIH (Analisar, Contas Medicas): o escolhido na
+    AIH ou, sem ele, o CID principal da internacao (cid_internacao: dict
+    isn_cid10/cod_cid10/dsc_cid10 ou None). Anexa cid_isn, cid_codigo,
+    cid_rotulo, cid_da_internacao e cid_incompativel: rotulo do procedimento
+    da AIH (realizado; sem ele, o solicitado) quando o CID nao esta entre os
+    CIDs permitidos por ele na SIGTAP (competencia da internacao da AIH);
+    None quando e compativel, sem CID/procedimento ou SIGTAP indisponivel."""
+    salvos = mapa_cid10(a.get("cid_principal_isn") for a in aihs)
+    pedidos = {}
+    for a in aihs:
+        cid = salvos.get(int(a["cid_principal_isn"])) if a.get("cid_principal_isn") is not None else None
+        a["cid_da_internacao"] = cid is None
+        cid = cid or cid_internacao
+        a["cid_isn"] = cid["isn_cid10"] if cid else None
+        a["cid_codigo"] = cid["cod_cid10"] if cid else None
+        a["cid_rotulo"] = f"{cid['cod_cid10']} - {cid.get('dsc_cid10') or ''}".strip(" -") if cid else ""
+        a["cid_incompativel"] = None
+        tipo = "realizado" if a.get("proc_realizado_codigo") else "solicitado"
+        codigo = a.get(f"proc_{tipo}_codigo")
+        if cid and codigo:
+            pedidos[a["id"]] = (codigo, a["data_internacao"].strftime("%Y%m"), a[f"proc_{tipo}_rotulo"])
+    if not pedidos:
+        return aihs
+    try:
+        permitidos = sigtap.cids_permitidos((c, comp) for c, comp, _ in pedidos.values())
+    except (db.BancoIndisponivel, sigtap.SigtapIndisponivel, psycopg2.Error):
+        return aihs  # SIGTAP fora do ar: sem alerta
+    for a in aihs:
+        if a["id"] not in pedidos:
+            continue
+        codigo, comp, rotulo = pedidos[a["id"]]
+        lista = permitidos.get((re.sub(r"\D", "", codigo), comp))
+        if lista and not sigtap.cid_compativel(a["cid_codigo"], lista):
+            a["cid_incompativel"] = rotulo
     return aihs
 
 
@@ -3475,7 +3514,12 @@ def register_routes(app):
             ctx["cids"] = montar_lista_cids(isn_internacao, prontuario["id"])
         elif parte == "aih":
             ctx["aih"] = listar_aih_internacao(isn_internacao)
-            ctx["aihs_prontuario"] = listar_aihs_prontuario(prontuario["id"])
+            # CID principal da internacao (relatorio de alta, com o ajuste
+            # salvo), padrao do CID de cada AIH.
+            cid_internacao = next((c for c in montar_lista_cids(isn_internacao, prontuario["id"])
+                                   if c["tipo"] == "principal" and c["isn_cid10"] is not None), None)
+            ctx["cid_internacao"] = cid_internacao
+            ctx["aihs_prontuario"] = anexar_cid_aihs(listar_aihs_prontuario(prontuario["id"]), cid_internacao)
         elif parte == "responsaveis":
             ctx["responsaveis"] = listar_responsaveis_prontuario(prontuario["id"])
         elif parte == "relatorio_alta":
@@ -3508,7 +3552,8 @@ def register_routes(app):
             "dados", "form_pendencia", "cid", "aih", "relatorio_alta", "historico_internacao",
             "exames", "prescricoes", "evolucoes")),
         "contas_medicas": ("analise_c_medicas.html", "contas_medicas", (
-            "dados", "form_pendencia", "aih", "cid", "responsaveis", "relatorio_alta", "competencias")),
+            # CID: so o principal, dentro de cada AIH (parte "aih").
+            "dados", "form_pendencia", "aih", "responsaveis", "relatorio_alta", "competencias")),
     }
 
     def renderizar_bloco_template(nome_template, bloco, contexto):
@@ -4897,7 +4942,15 @@ def register_routes(app):
                 if not item or item["tipo"] != tipo or not (item["ativo"] or item_id == propria.get(campo)):
                     return None, (jsonify({"erro": f"{rotulo}: escolha um item da lista (Cadastros > AIH)"}), 400)
             itens.append(item_id)
-        return (numero, internacao, alta, *procedimentos, *itens), None
+        # CID principal (opcional): isn_cid10 do CID10 do sistema hospitalar;
+        # vazio = o CID principal da internacao; ausente mantem o gravado.
+        if "cid_principal_isn" in data:
+            cid_isn = v.inteiro(data.get("cid_principal_isn"), "CID principal", minimo=1)
+            if cid_isn is not None and cid_isn != propria.get("cid_principal_isn") and not mapa_cid10([cid_isn]):
+                return None, (jsonify({"erro": "CID principal nao encontrado no CID10 do sistema hospitalar"}), 400)
+        else:
+            cid_isn = propria.get("cid_principal_isn")
+        return (numero, internacao, alta, *procedimentos, *itens, cid_isn), None
 
     @app.route("/api/prontuarios/<int:prontuario_id>/aihs", methods=["POST"])
     @login_required
@@ -4912,8 +4965,9 @@ def register_routes(app):
             """INSERT INTO prontuario_aihs (prontuario_id, numero, data_internacao, data_alta,
                                            proc_solicitado_codigo, proc_solicitado_nome,
                                            proc_realizado_codigo, proc_realizado_nome,
-                                           especialidade_id, carater_atendimento_id, motivo_saida_id)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id, numero, data_internacao, data_alta""",
+                                           especialidade_id, carater_atendimento_id, motivo_saida_id,
+                                           cid_principal_isn)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id, numero, data_internacao, data_alta""",
             (prontuario_id, *dados))
         return jsonify(novo), 201
 
@@ -4931,6 +4985,7 @@ def register_routes(app):
                       proc_solicitado_codigo = %s, proc_solicitado_nome = %s,
                       proc_realizado_codigo = %s, proc_realizado_nome = %s,
                       especialidade_id = %s, carater_atendimento_id = %s, motivo_saida_id = %s,
+                      cid_principal_isn = %s,
                       atualizado_em = NOW()
                WHERE id = %s AND prontuario_id = %s
                RETURNING id, numero, data_internacao, data_alta""",

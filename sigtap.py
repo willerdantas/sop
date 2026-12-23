@@ -600,6 +600,45 @@ def medias_permanencia(pedidos):
     return resultado
 
 
+def normalizar_cid(cid):
+    """CID so com letras e numeros, em maiusculas ("i20.0" -> "I200")."""
+    return re.sub(r"[^0-9A-Z]", "", str(cid or "").upper())
+
+
+def cid_compativel(cid, permitidos):
+    """True se o CID esta entre os permitidos (codigos ja normalizados). Vale
+    tambem categoria x subcategoria: "I20" na lista aceita "I200" e vice-versa."""
+    c = normalizar_cid(cid)
+    return bool(c) and any(c == p or c.startswith(p) or p.startswith(c) for p in permitidos if p)
+
+
+def cids_permitidos(pedidos):
+    """{(codigo, competencia): {CIDs permitidos, normalizados}} da relacao
+    rl_procedimento_cid, para cada (codigo, competencia AAAAMM) pedido
+    (competencia nao carregada = a mais recente). Fica de fora o
+    procedimento sem CID na relacao (sem restricao) e tudo, se a relacao nao
+    existir. Usado no alerta do CID da AIH (Analisar, Contas Medicas)."""
+    pedidos = {(re.sub(r"\D", "", c or ""), comp) for c, comp in pedidos}
+    pedidos = {(c, comp) for c, comp in pedidos if len(c) == 10}
+    if not pedidos:
+        return {}
+    resultado = {}
+    with db.conexao_procedimentos() as conn:
+        est = estrutura(conn)
+        if "rl_procedimento_cid" not in est["relacoes"]:
+            return {}
+        competencias = _competencias(conn, est)
+        for codigo, competencia in sorted(pedidos, key=lambda p: (p[0], p[1] or "")):
+            # Sem o limite de linhas da tela: a lista inteira (ha procedimentos com milhares de CIDs).
+            s = _secao(conn, est, "rl_procedimento_cid", codigo, _competencia_valida(competencias, competencia),
+                       limite=1_000_000)
+            coluna = next((c["chave"] for c in s["colunas"] if c["chave"].startswith(("co_cid", "sq_cid"))), None) if s else None
+            cids = {normalizar_cid(linha[coluna]) for linha in s["linhas"] if linha.get(coluna)} if coluna else set()
+            if cids:
+                resultado[(codigo, competencia)] = cids
+    return resultado
+
+
 def detalhe(codigo, competencia=None):
     """Tudo da Tabela Unificada sobre um procedimento: atributos, valores,
     descricao, grupo/subgrupo/forma e as secoes das tabelas rl_procedimento_*.
@@ -734,7 +773,7 @@ def _ordenar_relacoes(relacoes):
     return sorted(relacoes, key=chave)
 
 
-def _secao(conn, est, tabela, codigo, comp):
+def _secao(conn, est, tabela, codigo, comp, limite=LIMITE_LINHAS_SECAO):
     """Linhas de uma rl_procedimento_* do procedimento, com o nome de cada
     chave ligada (co_X -> tb_* pelo mesmo nome). None se nao houver linhas."""
     colunas = est["relacoes"][tabela]
@@ -758,7 +797,7 @@ def _secao(conn, est, tabela, codigo, comp):
         psql.Identifier(tabela), psql.SQL(" ").join(l[0] for l in ligacoes),
         psql.SQL(" AND ").join(cond), lista)
     with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-        cur.execute(consulta, params + [LIMITE_LINHAS_SECAO + 1])
+        cur.execute(consulta, params + [limite + 1])
         linhas = cur.fetchall()
     if not linhas:
         return None
@@ -779,8 +818,8 @@ def _secao(conn, est, tabela, codigo, comp):
         "colunas": exibir,
         "linhas": [{e["chave"]: _formatar_celula(
                         e["chave"], r.get(codigo_do_sq.get(e["chave"], e["chave"]))) for e in exibir}
-                   for r in linhas[:LIMITE_LINHAS_SECAO]],
-        "truncado": len(linhas) > LIMITE_LINHAS_SECAO,
+                   for r in linhas[:limite]],
+        "truncado": len(linhas) > limite,
     }
 
 

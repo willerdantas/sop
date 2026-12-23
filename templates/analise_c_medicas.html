@@ -146,7 +146,8 @@
     A análise e o resumo são separados por AIH, pelo período de cada uma. AIH sem data de alta vai até a alta do prontuário.
   </p>
   <div class="tabela-wrap mb-16">
-    <table class="tabela-padrao" id="tabela-aihs">
+    <table class="tabela-padrao" id="tabela-aihs"
+           data-cid-internacao="{{ (cid_internacao.cod_cid10 ~ ' - ' ~ (cid_internacao.dsc_cid10 or '')) if cid_internacao else '' }}">
       <thead>
         <tr>
           <th>Número da AIH</th>
@@ -154,6 +155,7 @@
           <th>Data de Alta</th>
           <th>Procedimento Solicitado</th>
           <th>Procedimento Realizado</th>
+          <th>CID Principal</th>
           <th>Especialidade</th>
           <th>Caráter de Atendimento</th>
           <th>Motivo da Saída</th>
@@ -168,6 +170,13 @@
           <td>{{ a.data_alta | data_br if a.data_alta else "Em aberto" }}</td>
           <td>{{ a.proc_solicitado_rotulo or "-" }}</td>
           <td>{{ a.proc_realizado_rotulo or "-" }}</td>
+          <td class="celula-cid-aih">
+            {{ a.cid_rotulo or "-" }}
+            {% if a.cid_incompativel %}
+            {% set msg_cid = "CID " ~ a.cid_codigo ~ " não está entre os CIDs permitidos pelo procedimento " ~ a.cid_incompativel %}
+            <span class="alerta-cid-aih" role="img" aria-label="{{ msg_cid }}" title="{{ msg_cid }}">!</span>
+            {% endif %}
+          </td>
           <td>{{ a.especialidade_rotulo or "-" }}</td>
           <td>{{ a.carater_atendimento_rotulo or "-" }}</td>
           <td>{{ a.motivo_saida_rotulo or "-" }}</td>
@@ -177,6 +186,7 @@
                     data-alta="{{ a.data_alta.isoformat() if a.data_alta else '' }}"
                     data-solicitado="{{ a.proc_solicitado_codigo or '' }}" data-solicitado-rotulo="{{ a.proc_solicitado_rotulo }}"
                     data-realizado="{{ a.proc_realizado_codigo or '' }}" data-realizado-rotulo="{{ a.proc_realizado_rotulo }}"
+                    data-cid="{{ a.cid_principal_isn or '' }}" data-cid-rotulo="{{ '' if a.cid_da_internacao else a.cid_rotulo }}"
                     data-especialidade="{{ a.especialidade_id or '' }}" data-especialidade-rotulo="{{ a.especialidade_rotulo }}"
                     data-carater-atendimento="{{ a.carater_atendimento_id or '' }}" data-carater-atendimento-rotulo="{{ a.carater_atendimento_rotulo }}"
                     data-motivo-saida="{{ a.motivo_saida_id or '' }}" data-motivo-saida-rotulo="{{ a.motivo_saida_rotulo }}">Editar</button>
@@ -185,7 +195,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="9" class="vazio-estado">Nenhuma AIH cadastrada. Sem AIH, a análise considera a internação inteira.</td></tr>
+        <tr><td colspan="10" class="vazio-estado">Nenhuma AIH cadastrada. Sem AIH, a análise considera a internação inteira.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -242,38 +252,7 @@
 </div>
 {% endif %}{% endblock %}
 
-{% block parte_cid %}{% if parcial %}{{ partes.placeholder("cid", "CID") }}{% else %}
-<div class="card-branco">
-  <h3>CID</h3>
-  <div class="tabela-wrap">
-    <table class="tabela-padrao">
-      <thead>
-        <tr>
-          <th>Tipo</th>
-          <th>CID10</th>
-          <th>Descrição</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody id="tbody-cids">
-        {% for c in cids %}
-        <tr>
-          <td>{{ c.tipo_label }}</td>
-          <td id="cid-codigo-{{ c.tipo }}">{{ c.cod_cid10 or "-" }}</td>
-          <td id="cid-descricao-{{ c.tipo }}">{{ c.dsc_cid10 or "-" }}</td>
-          <td class="acoes-linha">
-            <button class="acao-edicao btn btn-outline btn-sm" type="button"
-                    onclick='editarCidProntuario({{ c.tipo | tojson }}, {{ c.tipo_label | tojson }}, {{ c.isn_cid10 | tojson }}, {{ c.cod_cid10 | tojson }}, {{ c.dsc_cid10 | tojson }})'>
-              Editar
-            </button>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-{% endif %}{% endblock %}
+{# CID: so o principal, dentro de cada AIH (parte_aih). #}
 
 {% block parte_responsaveis %}{% if parcial %}{{ partes.placeholder("responsaveis", "responsáveis") }}{% else %}
 <div class="card-branco">
@@ -891,31 +870,6 @@
 {% endfor %}
 {% endif %}{% endblock %}
 
-<!-- Modal editar CID -->
-<div class="modal-fundo" id="modal-editar-cid">
-  <div class="modal-caixa">
-    <button class="modal-fechar" data-fechar-modal="modal-editar-cid">{{ icons.icone('x') }}</button>
-    <h3 id="titulo-modal-editar-cid">Editar CID</h3>
-    <form id="form-editar-cid">
-      <input type="hidden" name="tipo">
-      <div class="campo">
-        <label>Buscar CID10 (código ou descrição) *</label>
-        <input type="text" id="input-busca-cid10" placeholder="Digite o código ou a descrição" autocomplete="off">
-        <input type="hidden" id="input-cid10-selecionado">
-        <div id="resultados-cid10" class="texto-suave" style="margin-top:6px; max-height:200px; overflow-y:auto;"></div>
-      </div>
-      <div class="campo">
-        <label>Selecionado</label>
-        <input type="text" id="cid10-selecionado-texto" disabled placeholder="Nenhum CID selecionado">
-      </div>
-      <div class="form-acoes">
-        <button type="button" class="btn btn-ghost" data-fechar-modal="modal-editar-cid">Cancelar</button>
-        <button type="submit" class="btn btn-primario">Salvar</button>
-      </div>
-    </form>
-  </div>
-</div>
-
 <!-- Modal inserir exame no Resumo de Exames -->
 <div class="modal-fundo" id="modal-inserir-exame-resumo">
   <div class="modal-caixa">
@@ -981,6 +935,14 @@
                style="max-height:220px; overflow-y:auto;"></div>
         </div>
         {% endfor %}
+        {# CID principal da AIH (abaixo do procedimento realizado): vazio = o CID principal da internacao. #}
+        <div class="campo campo-cid-aih" style="grid-column: 1 / -1;">
+          <label for="aih-cid-busca">CID Principal</label>
+          <input type="hidden" name="cid_principal_isn" id="aih-cid">
+          <input type="text" id="aih-cid-busca" autocomplete="off" placeholder="Código ou descrição do CID10">
+          <div class="texto-suave" id="aih-cid-padrao" style="font-size:0.8rem; margin-top:4px;"></div>
+          <div id="aih-cid-resultados" style="max-height:220px; overflow-y:auto;"></div>
+        </div>
         {# Especialidade, Carater de Atendimento e Motivo da Saida: itens ativos de Cadastros > AIH. #}
         {% for tipo, rotulo in tipos_cadastro_aih or [] %}
         <div class="campo">
