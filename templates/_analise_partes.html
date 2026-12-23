@@ -17,6 +17,23 @@
 </div>
 {%- endmacro %}
 
+{# Dados do Prontuario, ao lado da Data de Alta (situacao_alta_relatorio em
+   app.py): vermelho = sem relatorio de alta; amarelo = alta diferente da
+   alta programada do relatorio de alta. #}
+{% macro alerta_alta_programada(situacao, alta_programada) -%}
+{%- if situacao == "sem_relatorio" %}
+{%- set msg = "Prontuário com data de alta e sem relatório de alta" %}
+ <span class="alerta-vermelho alerta-alta-programada" role="img" aria-label="{{ msg }}" title="{{ msg }}">!</span>
+{%- elif situacao == "diferente" %}
+{%- if alta_programada %}
+{%- set msg = "Data de alta diferente da alta programada (" ~ (alta_programada | data_br) ~ ") do relatório de alta" %}
+{%- else %}
+{%- set msg = "Relatório de alta sem data de alta programada" %}
+{%- endif %}
+ <span class="alerta-amarelo alerta-alta-programada" role="img" aria-label="{{ msg }}" title="{{ msg }}">!</span>
+{%- endif %}
+{%- endmacro %}
+
 {# Barra no topo da pagina com o andamento geral (some ao terminar). #}
 {% macro progresso(total) -%}
 <div class="progresso-analise" id="progresso-analise" role="status" aria-live="polite">

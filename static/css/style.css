@@ -911,6 +911,14 @@ table.tabela-padrao tbody tr.prescricao-faturamento:hover > td { background: #FF
   cursor: help; vertical-align: middle;
 }
 .alerta-cid-aih[hidden], .alerta-vermelho[hidden] { display: none; }
+/* Mesmo formato, em amarelo (aviso), com texto escuro para ter contraste. */
+.alerta-amarelo {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; margin-left: 6px; border-radius: 50%;
+  background: #F9A825; color: #1F1F1F; font-weight: 700; font-size: 12px; line-height: 1;
+  cursor: help; vertical-align: middle;
+}
+.alerta-amarelo[hidden] { display: none; }
 .badge-nao-faturado { background: rgba(235,96,10,0.13); color: var(--cor-laranja); }
 .badge-hemodinamica { background: var(--cor-teal); color: #fff; }
 .badge-centro-cirurgico { background: var(--cor-teal-escuro); color: #fff; }

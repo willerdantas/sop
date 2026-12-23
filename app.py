@@ -1673,6 +1673,40 @@ def listar_relatorio_alta_internacao(isn_internacao):
     )
 
 
+def relatorio_alta_programada(isn_internacao):
+    """Relatorio de alta mais recente e nao cancelado da internacao:
+    {"tem_relatorio": bool, "alta_programada": date|None}; None se nao der
+    para saber (sem internacao ou Integra indisponivel)."""
+    if not isn_internacao:
+        return None
+    try:
+        linhas = db.query_integra(
+            """SELECT ia.dat_programada FROM t_internacao_alta ia
+               WHERE ia.isn_internacao = %s AND ia.dat_cancelamento IS NULL
+               ORDER BY ia.dat_cadastro DESC LIMIT 1""",
+            (isn_internacao,)
+        )
+    except (db.BancoIndisponivel, psycopg2.Error) as exc:
+        print(f"[aviso] relatorio de alta indisponivel: {exc}".strip())
+        return None
+    if not linhas:
+        return {"tem_relatorio": False, "alta_programada": None}
+    return {"tem_relatorio": True, "alta_programada": _so_data(linhas[0]["dat_programada"])}
+
+
+def situacao_alta_relatorio(data_alta, relatorio):
+    """Alerta da Data de Alta (Dados do Prontuario): "sem_relatorio" (sem
+    relatorio de alta - vermelho), "diferente" (alta diferente da alta
+    programada do relatorio, ou relatorio sem data programada - amarelo) ou
+    None (sem alta, alta igual a programada ou sem como saber)."""
+    data_alta = _so_data(data_alta)
+    if not data_alta or relatorio is None:
+        return None
+    if not relatorio["tem_relatorio"]:
+        return "sem_relatorio"
+    return "diferente" if relatorio["alta_programada"] != data_alta else None
+
+
 def contagens_aih_relatorio_alta(isns_internacao):
     """{isn_internacao: {"aih_total", "relatorio_alta_total"}}: quantidade de
     AIH (t_admissao, por isn_admissao) e de relatorios de alta (t_internacao_alta,
@@ -3350,7 +3384,12 @@ def register_routes(app):
     def _ctx_dados(prontuario, base):
         dados_paciente = buscar_dados_paciente(base["isn_internacao"])
         historico_leitos = base["historico_leitos"]
+        # Data de Alta x relatorio de alta: sem relatorio (vermelho) ou alta
+        # diferente da alta programada (amarelo).
+        relatorio = relatorio_alta_programada(base["isn_internacao"]) if prontuario["data_alta"] else None
         return dict(
+            alta_programada=(relatorio or {}).get("alta_programada"),
+            situacao_alta=situacao_alta_relatorio(prontuario["data_alta"], relatorio),
             dat_nascimento=dados_paciente["dat_nascimento"],
             idade=calcular_idade(dados_paciente["dat_nascimento"], dados_paciente["data_obito"] or date.today()),
             dsc_mae=dados_paciente["dsc_mae"], num_cpf=dados_paciente["num_cpf"],
@@ -3628,6 +3667,7 @@ def register_routes(app):
         ctx = dict(contexto)
         app.update_template_context(ctx)
         ctx.setdefault("icons", app.jinja_env.get_template("_icons.html").make_module(ctx))
+        ctx.setdefault("partes", app.jinja_env.get_template("_analise_partes.html").make_module(ctx))
         return "".join(template.blocks[bloco](template.new_context(ctx)))
 
     def _esqueleto_analise(prontuario_id, tela):

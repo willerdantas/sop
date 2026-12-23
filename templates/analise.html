@@ -82,7 +82,7 @@
     </div>
     <div class="info-item">
       <label>Data de Alta</label>
-      <span>{{ prontuario.data_alta | data_br }}{% if internacao_24h %} <span class="badge badge-24h" title="Internação de menos de um dia">24h</span>{% endif %}</span>
+      <span>{{ prontuario.data_alta | data_br }}{{ partes.alerta_alta_programada(situacao_alta, alta_programada) }}{% if internacao_24h %} <span class="badge badge-24h" title="Internação de menos de um dia">24h</span>{% endif %}</span>
     </div>
     <div class="info-item">
       <label>Destino</label>
