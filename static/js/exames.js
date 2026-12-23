@@ -37,12 +37,13 @@ async function carregarExames() {
     const lista = await apiFetch("/api/exames");
     EXAMES.todos = lista.map((ex) => ({
       ...ex,
-      _busca: normalizarExame(`${ex.isn_exame} ${ex.dsc_exame} ${ex.classificacao || ""}`),
+      // Busca tambem pelo codigo SIGTAP (com ou sem pontos).
+      _busca: normalizarExame(`${ex.isn_exame} ${ex.dsc_exame} ${ex.classificacao || ""} ${ex.codigo_sigtap || ""} ${ex.codigo_sigtap_formatado || ""}`),
     }));
     preencherFiltroClassificacao();
     aplicarFiltroExames();
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="5" class="vazio-estado">Erro ao carregar os exames: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="vazio-estado">Erro ao carregar os exames: ${esc(e.message)}</td></tr>`;
     document.getElementById("contador-exames").textContent = "Erro";
   }
 }
@@ -108,7 +109,7 @@ function renderizarExames(pagina) {
     const msg = EXAMES.todos.length
       ? "Nenhum exame encontrado para a busca."
       : "Nenhum exame cadastrado no sistema hospitalar.";
-    tbody.innerHTML = `<tr><td colspan="5" class="vazio-estado">${esc(msg)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="vazio-estado">${esc(msg)}</td></tr>`;
     return;
   }
   tbody.innerHTML = itens.map(linhaExame).join("");
@@ -125,6 +126,7 @@ function linhaExame(ex) {
            aria-label="Incluir ${esc(ex.dsc_exame || "exame")} no relatório"></td>
       <td>${esc(ex.isn_exame)}</td>
       <td><label for="${id}" style="cursor:pointer;"><strong>${esc(ex.dsc_exame || "Sem nome")}</strong></label></td>
+      <td>${esc(ex.codigo_sigtap_formatado || "-")}</td>
       <td>${esc(ex.classificacao || "Sem classificação")}</td>
       <td>${marcadoPor}</td>
     </tr>

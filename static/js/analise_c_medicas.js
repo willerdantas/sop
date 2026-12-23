@@ -217,6 +217,15 @@ document.addEventListener("DOMContentLoaded", () => {
   // de acompanhante. Enquanto nao for ajustada, ela acompanha ao vivo a
   // soma dos tipos marcados com acompanhante; digitar um valor a ajusta
   // (data-ajustada="1") e apagar o campo volta a usar a soma.
+  // Resumo de Exames: exclamacao vermelha quando a quantidade passa da
+  // Quantidade Maxima do procedimento (data-maximo; vazio = sem maximo).
+  document.addEventListener("input", (ev) => {
+    const input = ev.target.closest && ev.target.closest(".input-quantidade-exame");
+    if (!input || input.dataset.maximo === undefined || input.dataset.maximo === "") return;
+    const alerta = input.parentElement.querySelector(".alerta-quantidade-exame");
+    if (alerta) alerta.hidden = !((Number(input.value) || 0) > Number(input.dataset.maximo));
+  });
+
   document.addEventListener("input", (ev) => {
     if (!ev.target.closest) return;
     const tabela = ev.target.closest('[id^="tabela-dias-tipo-"]');

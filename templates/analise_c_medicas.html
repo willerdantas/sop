@@ -510,9 +510,15 @@
                     <td>
                       {% if ex.isn_exame is not none %}
                       <input type="number" min="0" class="input-quantidade-exame"{% if somente_leitura %} disabled{% endif %}
-                             data-isn-exame="{{ ex.isn_exame }}" value="{{ ex.quantidade }}">
+                             data-isn-exame="{{ ex.isn_exame }}" value="{{ ex.quantidade }}"
+                             data-maximo="{{ ex.quantidade_maxima if ex.quantidade_maxima is not none else '' }}">
                       {% else %}
                       {{ ex.quantidade }}
+                      {% endif %}
+                      {# Acima da Quantidade Maxima do procedimento (codigo SIGTAP entre parenteses no nome do exame). #}
+                      {% if ex.quantidade_maxima is not none %}
+                      {% set msg_max = "Quantidade acima do máximo permitido (" ~ ex.quantidade_maxima ~ ") pelo procedimento " ~ ex.codigo_sigtap_formatado %}
+                      <span class="alerta-vermelho alerta-quantidade-exame" role="img" aria-label="{{ msg_max }}" title="{{ msg_max }}"{% if not ex.acima_maximo %} hidden{% endif %}>!</span>
                       {% endif %}
                     </td>
                   </tr>

@@ -567,11 +567,11 @@ def procedimento(codigo, competencia=None):
     return {"codigo": codigo, "nome": _texto(linha["no_procedimento"]), "competencia": comp}
 
 
-def medias_permanencia(pedidos):
-    """{(codigo, competencia): media de permanencia em dias (qt_dias_permanencia)}
-    para cada (codigo, competencia AAAAMM) pedido; competencia nao carregada
-    = a mais recente. Fica de fora o procedimento que nao existir ou sem a
-    media. Usado na Permanencia Maior (diarias de internacao da AIH)."""
+def _numero_por_procedimento(pedidos, coluna):
+    """{(codigo, competencia): valor inteiro da coluna de tb_procedimento} para
+    cada (codigo, competencia AAAAMM) pedido; competencia nao carregada = a
+    mais recente. Fica de fora o procedimento que nao existir ou sem valor;
+    {} se a coluna nao existir no banco de procedimentos."""
     pedidos = {(re.sub(r"\D", "", c or ""), comp) for c, comp in pedidos}
     pedidos = {(c, comp) for c, comp in pedidos if len(c) == 10}
     if not pedidos:
@@ -579,7 +579,7 @@ def medias_permanencia(pedidos):
     resultado = {}
     with db.conexao_procedimentos() as conn:
         est = estrutura(conn)
-        if not _tem(est, "tb_procedimento", "qt_dias_permanencia"):
+        if not _tem(est, "tb_procedimento", coluna):
             return {}
         competencias = _competencias(conn, est)
         for codigo, competencia in sorted(pedidos, key=lambda p: (p[0], p[1] or "")):
@@ -588,16 +588,28 @@ def medias_permanencia(pedidos):
             if comp:
                 cond.append(psql.SQL("trim(dt_competencia::text) = %s"))
                 params.append(comp)
-            linha = _uma_linha(conn, psql.SQL("SELECT qt_dias_permanencia FROM tb_procedimento WHERE {} LIMIT 1").format(
-                psql.SQL(" AND ").join(cond)), params)
+            linha = _uma_linha(conn, psql.SQL("SELECT {} AS valor FROM tb_procedimento WHERE {} LIMIT 1").format(
+                psql.Identifier(coluna), psql.SQL(" AND ").join(cond)), params)
             try:
-                media = int(Decimal(str(linha["qt_dias_permanencia"]).strip())) if linha and \
-                    linha["qt_dias_permanencia"] is not None and str(linha["qt_dias_permanencia"]).strip() else None
+                valor = int(Decimal(str(linha["valor"]).strip())) if linha and \
+                    linha["valor"] is not None and str(linha["valor"]).strip() else None
             except (InvalidOperation, ValueError):
-                media = None
-            if media is not None:
-                resultado[(codigo, competencia)] = media
+                valor = None
+            if valor is not None:
+                resultado[(codigo, competencia)] = valor
     return resultado
+
+
+def medias_permanencia(pedidos):
+    """Media de permanencia em dias (qt_dias_permanencia) por (codigo,
+    competencia). Usado na Permanencia Maior (diarias de internacao da AIH)."""
+    return _numero_por_procedimento(pedidos, "qt_dias_permanencia")
+
+
+def quantidades_maximas(pedidos):
+    """Quantidade Maxima (qt_maxima_execucao) por (codigo, competencia). Usado
+    no alerta do Resumo de Exames (Analisar, Contas Medicas)."""
+    return _numero_por_procedimento(pedidos, "qt_maxima_execucao")
 
 
 def normalizar_cid(cid):

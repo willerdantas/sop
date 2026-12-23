@@ -1887,6 +1887,55 @@ def exames_inseridos_resumo(prontuario_id, exames_por_competencia, marcados, lin
     return resultado
 
 
+# Codigo SIGTAP no nome do exame, entre parenteses: "HEMOGRAMA (02.02.02.038-0)"
+# ou "(0202020380)". Vale o ultimo parentese com exatamente 10 digitos.
+_RE_CODIGO_EXAME = re.compile(r"\(\s*((?:\d[\s.\-]*){10})\)")
+
+
+def codigo_sigtap_do_exame(nome):
+    """Codigo SIGTAP (10 digitos) que esta entre parenteses no nome do exame
+    (Cadastros > Exames), ou None."""
+    for trecho in reversed(_RE_CODIGO_EXAME.findall(nome or "")):
+        codigo = re.sub(r"\D", "", trecho)
+        if len(codigo) == 10:
+            return codigo
+    return None
+
+
+def anexar_quantidade_maxima_exames(competencias, prontuario):
+    """Resumo de Exames (Analisar, Contas Medicas): em cada exame, o codigo
+    SIGTAP do nome (codigo_sigtap), a Quantidade Maxima do procedimento na
+    SIGTAP (quantidade_maxima, competencia do inicio da AIH; sem AIH, da
+    internacao) e acima_maximo (quantidade maior que a maxima). Uma consulta
+    por codigo/competencia; SIGTAP fora do ar = sem alerta."""
+    pedidos = set()
+    for comp in competencias:
+        inicio = (comp.get("aih") or {}).get("inicio") or _so_data((prontuario or {}).get("data_internacao"))
+        comp_sigtap = inicio.strftime("%Y%m") if inicio else None
+        for grupo in comp.get("resumo_exames") or []:
+            for ex in grupo["exames"]:
+                ex["codigo_sigtap"] = codigo_sigtap_do_exame(ex.get("nome"))
+                ex["codigo_sigtap_formatado"] = sigtap.formatar_codigo(ex["codigo_sigtap"]) if ex["codigo_sigtap"] else None
+                ex["_competencia_sigtap"] = comp_sigtap
+                ex["quantidade_maxima"] = None
+                ex["acima_maximo"] = False
+                if ex["codigo_sigtap"]:
+                    pedidos.add((ex["codigo_sigtap"], comp_sigtap))
+    maximos = {}
+    if pedidos:
+        try:
+            maximos = sigtap.quantidades_maximas(pedidos)
+        except (db.BancoIndisponivel, sigtap.SigtapIndisponivel, psycopg2.Error):
+            maximos = {}
+    for comp in competencias:
+        for grupo in comp.get("resumo_exames") or []:
+            for ex in grupo["exames"]:
+                maximo = maximos.get((ex["codigo_sigtap"], ex.pop("_competencia_sigtap"))) if ex["codigo_sigtap"] else None
+                ex["quantidade_maxima"] = maximo
+                ex["acima_maximo"] = maximo is not None and (ex.get("quantidade") or 0) > maximo
+    return competencias
+
+
 def resumir_exames_por_classificacao(exames, overrides=None):
     """Agrupa a lista de exames (ja com 'classificacao' anexada por quem
     chamou, ver mapa_classificacao_exames) pela classificacao. Dentro de
@@ -3464,6 +3513,8 @@ def register_routes(app):
                         "dias": dias_pm, "permanencia_maior": True, "confirmado": confirmado_pm,
                         **codigo_permanencia,
                     })
+        # Resumo de Exames: alerta de quantidade acima da maxima da SIGTAP.
+        anexar_quantidade_maxima_exames(competencias, prontuario)
         return {"competencias": competencias}
 
     def _ctx_form_pendencia(prontuario, historico_leitos):
@@ -4070,9 +4121,14 @@ def register_routes(app):
         for ex in exames_integra:
             isn = int(ex["isn_exame"])
             marca = marcados.get(isn)
+            codigo_sigtap = codigo_sigtap_do_exame(ex["dsc_exame"])
             resultado.append({
                 "isn_exame": isn,
                 "dsc_exame": ex["dsc_exame"],
+                # Codigo SIGTAP que vem entre parenteses no nome (parametro da
+                # Quantidade Maxima no Resumo de Exames).
+                "codigo_sigtap": codigo_sigtap,
+                "codigo_sigtap_formatado": sigtap.formatar_codigo(codigo_sigtap) if codigo_sigtap else None,
                 "classificacao": classificacoes.get(isn),
                 "no_relatorio": marca is not None,
                 "marcado_em": marca["marcado_em"] if marca else None,
