@@ -261,6 +261,26 @@ function etiqueta24h(diasInternacao) {
     : "";
 }
 
+/** Exclamacao da Data de Alta x relatorio de alta (situacao_alta, ver
+ * situacao_alta_relatorio no backend): vermelha = sem relatorio de alta;
+ * amarela = alta diferente da alta programada do relatorio de alta. */
+function etiquetaAltaRelatorio(item) {
+  const situacao = item && item.situacao_alta;
+  let classe, msg;
+  if (situacao === "sem_relatorio") {
+    classe = "alerta-vermelho";
+    msg = "Prontuário com data de alta e sem relatório de alta";
+  } else if (situacao === "diferente") {
+    classe = "alerta-amarelo";
+    msg = item.alta_programada
+      ? `Data de alta diferente da alta programada (${formatarDataSimples(item.alta_programada)}) do relatório de alta`
+      : "Relatório de alta sem data de alta programada";
+  } else {
+    return "";
+  }
+  return ` <span class="${classe} alerta-alta-programada" role="img" aria-label="${esc(msg)}" title="${esc(msg)}">!</span>`;
+}
+
 /** Etiquetas HEMODINÂMICA/CENTRO CIRÚRGICO para prontuarios cuja internacao
  * teve passagem por essas clinicas (ver anexar_clinicas_especiais no backend). */
 function etiquetaClinicasEspeciais(p) {

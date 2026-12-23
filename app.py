@@ -1673,25 +1673,54 @@ def listar_relatorio_alta_internacao(isn_internacao):
     )
 
 
-def relatorio_alta_programada(isn_internacao):
-    """Relatorio de alta mais recente e nao cancelado da internacao:
-    {"tem_relatorio": bool, "alta_programada": date|None}; None se nao der
-    para saber (sem internacao ou Integra indisponivel)."""
-    if not isn_internacao:
-        return None
+def relatorios_alta_programada(isns_internacao):
+    """{isn_internacao: {"tem_relatorio", "alta_programada"}} do relatorio
+    de alta mais recente e nao cancelado de cada internacao (sem relatorio:
+    tem_relatorio False). Consulta em lote; None se o Integra falhar (nao da
+    para saber - sem alerta)."""
+    isns = sorted({int(i) for i in isns_internacao if i})
+    if not isns:
+        return {}
     try:
         linhas = db.query_integra(
-            """SELECT ia.dat_programada FROM t_internacao_alta ia
-               WHERE ia.isn_internacao = %s AND ia.dat_cancelamento IS NULL
-               ORDER BY ia.dat_cadastro DESC LIMIT 1""",
-            (isn_internacao,)
+            """SELECT DISTINCT ON (ia.isn_internacao) ia.isn_internacao, ia.dat_programada
+               FROM t_internacao_alta ia
+               WHERE ia.isn_internacao = ANY(%s) AND ia.dat_cancelamento IS NULL
+               ORDER BY ia.isn_internacao, ia.dat_cadastro DESC""",
+            (isns,)
         )
     except (db.BancoIndisponivel, psycopg2.Error) as exc:
+        db.descartar_transacao()
         print(f"[aviso] relatorio de alta indisponivel: {exc}".strip())
         return None
-    if not linhas:
-        return {"tem_relatorio": False, "alta_programada": None}
-    return {"tem_relatorio": True, "alta_programada": _so_data(linhas[0]["dat_programada"])}
+    mapa = {isn: {"tem_relatorio": False, "alta_programada": None} for isn in isns}
+    for r in linhas:
+        mapa[int(r["isn_internacao"])] = {"tem_relatorio": True, "alta_programada": _so_data(r["dat_programada"])}
+    return mapa
+
+
+def relatorio_alta_programada(isn_internacao):
+    """Relatorio de alta de uma internacao (ver relatorios_alta_programada);
+    None sem internacao ou com o Integra indisponivel."""
+    if not isn_internacao:
+        return None
+    mapa = relatorios_alta_programada([isn_internacao])
+    return None if mapa is None else mapa.get(int(isn_internacao))
+
+
+def anexar_situacao_alta(linhas, campo_alta="data_alta", campo_isn="isn_internacao"):
+    """Preenche 'situacao_alta' (ver situacao_alta_relatorio) e
+    'alta_programada' nas listas (SOP, Contas Medicas, Altas, busca de
+    internacoes). So consulta as linhas com alta; nunca derruba a lista."""
+    com_alta = [r for r in linhas if r.get(campo_alta) and r.get(campo_isn)]
+    mapa = relatorios_alta_programada(r[campo_isn] for r in com_alta) if com_alta else {}
+    for r in linhas:
+        relatorio = None
+        if mapa is not None and r.get(campo_alta) and r.get(campo_isn):
+            relatorio = mapa.get(int(r[campo_isn]))
+        r["situacao_alta"] = situacao_alta_relatorio(r.get(campo_alta), relatorio)
+        r["alta_programada"] = (relatorio or {}).get("alta_programada")
+    return linhas
 
 
 def situacao_alta_relatorio(data_alta, relatorio):
@@ -4393,6 +4422,7 @@ def register_routes(app):
         anexar_internacao_total(rows)
         anexar_clinicas_especiais(rows)
         anexar_isn_internacao(rows)
+        anexar_situacao_alta(rows)
 
         agora = agora_local()
         for row in rows:
@@ -5444,12 +5474,12 @@ def register_routes(app):
         # Para exportar o relatorio (PDF/Excel), devolve todos os itens
         # filtrados de uma vez, sem paginar.
         if request.args.get("exportar"):
-            return jsonify({"itens": pendentes, "total": total})
+            return jsonify({"itens": anexar_situacao_alta(pendentes, "dat_alta"), "total": total})
 
         total_paginas = max(1, (total + POR_PAGINA - 1) // POR_PAGINA)
         pagina = min(pagina, total_paginas)
         inicio = (pagina - 1) * POR_PAGINA
-        itens = pendentes[inicio:inicio + POR_PAGINA]
+        itens = anexar_situacao_alta(pendentes[inicio:inicio + POR_PAGINA], "dat_alta")
 
         return jsonify({
             "itens": itens,
@@ -5585,6 +5615,7 @@ def register_routes(app):
         for i in internacoes:
             leito = int(i["isn_internacao_leito"])
             i["status_atual"] = mapa_registrados.get(leito)
+        anexar_situacao_alta(internacoes, "dat_alta")
 
         return jsonify(internacoes)
 

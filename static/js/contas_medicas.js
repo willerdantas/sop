@@ -78,7 +78,7 @@ async function buscarInternacoesPorProntuarioContas() {
         <td>${esc(i.isn_internacao)}</td>
         <td>${esc(i.paciente_nome)}</td>
         <td>${esc(formatarDataSimples(i.dat_internacao))}</td>
-        <td>${i.dat_alta ? formatarDataSimples(i.dat_alta) : '<span class="texto-suave">em andamento</span>'}</td>
+        <td>${i.dat_alta ? formatarDataSimples(i.dat_alta) + etiquetaAltaRelatorio(i) : '<span class="texto-suave">em andamento</span>'}</td>
         <td>${badgeDestino(i.dsc_destino)}</td>
         <td>${esc(i.dsc_motivo_alta || "-")}</td>
         <td class="acoes-linha">
@@ -227,7 +227,7 @@ const CM_LINHA = {
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
       <td>${esc(formatarDataSimples(p.data_internacao))}</td>
-      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}${etiquetaAltaRelatorio(p)}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${badgePendencias(p)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
@@ -246,7 +246,7 @@ const CM_LINHA = {
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
       <td>${esc(formatarDataSimples(p.data_internacao))}</td>
-      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}${etiquetaAltaRelatorio(p)}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${badgePendencias(p)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
@@ -264,7 +264,7 @@ const CM_LINHA = {
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
       <td>${esc(formatarDataSimples(p.data_internacao))}</td>
-      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}${etiquetaAltaRelatorio(p)}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${badgePendencias(p)}</td>
       <td>${esc(formatarData(p.recebido_contas_medicas_em))}</td>
@@ -283,7 +283,7 @@ const CM_LINHA = {
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
       <td>${esc(formatarDataSimples(p.data_internacao))}</td>
-      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}${etiquetaAltaRelatorio(p)}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${badgePendencias(p)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
@@ -310,7 +310,7 @@ const CM_LINHA = {
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
       <td>${esc(formatarDataSimples(p.data_internacao))}</td>
-      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}${etiquetaAltaRelatorio(p)}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td>${esc(p.auditoria_analisado_em ? formatarData(p.auditoria_analisado_em) : "-")}</td>
@@ -334,7 +334,7 @@ const CM_LINHA = {
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
       <td>${esc(formatarDataSimples(p.data_internacao))}</td>
-      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}${etiquetaAltaRelatorio(p)}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td>${esc(p.conferencia_nota_analisado_em ? formatarData(p.conferencia_nota_analisado_em) : "-")}</td>
@@ -357,7 +357,7 @@ const CM_LINHA = {
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
       <td>${esc(formatarDataSimples(p.data_internacao))}</td>
-      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}${etiquetaAltaRelatorio(p)}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${badgePendencias(p)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
@@ -382,7 +382,7 @@ const CM_LINHA = {
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
       <td>${esc(formatarDataSimples(p.data_internacao))}</td>
-      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}${etiquetaAltaRelatorio(p)}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td>${esc(p.finalizado_usuario_nome || "-")}</td>
@@ -403,7 +403,7 @@ const CM_LINHA = {
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
       <td>${esc(formatarDataSimples(p.data_internacao))}</td>
-      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}${etiquetaAltaRelatorio(p)}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td>${esc(p.nao_faturado_usuario_nome || "-")}</td>
@@ -423,7 +423,7 @@ const CM_LINHA = {
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
       <td>${esc(formatarDataSimples(p.data_internacao))}</td>
-      <td>${esc(formatarDataSimples(p.data_alta))}</td>
+      <td>${esc(formatarDataSimples(p.data_alta))}${etiquetaAltaRelatorio(p)}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
       <td>${esc(p.nac_usuario_nome || "-")}</td>

@@ -218,7 +218,7 @@ async function buscarInternacoesPorProntuario() {
         <td>${esc(i.isn_internacao)}</td>
         <td>${esc(i.paciente_nome)}</td>
         <td>${esc(formatarDataSimples(i.dat_internacao))}</td>
-        <td>${i.dat_alta ? formatarDataSimples(i.dat_alta) : '<span class="texto-suave">em andamento</span>'}</td>
+        <td>${i.dat_alta ? formatarDataSimples(i.dat_alta) + etiquetaAltaRelatorio(i) : '<span class="texto-suave">em andamento</span>'}</td>
         <td>${badgeDestino(i.dsc_destino)}</td>
         <td>${esc(i.dsc_motivo_alta || "-")}</td>
         <td class="acoes-linha">
@@ -262,7 +262,7 @@ function renderizarTabela(pagina) {
   tbody.innerHTML = itens.map((p) => `
     <tr>
       ${celulaSelecaoLote("sop", p.id, p.numero_prontuario)}
-      <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}${etiquetaAltaRelatorio(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
       <td>${badgeDestino(p.destino)}</td>
@@ -400,7 +400,7 @@ async function carregarAltas(pagina) {
         <td>${esc(a.paciente_nome)}</td>
         <td>${esc(a.unidade_nome || "-")}</td>
         <td>${esc(formatarDataSimples(a.dat_internacao))}</td>
-        <td>${esc(formatarDataSimples(a.dat_alta))}${esc(a.hor_alta ? " " + formatarHora(a.hor_alta) : "")}</td>
+        <td>${esc(formatarDataSimples(a.dat_alta))}${esc(a.hor_alta ? " " + formatarHora(a.hor_alta) : "")}${etiquetaAltaRelatorio(a)}</td>
         <td><span class="badge ${esc(DESTINO_BADGE_CLASSE[a.dsc_destino] || "badge-unidade")}">${esc(a.dsc_destino || "-")}</span></td>
         <td>${esc(a.dsc_motivo_alta || "-")}</td>
         <td>${formatarTimerHorasUteis(a.horas_uteis_desde_alta)}</td>
@@ -477,7 +477,7 @@ function renderizarDevolvidos(pagina) {
   tbody.innerHTML = itens.map((p) => `
     <tr>
       ${celulaSelecaoLote("devolvidos", p.id, p.numero_prontuario)}
-      <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}${etiquetaAltaRelatorio(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td><span class="badge badge-media">${esc(ORIGEM[p.devolvido_sop_por] || p.devolvido_sop_por || "-")}</span></td>
       <td>${esc(p.unidade_nome || "-")}</td>
@@ -536,7 +536,7 @@ function renderizarEnviadosUnidade(pagina) {
 
   tbody.innerHTML = itens.map((p) => `
     <tr>
-      <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}${etiquetaAltaRelatorio(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
       <td>${badgeDestino(p.destino)}</td>
@@ -582,7 +582,7 @@ function renderizarEnviadosContas(pagina) {
 
   tbody.innerHTML = itens.map((p) => `
     <tr>
-      <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}</td>
+      <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}${etiquetaAltaRelatorio(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
       <td>${esc(p.unidade_nome || "-")}</td>
       <td>${badgeDestino(p.destino)}</td>
