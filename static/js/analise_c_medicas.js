@@ -1391,6 +1391,7 @@ const CAMPOS_OPMS = {
 };
 const OPCIONAIS_OPMS = new Set(["nota_fiscal", "serie", "emissao"]);
 let lotesOpmsEncontrados = [];
+let loteOpmsEscolhido = null;
 
 function preencherOpms(item) {
   for (const campo of ["lote", "produto", "codigo", "validade", "cnpj", "fornecedor", "nota_fiscal", "serie", "emissao"]) {
@@ -1399,9 +1400,47 @@ function preencherOpms(item) {
   }
 }
 
+const dataBrOpms = (d) => (d ? d.split("-").reverse().join("/") : "-");
+
+/** Produto/lote escolhido: preenche o formulario e, se o lote tem mais de
+ * uma nota, lista as notas para o usuario escolher qual sera utilizada
+ * (todas, inclusive as emitidas depois da data de utilizacao, que so
+ * ficam sinalizadas). A primeira (a preferida) ja vem preenchida. */
+function selecionarLoteOpms(item) {
+  preencherOpms(item);
+  loteOpmsEscolhido = item;
+  if ((item.notas || []).length > 1) {
+    renderizarNotasOpms();
+    return;
+  }
+  document.getElementById("resultado-lote-opms").textContent =
+    "Dados do lote preenchidos. Confira e edite se precisar.";
+}
+
+function renderizarNotasOpms() {
+  const notas = (loteOpmsEscolhido && loteOpmsEscolhido.notas) || [];
+  const valor = (campo) => document.getElementById(CAMPOS_OPMS[campo]).value.trim();
+  const uso = valor("data_utilizacao");
+  const atual = [valor("nota_fiscal"), valor("serie"), valor("emissao")].join("|");
+  document.getElementById("resultado-lote-opms").innerHTML =
+    `<div>Este lote tem ${notas.length} notas. Escolha a nota que será utilizada:</div>` +
+    notas.map((n, i) => {
+      const escolhida = [n.nota_fiscal, n.serie, n.emissao || ""].join("|") === atual;
+      const posterior = uso && n.emissao && n.emissao > uso;
+      return `
+        <div class="item-nota-opms${escolhida ? " selecionada" : ""}" data-indice-nota="${i}" tabindex="0"
+             role="button" aria-pressed="${escolhida}">
+          ${escolhida ? "&#10003; " : ""}NF <strong>${esc(n.nota_fiscal || "-")}</strong>
+          · série ${esc(n.serie || "-")} · emissão ${esc(dataBrOpms(n.emissao))}
+          ${posterior ? `<span class="badge badge-media">emissão após a data de utilização</span>` : ""}
+        </div>`;
+    }).join("");
+}
+
 async function buscarLoteOpms() {
   const lote = document.getElementById("opms-lote").value.trim();
   const resultado = document.getElementById("resultado-lote-opms");
+  loteOpmsEscolhido = null;
   if (!lote) {
     resultado.textContent = "Informe o lote.";
     return;
@@ -1414,18 +1453,21 @@ async function buscarLoteOpms() {
       resultado.textContent = "Lote não encontrado no banco de materiais: preencha os dados manualmente.";
       return;
     }
-    preencherOpms(lotesOpmsEncontrados[0]);
     if (lotesOpmsEncontrados.length === 1) {
-      resultado.textContent = "Dados do lote preenchidos. Confira e edite se precisar.";
+      selecionarLoteOpms(lotesOpmsEncontrados[0]);
       return;
     }
+    preencherOpms(lotesOpmsEncontrados[0]);
     resultado.innerHTML = `<div>${lotesOpmsEncontrados.length} produtos com este lote. Escolha:</div>` +
-      lotesOpmsEncontrados.map((it, i) => `
+      lotesOpmsEncontrados.map((it, i) => {
+        const qtd = (it.notas || []).length;
+        return `
         <div class="item-resultado-lote-opms" data-indice="${i}" tabindex="0"
              style="padding:6px 0; cursor:pointer; border-bottom:1px solid var(--cor-borda);">
           <strong>${esc(it.codigo || "-")}</strong> · ${esc(it.produto)} · ${esc(it.fornecedor || "-")}
-          · validade ${esc(it.validade ? it.validade.split("-").reverse().join("/") : "-")}
-        </div>`).join("");
+          · validade ${esc(dataBrOpms(it.validade))}${qtd > 1 ? ` · ${qtd} notas` : ""}
+        </div>`;
+      }).join("");
   } catch (e) {
     resultado.textContent = `Não foi possível consultar o lote (${e.message}). Preencha os dados manualmente.`;
   }
@@ -1497,6 +1539,7 @@ function configurarOpms() {
   const abrirModalOpms = (titulo, rotuloAih, dados) => {
     form.reset();
     lotesOpmsEncontrados = [];
+    loteOpmsEscolhido = null;
     document.getElementById("opms-id").value = dados ? dados.id : "";
     document.getElementById("titulo-modal-opms").textContent = titulo;
     document.getElementById("btn-salvar-opms").textContent = dados ? "Salvar" : "Incluir";
@@ -1559,14 +1602,31 @@ function configurarOpms() {
   });
   const resultado = document.getElementById("resultado-lote-opms");
   const escolher = (ev) => {
+    if (!(ev.type === "click" || ev.key === "Enter" || ev.key === " ")) return;
+    const nota = ev.target.closest(".item-nota-opms");
+    if (nota && loteOpmsEscolhido) {
+      ev.preventDefault();
+      const n = loteOpmsEscolhido.notas[Number(nota.dataset.indiceNota)] || {};
+      // A nota escolhida substitui as tres (inclusive campo vazio).
+      document.getElementById(CAMPOS_OPMS.nota_fiscal).value = n.nota_fiscal || "";
+      document.getElementById(CAMPOS_OPMS.serie).value = n.serie || "";
+      document.getElementById(CAMPOS_OPMS.emissao).value = n.emissao || "";
+      renderizarNotasOpms();
+      const marcada = resultado.querySelector(`.item-nota-opms[data-indice-nota="${nota.dataset.indiceNota}"]`);
+      if (marcada) marcada.focus();
+      return;
+    }
     const item = ev.target.closest(".item-resultado-lote-opms");
-    if (!item || !(ev.type === "click" || ev.key === "Enter")) return;
+    if (!item || ev.key === " ") return;
     ev.preventDefault();
-    preencherOpms(lotesOpmsEncontrados[Number(item.dataset.indice)] || {});
-    resultado.textContent = "Dados do lote preenchidos. Confira e edite se precisar.";
+    selecionarLoteOpms(lotesOpmsEncontrados[Number(item.dataset.indice)] || {});
   };
   resultado.addEventListener("click", escolher);
   resultado.addEventListener("keydown", escolher);
+  // A sinalizacao "emissao apos a data de utilizacao" acompanha a data digitada.
+  document.getElementById("opms-data-utilizacao").addEventListener("change", () => {
+    if (resultado.querySelector(".item-nota-opms")) renderizarNotasOpms();
+  });
 
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();

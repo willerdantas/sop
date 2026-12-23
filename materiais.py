@@ -13,6 +13,8 @@ Campos e origem (tela Analisar de Contas Medicas, "Incluir OPMS"):
                                      mais recente; se a notaitem tiver o lote ou a
                                      nota tiver o fornecedor, as do mesmo lote/
                                      fornecedor vem antes)
+- notas      todas as notas candidatas (mesma ordem; so as do proprio lote
+             quando houver), para o usuario escolher quando ha mais de uma
 
 As chaves primarias (produto, fornecedor, pessoa, notacabecalho) e a ligacao
 notaitem -> notacabecalho sao lidas do proprio banco: pela chave estrangeira
@@ -31,6 +33,7 @@ import db
 
 CACHE_SEGUNDOS = 600
 LIMITE_RESULTADOS = 20
+LIMITE_NOTAS = 30  # notas candidatas por lote (para o usuario escolher)
 TABELAS = ("lote", "produto", "fornecedor", "pessoa", "pessoajuridica", "notaitem", "notacabecalho")
 COLUNAS_OBRIGATORIAS = {
     "lote": ("lotefornecedor", "validade", "produto", "fornecedor"),
@@ -162,39 +165,79 @@ def buscar_por_lote(lote):
         if "fornecedor" in est["colunas"]["notacabecalho"]:
             ordem.append(psql.SQL("(nc.fornecedor = l.fornecedor) DESC NULLS LAST"))
         ordem.append(psql.SQL("nc.emissaonota DESC NULLS LAST"))
+        mesmo_lote = (psql.SQL("(ni.lote = l.{})").format(I(pk_lote)) if "lote" in est["colunas"]["notaitem"]
+                      else psql.SQL("NULL::boolean"))
+        # Uma linha por (lote, nota candidata), na ordem de preferencia
+        # (ordem_nota); o agrupamento por lote e feito em _agrupar_notas.
         consulta = psql.SQL("""
-            SELECT l.lotefornecedor AS lote, l.validade, p.nome AS produto, p.referenciasus AS codigo,
-                   pj.{cnpj} AS cnpj, pe.nome AS fornecedor,
-                   n.notafiscal AS nota_fiscal, n.serienota AS serie, n.emissaonota AS emissao
-              FROM lote l
+            WITH l AS (
+                SELECT * FROM lote
+                 WHERE upper(trim(lotefornecedor::text)) = upper(%s)
+                 ORDER BY validade DESC NULLS LAST, {pk_lote}
+                 LIMIT {limite})
+            SELECT l.{pk_lote} AS lote_id, l.lotefornecedor AS lote, l.validade, p.nome AS produto,
+                   p.referenciasus AS codigo, pj.{cnpj} AS cnpj, pe.nome AS fornecedor,
+                   n.notafiscal AS nota_fiscal, n.serienota AS serie, n.emissaonota AS emissao,
+                   n.mesmo_lote, n.ordem_nota
+              FROM l
               JOIN produto p ON p.{pk_produto} = l.produto
               LEFT JOIN fornecedor f ON f.{pk_fornecedor} = l.fornecedor
               LEFT JOIN pessoa pe ON pe.{pk_pessoa} = f.pessoa
               LEFT JOIN pessoajuridica pj ON pj.pessoa = f.pessoa
               LEFT JOIN LATERAL (
-                    SELECT nc.notafiscal, nc.serienota, nc.emissaonota
+                    SELECT nc.notafiscal, nc.serienota, nc.emissaonota, {mesmo_lote} AS mesmo_lote,
+                           row_number() OVER (ORDER BY {ordem}) AS ordem_nota
                       FROM notaitem ni
                       JOIN notacabecalho nc ON nc.{pk_nota} = ni.{item_nota}
                      WHERE ni.produto = l.produto
                      ORDER BY {ordem}
-                     LIMIT 1) n ON TRUE
-             WHERE upper(trim(l.lotefornecedor::text)) = upper(%s)
-             ORDER BY l.validade DESC NULLS LAST
-             LIMIT {limite}""").format(
-            cnpj=I(col_cnpj), pk_produto=I(pk_produto), pk_fornecedor=I(pk_fornecedor),
-            pk_pessoa=I(pk_pessoa), pk_nota=I(pk_nota), item_nota=I(item_nota),
-            ordem=psql.SQL(", ").join(ordem), limite=psql.Literal(LIMITE_RESULTADOS))
+                     LIMIT {limite_notas}) n ON TRUE
+             ORDER BY l.validade DESC NULLS LAST, l.{pk_lote}, n.ordem_nota""").format(
+            cnpj=I(col_cnpj), pk_lote=I(pk_lote), pk_produto=I(pk_produto), pk_fornecedor=I(pk_fornecedor),
+            pk_pessoa=I(pk_pessoa), pk_nota=I(pk_nota), item_nota=I(item_nota), mesmo_lote=mesmo_lote,
+            ordem=psql.SQL(", ").join(ordem), limite=psql.Literal(LIMITE_RESULTADOS),
+            limite_notas=psql.Literal(LIMITE_NOTAS))
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(consulta, (lote,))
             linhas = cur.fetchall()
-    return [{
-        "lote": _texto(r["lote"]),
-        "produto": _texto(r["produto"]),
-        "codigo": _texto(r["codigo"]),
-        "validade": _data_iso(r["validade"]),
-        "cnpj": formatar_cnpj(r["cnpj"]),
-        "fornecedor": _texto(r["fornecedor"]),
-        "nota_fiscal": _texto(r["nota_fiscal"]),
-        "serie": _texto(r["serie"]),
-        "emissao": _data_iso(r["emissao"]),
-    } for r in linhas]
+    return _agrupar_notas(linhas)
+
+
+def _agrupar_notas(linhas):
+    """Um item por lote, com todas as notas candidatas em "notas" (sem
+    repetir a mesma nota de varios itens), inclusive as emitidas depois da
+    data de utilizacao (quem escolhe e o usuario). Se alguma nota tem o
+    proprio lote, so essas ficam; senao ficam as do produto, na ordem de
+    preferencia de antes. nota_fiscal/serie/emissao do item sao as da
+    primeira nota (a preferida)."""
+    itens, por_lote = [], {}
+    for r in linhas:
+        item = por_lote.get(r["lote_id"])
+        if item is None:
+            item = por_lote[r["lote_id"]] = {
+                "lote": _texto(r["lote"]),
+                "produto": _texto(r["produto"]),
+                "codigo": _texto(r["codigo"]),
+                "validade": _data_iso(r["validade"]),
+                "cnpj": formatar_cnpj(r["cnpj"]),
+                "fornecedor": _texto(r["fornecedor"]),
+                "_candidatas": [],
+            }
+            itens.append(item)
+        if r["ordem_nota"] is not None:
+            item["_candidatas"].append(r)
+    for item in itens:
+        candidatas = item.pop("_candidatas")
+        if any(n["mesmo_lote"] for n in candidatas):
+            candidatas = [n for n in candidatas if n["mesmo_lote"]]
+        notas, vistas = [], set()
+        for n in candidatas:
+            nota = {"nota_fiscal": _texto(n["nota_fiscal"]), "serie": _texto(n["serie"]),
+                    "emissao": _data_iso(n["emissao"])}
+            chave = (nota["nota_fiscal"], nota["serie"], nota["emissao"])
+            if chave not in vistas:
+                vistas.add(chave)
+                notas.append(nota)
+        item.update(notas[0] if notas else {"nota_fiscal": "", "serie": "", "emissao": None})
+        item["notas"] = notas
+    return itens
