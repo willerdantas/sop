@@ -6,11 +6,20 @@
  * (atributos, valores, descricao e as relacoes: CID, CBO, habilitacao...).
  * Os procedimentos dos prontuarios (Contas Medicas) sao buscados nesta
  * mesma tabela (ver analise_c_medicas.js).
+ *
+ * Tambem e usado pela aba flutuante (canto inferior direito, base.html):
+ * fica todo dentro de uma funcao para nao colidir com os nomes globais das
+ * outras paginas e so inicia ao abrir a aba (iniciarConsultaSigtap).
  */
+(function () {
+"use strict";
 
-const SIGTAP = { filtros: null, pagina: 1, codigoAberto: null };
+const SIGTAP = { filtros: null, pagina: 1, codigoAberto: null, iniciado: false };
 
-document.addEventListener("DOMContentLoaded", () => {
+/** Liga os filtros e carrega a consulta (uma vez so). */
+function iniciarConsultaSigtap() {
+  if (SIGTAP.iniciado || !document.getElementById("painel-sigtap")) return;
+  SIGTAP.iniciado = true;
   carregarFiltrosSigtap();
 
   document.getElementById("sigtap-competencia").addEventListener("change", (ev) => {
@@ -68,6 +77,38 @@ document.addEventListener("DOMContentLoaded", () => {
       marcarLinhaAberta();
     }
   });
+}
+
+/** Aba flutuante: o botao (folha de papel) abre/fecha o painel com a
+ * consulta; a consulta so carrega na primeira abertura. Esc fecha. */
+function configurarAbaFlutuante() {
+  const botao = document.getElementById("btn-sigtap-flutuante");
+  const painel = document.getElementById("sigtap-flutuante");
+  if (!botao || !painel || botao.dataset.ligado) return;
+  botao.dataset.ligado = "1";  // liga uma vez so
+  const abrir = (aberto) => {
+    painel.hidden = !aberto;
+    botao.setAttribute("aria-expanded", String(aberto));
+    botao.classList.toggle("ativo", aberto);
+    if (aberto) {
+      iniciarConsultaSigtap();
+      const busca = document.getElementById("sigtap-busca");
+      if (busca) busca.focus();
+    }
+  };
+  botao.addEventListener("click", () => abrir(painel.hidden));
+  painel.addEventListener("click", (ev) => {
+    if (ev.target.closest("#btn-sigtap-flutuante-fechar")) { abrir(false); botao.focus(); }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !painel.hidden) { abrir(false); botao.focus(); }
+  });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  configurarAbaFlutuante();
+  // Pagina Procedimentos: a consulta ja aparece aberta.
+  if (!document.getElementById("sigtap-flutuante")) iniciarConsultaSigtap();
 });
 
 function mostrarIndisponivel(mensagem) {
@@ -244,3 +285,4 @@ async function abrirDetalheSigtap(codigo) {
       <button type="button" class="btn btn-ghost btn-sm" id="btn-sigtap-fechar">Fechar</button>`;
   }
 }
+})();

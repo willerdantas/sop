@@ -1245,3 +1245,42 @@ body.somente-leitura .acao-edicao { display: none !important; }
   background: #FFF8E1; border: 1px solid #FFE082; color: #6D4C00;
   border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 13.5px;
 }
+
+/* =========================================================
+   ABA FLUTUANTE - CONSULTA SIGTAP (canto inferior direito, base.html)
+   Abaixo dos modais (z-index 500) e do overlay de carregamento.
+   ========================================================= */
+.sigtap-flutuante-botao {
+  position: fixed; right: 20px; bottom: 20px; z-index: 400;
+  width: 46px; height: 46px; padding: 0; border: none; border-radius: 12px 12px 4px 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--cor-teal); color: #fff; cursor: pointer;
+  box-shadow: 0 4px 14px rgba(56,70,77,0.28);
+  transition: transform .15s ease, background .15s ease;
+}
+.sigtap-flutuante-botao svg { width: 24px; height: 24px; }
+.sigtap-flutuante-botao:hover { background: var(--cor-teal-escuro); transform: translateY(-2px); }
+.sigtap-flutuante-botao:focus-visible { outline: 3px solid var(--cor-laranja-claro); outline-offset: 2px; }
+.sigtap-flutuante-botao.ativo { background: var(--cor-teal-escuro); }
+.sigtap-flutuante {
+  position: fixed; right: 20px; bottom: 78px; z-index: 400;
+  width: min(1000px, calc(100vw - 40px)); max-height: calc(100vh - 110px);
+  display: flex; flex-direction: column;
+  background: var(--cor-fundo-claro); border: 1px solid var(--cor-borda); border-radius: 12px;
+  box-shadow: 0 12px 36px rgba(56,70,77,0.30); overflow: hidden;
+}
+.sigtap-flutuante[hidden] { display: none; }
+.sigtap-flutuante-cabecalho {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 14px; background: var(--cor-branco); border-bottom: 1px solid var(--cor-borda);
+}
+.sigtap-flutuante-cabecalho .btn { width: auto; margin: 0; }
+.sigtap-flutuante-cabecalho svg { width: 18px; height: 18px; }
+.sigtap-flutuante-corpo { overflow: auto; padding: 14px; }
+@media (max-width: 640px) {
+  .sigtap-flutuante { right: 8px; left: 8px; width: auto; bottom: 72px; max-height: calc(100vh - 90px); }
+  .sigtap-flutuante-botao { right: 12px; bottom: 12px; }
+}
+@media print {
+  .sigtap-flutuante-botao, .sigtap-flutuante { display: none !important; }
+}

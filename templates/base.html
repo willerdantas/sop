@@ -147,7 +147,31 @@
   </div>
 </div>
 
+{# Aba flutuante (canto inferior direito): consulta SIGTAP, a mesma de
+   Cadastros > Procedimentos. So para quem acessa Procedimentos e fora da
+   propria pagina Procedimentos (que ja mostra a consulta). #}
+{% set aba_sigtap = 'procedimentos' in paginas_permitidas and active_page != 'procedimentos' %}
+{% if aba_sigtap %}
+<button type="button" class="sigtap-flutuante-botao" id="btn-sigtap-flutuante"
+        aria-expanded="false" aria-controls="sigtap-flutuante"
+        title="Consulta de procedimentos (SIGTAP)" aria-label="Consulta de procedimentos (SIGTAP)">
+  {{ icons.icone('file-text') }}
+</button>
+<section class="sigtap-flutuante" id="sigtap-flutuante" role="dialog" aria-label="Consulta de procedimentos (SIGTAP)" hidden>
+  <div class="sigtap-flutuante-cabecalho">
+    <strong>Procedimentos (SIGTAP)</strong>
+    <button type="button" class="btn btn-ghost btn-sm" id="btn-sigtap-flutuante-fechar" aria-label="Fechar a consulta">{{ icons.icone('x') }}</button>
+  </div>
+  <div class="sigtap-flutuante-corpo">
+    {% include "_consulta_sigtap.html" %}
+  </div>
+</section>
+{% endif %}
+
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+{% if aba_sigtap or active_page == 'procedimentos' %}
+<script src="{{ url_for('static', filename='js/sigtap.js') }}"></script>
+{% endif %}
 {% block scripts_extra %}{% endblock %}
 </body>
 </html>
