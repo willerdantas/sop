@@ -757,9 +757,15 @@
                   <th>Código SIGTAP</th>
                   <th>Descrição</th>
                   <th>Quantidade</th>
-                  <th>Profissional</th>
+                  {# Procedimento Cirurgico: o profissional e o cirurgiao, com o anestesista ao lado. #}
+                  <th>{{ 'Cirurgião' if tipo_proc == 'cirurgico' else 'Profissional' }}</th>
                   <th>CNS</th>
                   <th>CBO</th>
+                  {% if tipo_proc == 'cirurgico' %}
+                  <th>Anestesista</th>
+                  <th>CNS</th>
+                  <th>CBO</th>
+                  {% endif %}
                   <th>Ações</th>
                 </tr>
               </thead>
@@ -774,13 +780,20 @@
                   <td>{{ p.profissional }}</td>
                   <td>{{ p.profissional_cns or "-" }}</td>
                   <td>{{ p.profissional_cbo or "-" }}</td>
+                  {% if tipo_proc == 'cirurgico' %}
+                  <td>{{ p.anestesista or "-" }}</td>
+                  <td>{{ p.anestesista_cns or "-" }}</td>
+                  <td>{{ p.anestesista_cbo or "-" }}</td>
+                  {% endif %}
                   <td class="acoes-linha">
                     {% if prontuario.status_atual not in ('finalizado', 'nac') %}
                     <button type="button" class="acao-edicao btn btn-outline btn-sm btn-editar-procedimento"
                             data-procedimento='{{ {"id": p.id, "data_iso": p.data_iso, "codigo": p.codigo, "descricao": p.descricao,
                                                    "quantidade": p.quantidade, "tipo": p.tipo, "isn_profissional": p.isn_profissional,
                                                    "profissional": p.profissional, "profissional_cns": p.profissional_cns,
-                                                   "profissional_cbo": p.profissional_cbo} | tojson }}'>Editar</button>
+                                                   "profissional_cbo": p.profissional_cbo, "isn_anestesista": p.isn_anestesista,
+                                                   "anestesista": p.anestesista, "anestesista_cns": p.anestesista_cns,
+                                                   "anestesista_cbo": p.anestesista_cbo} | tojson }}'>Editar</button>
                     <button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-procedimento" data-item-id="{{ p.id }}">Excluir</button>
                     {% else %}
                     -
@@ -788,7 +801,7 @@
                   </td>
                 </tr>
                 {% else %}
-                <tr class="linha-sem-procedimento"><td colspan="8" class="vazio-estado">Nenhum {{ rotulo_proc | lower if tipo_proc != 'geral' else 'procedimento' }} incluído neste período.</td></tr>
+                <tr class="linha-sem-procedimento"><td colspan="{{ 11 if tipo_proc == 'cirurgico' else 8 }}" class="vazio-estado">Nenhum {{ rotulo_proc | lower if tipo_proc != 'geral' else 'procedimento' }} incluído neste período.</td></tr>
                 {% endfor %}
               </tbody>
             </table>
@@ -986,7 +999,7 @@
           <div id="resultados-procedimento" class="texto-suave" style="margin-top:6px; max-height:180px; overflow-y:auto;"></div>
         </div>
         <div class="campo campo-medico" data-tipo="procedimento" data-busca="/api/profissionais/buscar" style="grid-column: 1 / -1;">
-          <label for="profissional-procedimento">Profissional *</label>
+          <label for="profissional-procedimento" id="label-profissional-procedimento">Profissional *</label>
           <input type="text" id="profissional-procedimento" class="input-busca-medico" data-isn="" autocomplete="off"
                  placeholder="Busque por nome ou número do conselho" required>
           <div class="resultados-medico" hidden></div>
@@ -998,6 +1011,22 @@
         <div class="campo">
           <label for="cbo-procedimento">CBO</label>
           <input type="text" id="cbo-procedimento" disabled style="background:#F3F5F6;" title="Informado em Cadastros &gt; Profissionais">
+        </div>
+        {# Anestesista: so no Procedimento Cirurgico (opcional). #}
+        <div class="campo campo-medico campo-anestesista" data-tipo="anestesista" data-busca="/api/profissionais/buscar"
+             style="grid-column: 1 / -1;" hidden>
+          <label for="profissional-anestesista">Anestesista</label>
+          <input type="text" id="profissional-anestesista" class="input-busca-medico" data-isn="" autocomplete="off"
+                 placeholder="Busque por nome ou número do conselho">
+          <div class="resultados-medico" hidden></div>
+        </div>
+        <div class="campo campo-anestesista" hidden>
+          <label for="cns-anestesista">CNS</label>
+          <input type="text" id="cns-anestesista" disabled style="background:#F3F5F6;" title="Informado em Cadastros &gt; Profissionais">
+        </div>
+        <div class="campo campo-anestesista" hidden>
+          <label for="cbo-anestesista">CBO</label>
+          <input type="text" id="cbo-anestesista" disabled style="background:#F3F5F6;" title="Informado em Cadastros &gt; Profissionais">
         </div>
         <div class="campo">
           <label>Quantidade</label>

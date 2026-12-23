@@ -433,6 +433,7 @@ document.addEventListener("DOMContentLoaded", () => {
         inputProf.dataset.isn = p.isn_profissional;
         mostrarCadastroMedico("procedimento", p.isn_profissional, { cns: p.profissional_cns, cbo: p.profissional_cbo });
       }
+      prepararCamposCirurgico(tipo, p);
       document.getElementById("input-quantidade-procedimento").value = p.quantidade || 1;
       const salvar = document.getElementById("btn-salvar-procedimento");
       if (salvar) salvar.textContent = "Salvar";
@@ -451,6 +452,7 @@ document.addEventListener("DOMContentLoaded", () => {
       limparBuscaMedico(document.getElementById("profissional-procedimento"));
       document.getElementById("input-competencia-procedimento").value = btnProcedimento.dataset.competencia;
       const tipo = btnProcedimento.dataset.tipo || "geral";
+      prepararCamposCirurgico(tipo, {});
       const campoTipo = document.getElementById("input-tipo-procedimento");
       if (campoTipo) campoTipo.value = tipo;
       const tituloModal = document.getElementById("titulo-modal-incluir-procedimento");
@@ -525,14 +527,21 @@ document.addEventListener("DOMContentLoaded", () => {
       alert("Selecione um procedimento na lista de resultados.");
       return;
     }
+    const tipo = (document.getElementById("input-tipo-procedimento") || {}).value || "geral";
     const isnProfissional = document.getElementById("profissional-procedimento").dataset.isn;
     if (!isnProfissional) {
-      alert("Selecione o profissional na lista de resultados.");
+      alert(`Selecione o ${tipo === "cirurgico" ? "cirurgião" : "profissional"} na lista de resultados.`);
+      return;
+    }
+    // Anestesista (so cirurgico, opcional): digitado sem escolher nao vale.
+    const inputAnest = document.getElementById("profissional-anestesista");
+    if (tipo === "cirurgico" && inputAnest && inputAnest.value.trim() && !inputAnest.dataset.isn) {
+      alert("Selecione o anestesista na lista de resultados (ou apague o campo).");
+      inputAnest.focus();
       return;
     }
     const botao = ev.target.querySelector('button[type="submit"]');
     const competencia = document.getElementById("input-competencia-procedimento").value;
-    const tipo = (document.getElementById("input-tipo-procedimento") || {}).value || "geral";
     if (botao) botao.disabled = true;
     const idEdicao = (document.getElementById("input-procedimento-id") || {}).value || "";
     try {
@@ -546,6 +555,7 @@ document.addEventListener("DOMContentLoaded", () => {
           quantidade: document.getElementById("input-quantidade-procedimento").value || 1,
           data: document.getElementById("input-data-procedimento").value,
           tipo,
+          isn_anestesista: tipo === "cirurgico" && inputAnest ? (inputAnest.dataset.isn || null) : null,
         }),
       });
       if (idEdicao) {
@@ -721,6 +731,26 @@ function tbodyProcedimentos(competencia, tipo = "geral") {
     .find((tb) => tb.dataset.competencia === competencia && (tb.dataset.tipo || "geral") === tipo) || null;
 }
 
+/** Procedimento Cirurgico: o profissional vira "Cirurgiao" e aparece o
+ * anestesista (opcional, com CNS e CBO); nas outras secoes, escondido e vazio.
+ * p: o procedimento em edicao ({} ao incluir). */
+function prepararCamposCirurgico(tipo, p) {
+  const cirurgico = tipo === "cirurgico";
+  const label = document.getElementById("label-profissional-procedimento");
+  if (label) label.textContent = cirurgico ? "Cirurgião *" : "Profissional *";
+  const inputProf = document.getElementById("profissional-procedimento");
+  if (inputProf) inputProf.placeholder = `Busque ${cirurgico ? "o cirurgião " : ""}por nome ou número do conselho`;
+  document.querySelectorAll(".campo-anestesista").forEach((el) => { el.hidden = !cirurgico; });
+  const inputAnest = document.getElementById("profissional-anestesista");
+  if (!inputAnest) return;
+  limparBuscaMedico(inputAnest);
+  if (cirurgico && p.isn_anestesista) {
+    inputAnest.value = p.anestesista || "";
+    inputAnest.dataset.isn = p.isn_anestesista;
+    mostrarCadastroMedico("anestesista", p.isn_anestesista, { cns: p.anestesista_cns, cbo: p.anestesista_cbo });
+  }
+}
+
 const ROTULO_PROCEDIMENTO_POR_TIPO = {
   cirurgico: "Procedimento Cirúrgico",
   clinico: "Procedimento Clínico",
@@ -733,6 +763,8 @@ function dadosEdicaoProcedimento(p) {
     id: p.id, data_iso: p.data_iso || "", codigo: p.codigo, descricao: p.descricao, quantidade: p.quantidade,
     tipo: p.tipo, isn_profissional: p.isn_profissional, profissional: p.profissional,
     profissional_cns: p.profissional_cns, profissional_cbo: p.profissional_cbo,
+    isn_anestesista: p.isn_anestesista, anestesista: p.anestesista,
+    anestesista_cns: p.anestesista_cns, anestesista_cbo: p.anestesista_cbo,
   };
 }
 
@@ -753,7 +785,7 @@ function atualizarContadorProcedimentos(tbody) {
   if (total && vazio) vazio.remove();
   if (!total && !vazio) {
     tbody.insertAdjacentHTML("beforeend",
-      `<tr class="linha-sem-procedimento"><td colspan="8" class="vazio-estado">${esc(VAZIO_PROCEDIMENTO_POR_TIPO[tipo] || VAZIO_PROCEDIMENTO_POR_TIPO.geral)}</td></tr>`);
+      `<tr class="linha-sem-procedimento"><td colspan="${tipo === "cirurgico" ? 11 : 8}" class="vazio-estado">${esc(VAZIO_PROCEDIMENTO_POR_TIPO[tipo] || VAZIO_PROCEDIMENTO_POR_TIPO.geral)}</td></tr>`);
   }
 }
 
@@ -777,6 +809,10 @@ function inserirLinhaProcedimento(p, competencia, tipo) {
       <td>${esc(p.profissional)}</td>
       <td>${esc(p.profissional_cns || "-")}</td>
       <td>${esc(p.profissional_cbo || "-")}</td>
+      ${(tbody.dataset.tipo || "geral") === "cirurgico" ? `
+      <td>${esc(p.anestesista || "-")}</td>
+      <td>${esc(p.anestesista_cns || "-")}</td>
+      <td>${esc(p.anestesista_cbo || "-")}</td>` : ""}
       <td class="acoes-linha">${podeEditar
         ? `<button type="button" class="acao-edicao btn btn-outline btn-sm btn-editar-procedimento"
                    data-procedimento="${esc(JSON.stringify(dadosEdicaoProcedimento(p)))}">Editar</button>
@@ -1041,31 +1077,74 @@ function configurarAih() {
   document.addEventListener("input", (ev) => {
     if (ev.target.id === "aih-numero") ev.target.value = ev.target.value.replace(/\D/g, "");
   });
-  // CID principal: busca no CID10 do sistema hospitalar (/api/cid10/buscar).
+  // CID principal: so os CIDs permitidos pelo procedimento da AIH no modal
+  // (realizado; sem ele, o solicitado), na competencia da internacao da AIH
+  // (/api/cid10/permitidos). Sem essa lista (sem procedimento, procedimento
+  // sem CID na SIGTAP ou SIGTAP fora), busca em todo o CID10 (/api/cid10/buscar).
+  const itemCidAih = (c) => `
+    <div class="item-resultado-cid-aih" data-isn="${esc(c.isn_cid10)}" data-rotulo="${esc(`${c.cod_cid10} - ${c.dsc_cid10 || ""}`)}"
+         tabindex="0" style="padding:6px 0; cursor:pointer; border-bottom:1px solid var(--cor-borda);">
+      <strong>${esc(c.cod_cid10)}</strong> - ${esc(c.dsc_cid10 || "")}
+    </div>`;
+  const procedimentoDaAih = () => {
+    for (const campo of ["realizado", "solicitado"]) {
+      const codigo = (document.getElementById(`aih-proc-${campo}`) || {}).value;
+      if (codigo) {
+        return { codigo, rotulo: (document.getElementById(`aih-proc-${campo}-busca`) || {}).value || codigo };
+      }
+    }
+    return null;
+  };
+  const AVISO_SEM_LISTA = {
+    sem_procedimento: "AIH sem procedimento: busca em todos os CIDs.",
+    sem_lista: "Procedimento sem lista de CIDs na SIGTAP: busca em todos os CIDs.",
+    sigtap_indisponivel: "SIGTAP indisponível: busca em todos os CIDs.",
+  };
   let timerCidAih;
-  document.addEventListener("input", (ev) => {
-    if (ev.target.id !== "aih-cid-busca") return;
-    document.getElementById("aih-cid").value = "";
+  const buscarCidAih = (busca) => {
     const resultados = document.getElementById("aih-cid-resultados");
     clearTimeout(timerCidAih);
-    const termo = ev.target.value.trim();
-    if (termo.length < 2) {
-      resultados.innerHTML = "";
-      return;
-    }
     timerCidAih = setTimeout(async () => {
+      const termo = busca.value.trim();
+      const proc = procedimentoDaAih();
+      const atual = () => busca.value.trim() === termo;
       try {
+        let motivo = "sem_procedimento";
+        if (proc) {
+          const params = new URLSearchParams({ procedimento: proc.codigo, q: termo });
+          const competencia = (document.getElementById("aih-data-internacao").value || "").slice(0, 7).replace("-", "");
+          if (competencia) params.set("competencia", competencia);
+          const dados = await apiFetchMaisRecente("busca-cid-aih", `/api/cid10/permitidos?${params}`);
+          if (!dados || !atual()) return;
+          if (dados.restrito) {
+            resultados.innerHTML = `<div class="texto-suave" style="padding:4px 0;"><strong>CIDs permitidos pelo procedimento ${esc(proc.rotulo)}</strong></div>`
+              + (dados.itens.length ? dados.itens.map(itemCidAih).join("") : "<div>Nenhum CID permitido encontrado.</div>")
+              + (dados.mais ? `<div style="padding:6px 0;">Mostrando ${dados.itens.length}. Digite para refinar.</div>` : "");
+            return;
+          }
+          motivo = dados.motivo || "sem_lista";
+        }
+        if (termo.length < 2) {
+          resultados.innerHTML = `<div class="texto-suave" style="padding:4px 0;">${esc(AVISO_SEM_LISTA[motivo] || "")}</div>`;
+          return;
+        }
         const lista = await apiFetchMaisRecente("busca-cid-aih", `/api/cid10/buscar?q=${encodeURIComponent(termo)}`);
-        if (!lista || ev.target.value.trim() !== termo) return;
-        resultados.innerHTML = lista.length ? lista.map((c) => `
-          <div class="item-resultado-cid-aih" data-isn="${esc(c.isn_cid10)}" data-rotulo="${esc(`${c.cod_cid10} - ${c.dsc_cid10 || ""}`)}"
-               tabindex="0" style="padding:6px 0; cursor:pointer; border-bottom:1px solid var(--cor-borda);">
-            <strong>${esc(c.cod_cid10)}</strong> - ${esc(c.dsc_cid10 || "")}
-          </div>`).join("") : "<div>Nenhum CID10 encontrado.</div>";
+        if (!lista || !atual()) return;
+        resultados.innerHTML = `<div class="texto-suave" style="padding:4px 0;">${esc(AVISO_SEM_LISTA[motivo] || "")}</div>`
+          + (lista.length ? lista.map(itemCidAih).join("") : "<div>Nenhum CID10 encontrado.</div>");
       } catch (e) {
         resultados.innerHTML = `<div>Erro: ${esc(e.message)}</div>`;
       }
     }, 300);
+  };
+  document.addEventListener("input", (ev) => {
+    if (ev.target.id !== "aih-cid-busca") return;
+    document.getElementById("aih-cid").value = "";
+    buscarCidAih(ev.target);
+  });
+  document.addEventListener("focusin", (ev) => {
+    // Ao entrar no campo vazio, ja mostra a lista dos CIDs permitidos.
+    if (ev.target.id === "aih-cid-busca" && !ev.target.value.trim()) buscarCidAih(ev.target);
   });
   const escolherCidAih = (ev) => {
     const item = ev.target.closest && ev.target.closest(".item-resultado-cid-aih");
@@ -1219,7 +1298,7 @@ function configurarResponsaveis() {
         if (!medicos || input.value.trim() !== termo || input.dataset.isn) return;
         mostrar(medicos.length
           ? medicos.map((m) => `<div class="item-resultado-medico" tabindex="0" data-isn="${esc(m.isn_profissional)}" data-cns="${esc(m.cns || "")}" data-cbo="${esc(m.cbo || "")}">${esc(m.rotulo)}</div>`).join("")
-          : `<div>${tipo === "procedimento" ? "Nenhum profissional encontrado." : "Nenhum médico com CRM encontrado."}</div>`);
+          : `<div>${["procedimento", "anestesista"].includes(tipo) ? "Nenhum profissional encontrado." : "Nenhum médico com CRM encontrado."}</div>`);
       } catch (e) {
         mostrar(`<div>Erro: ${esc(e.message)}</div>`);
       }

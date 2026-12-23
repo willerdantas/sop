@@ -574,3 +574,11 @@ ALTER TABLE prontuario_aihs
 -- CID principal da AIH (Analisar, Contas Medicas): isn_cid10 do CID10 do
 -- sistema hospitalar escolhido na AIH (NULL = CID principal da internacao).
 ALTER TABLE prontuario_aihs ADD COLUMN IF NOT EXISTS cid_principal_isn INTEGER;
+
+-- Anestesista do Procedimento Cirurgico (opcional; o profissional dessa
+-- secao aparece como "Cirurgiao"). Nome e conselho copiados do sistema
+-- hospitalar; CNS e CBO vem de profissionais_complemento.
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS isn_anestesista BIGINT;
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_nome VARCHAR(200);
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_conselho VARCHAR(30);
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_num_conselho VARCHAR(30);

@@ -2581,6 +2581,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_editar_quantidade_prescricao_resumo": ("contas_medicas",),
     "api_editar_quantidade_evolucao_resumo": ("contas_medicas",),
     "api_buscar_cid10": ("contas_medicas",),
+    "api_cids_permitidos_procedimento": ("contas_medicas",),
     "api_editar_cid_prontuario": ("contas_medicas",),
     "api_incluir_aih_prontuario": ("contas_medicas",),
     "api_editar_aih_prontuario": ("contas_medicas",),
@@ -4849,6 +4850,46 @@ def register_routes(app):
             return resposta_consulta_lenta("CID10", exc)
         return jsonify(linhas)
 
+    LIMITE_CIDS_PERMITIDOS = 50
+
+    @app.route("/api/cid10/permitidos", methods=["GET"])
+    @login_required
+    def api_cids_permitidos_procedimento():
+        """CIDs do CID10 do sistema hospitalar permitidos pelo procedimento
+        (rl_procedimento_cid da SIGTAP, na competencia AAAAMM), filtrados
+        por codigo ou descricao (q, opcional): a lista do CID da AIH ao
+        editar. "I21" na SIGTAP traz I21 e as subcategorias I21.x.
+        restrito=False quando nao ha lista (sem procedimento, procedimento
+        sem CID na SIGTAP ou SIGTAP indisponivel): a tela usa a busca geral."""
+        codigo = re.sub(r"\D", "", request.args.get("procedimento") or "")
+        competencia = re.sub(r"\D", "", request.args.get("competencia") or "")[:6] or None
+        termo = v.termo_busca(request.args.get("q")) or ""
+        if len(codigo) != 10:
+            return jsonify({"restrito": False, "itens": [], "motivo": "sem_procedimento"})
+        try:
+            permitidos = sigtap.cids_permitidos([(codigo, competencia)]).get((codigo, competencia))
+        except (db.BancoIndisponivel, sigtap.SigtapIndisponivel, psycopg2.Error):
+            return jsonify({"restrito": False, "itens": [], "motivo": "sigtap_indisponivel"})
+        if not permitidos:
+            return jsonify({"restrito": False, "itens": [], "motivo": "sem_lista"})
+        norm = "upper(regexp_replace(cod_cid10, '[^0-9A-Za-z]', '', 'g'))"
+        termo_norm = re.sub(r"[^0-9A-Z]", "", termo.upper())
+        try:
+            linhas = db.query_integra(
+                f"""SELECT isn_cid10, cod_cid10, dsc_cid10 FROM t_cid10
+                    WHERE {norm} LIKE ANY(%s)
+                      AND (%s = '' OR cod_cid10 ILIKE %s OR dsc_cid10 ILIKE %s
+                           OR (%s <> '' AND {norm} LIKE %s))
+                    ORDER BY cod_cid10 LIMIT %s""",
+                (sorted(f"{p}%" for p in permitidos), termo, f"%{termo}%", f"%{termo}%",
+                 termo_norm, f"{termo_norm}%", LIMITE_CIDS_PERMITIDOS + 1))
+        except ERROS_TABELA_OPCIONAL as exc:
+            return resposta_tabela_indisponivel("CID10", exc)
+        except ERROS_INTEGRA_LENTO as exc:
+            return resposta_consulta_lenta("CID10", exc)
+        return jsonify({"restrito": True, "itens": linhas[:LIMITE_CIDS_PERMITIDOS],
+                        "mais": len(linhas) > LIMITE_CIDS_PERMITIDOS, "total_permitidos": len(permitidos)})
+
     @app.route("/api/prontuarios/<int:prontuario_id>/cid/<tipo>", methods=["PUT"])
     @login_required
     def api_editar_cid_prontuario(prontuario_id, tipo):
@@ -6135,10 +6176,14 @@ def register_routes(app):
                       pp.isn_profissional,
                       pp.profissional_nome, pp.profissional_conselho, pp.profissional_num_conselho,
                       pc.cns AS profissional_cns, pc.cbo AS profissional_cbo,
+                      pp.isn_anestesista,
+                      pp.anestesista_nome, pp.anestesista_conselho, pp.anestesista_num_conselho,
+                      pa.cns AS anestesista_cns, pa.cbo AS anestesista_cbo,
                       u.nome AS usuario_nome
                FROM prontuario_procedimentos pp
                LEFT JOIN usuarios u ON u.id = pp.usuario_id
                LEFT JOIN profissionais_complemento pc ON pc.isn_profissional = pp.isn_profissional
+               LEFT JOIN profissionais_complemento pa ON pa.isn_profissional = pp.isn_anestesista
                WHERE pp.prontuario_id = %s""" + filtro + """
                ORDER BY pp.data DESC NULLS LAST, pp.criado_em DESC""",
             (prontuario_id, item_id) if item_id else (prontuario_id,)
@@ -6150,6 +6195,10 @@ def register_routes(app):
             r["data_iso"] = r["data"].isoformat() if r["data"] else ""
             r["profissional"] = profissional_br(
                 r["profissional_nome"], r["profissional_conselho"], r["profissional_num_conselho"])
+            # Anestesista: so no Procedimento Cirurgico (opcional).
+            r["anestesista"] = profissional_br(
+                r["anestesista_nome"], r["anestesista_conselho"], r["anestesista_num_conselho"]
+            ) if r["isn_anestesista"] else ""
         return rows
 
     @app.route("/api/prontuarios/<int:prontuario_id>/procedimentos", methods=["GET"])
@@ -6177,16 +6226,27 @@ def register_routes(app):
         tipo = str(data.get("tipo") or "").strip() or "geral"
         if tipo not in dict(TIPOS_PROCEDIMENTO):
             return None, (jsonify({"erro": "tipo de procedimento invalido"}), 400)
-        isn_profissional = v.inteiro(data.get("isn_profissional"), "profissional", obrigatorio=True, minimo=1)
-        try:
-            profissional = db.query_integra(SQL_PROFISSIONAIS + " AND p.isn_usuario = %s LIMIT 1",
-                                            (isn_profissional,), fetchone=True)
-        except ERROS_TABELA_OPCIONAL as exc:
-            return None, resposta_tabela_indisponivel("Profissionais", exc)
-        except ERROS_INTEGRA_LENTO as exc:
-            return None, resposta_consulta_lenta("Profissionais", exc)
-        if not profissional:
-            return None, (jsonify({"erro": "profissional nao encontrado no sistema hospitalar"}), 400)
+        rotulo_prof = "cirurgiao" if tipo == "cirurgico" else "profissional"
+        isn_profissional = v.inteiro(data.get("isn_profissional"), rotulo_prof, obrigatorio=True, minimo=1)
+        # Anestesista: so no Procedimento Cirurgico, opcional. Nas outras
+        # secoes fica vazio.
+        isn_anestesista = (v.inteiro(data.get("isn_anestesista"), "anestesista", minimo=1)
+                           if tipo == "cirurgico" else None)
+        encontrados = {}
+        for isn, rotulo in ((isn_profissional, rotulo_prof), (isn_anestesista, "anestesista")):
+            if isn is None:
+                continue
+            try:
+                encontrados[rotulo] = db.query_integra(SQL_PROFISSIONAIS + " AND p.isn_usuario = %s LIMIT 1",
+                                                       (isn,), fetchone=True)
+            except ERROS_TABELA_OPCIONAL as exc:
+                return None, resposta_tabela_indisponivel("Profissionais", exc)
+            except ERROS_INTEGRA_LENTO as exc:
+                return None, resposta_consulta_lenta("Profissionais", exc)
+            if not encontrados[rotulo]:
+                return None, (jsonify({"erro": f"{rotulo} nao encontrado no sistema hospitalar"}), 400)
+        profissional = encontrados[rotulo_prof]
+        anestesista = encontrados.get("anestesista") or {}
         # Valida na SIGTAP da competencia da data (AAAA-MM -> AAAAMM; se ela
         # nao estiver carregada no banco de procedimentos, na mais recente).
         resposta = _resposta_sigtap(lambda: sigtap.procedimento(codigo, competencia.replace("-", "")) or {})
@@ -6198,7 +6258,10 @@ def register_routes(app):
         return {"codigo": proc["codigo"], "descricao": (proc["nome"] or "")[:255], "quantidade": quantidade,
                 "competencia": competencia, "tipo": tipo, "isn_profissional": isn_profissional,
                 "profissional_nome": profissional["nome"], "profissional_conselho": profissional["conselho"],
-                "profissional_num_conselho": profissional["numero_conselho"], "data": data_proc}, None
+                "profissional_num_conselho": profissional["numero_conselho"], "data": data_proc,
+                "isn_anestesista": isn_anestesista, "anestesista_nome": anestesista.get("nome"),
+                "anestesista_conselho": anestesista.get("conselho"),
+                "anestesista_num_conselho": anestesista.get("numero_conselho")}, None
 
     @app.route("/api/prontuarios/<int:prontuario_id>/procedimentos/<int:item_id>", methods=["PUT"])
     @login_required
@@ -6218,11 +6281,15 @@ def register_routes(app):
             """UPDATE prontuario_procedimentos
                SET codigo_sigtap = %s, descricao_sigtap = %s, quantidade = %s, competencia = %s, tipo = %s,
                    isn_profissional = %s, profissional_nome = %s, profissional_conselho = %s,
-                   profissional_num_conselho = %s, data = %s
+                   profissional_num_conselho = %s, data = %s,
+                   isn_anestesista = %s, anestesista_nome = %s, anestesista_conselho = %s,
+                   anestesista_num_conselho = %s
                WHERE id = %s AND prontuario_id = %s""",
             (campos["codigo"], campos["descricao"], campos["quantidade"], campos["competencia"], campos["tipo"],
              campos["isn_profissional"], campos["profissional_nome"], campos["profissional_conselho"],
-             campos["profissional_num_conselho"], campos["data"], item_id, prontuario_id))
+             campos["profissional_num_conselho"], campos["data"],
+             campos["isn_anestesista"], campos["anestesista_nome"], campos["anestesista_conselho"],
+             campos["anestesista_num_conselho"], item_id, prontuario_id))
         item = procedimentos_do_prontuario(prontuario_id, item_id)[0]
         item["bloco"] = chave_bloco_da_data(periodos_aih_prontuario(atual), campos["data"])
         return jsonify({"ok": True, "procedimento": item})
@@ -6239,11 +6306,14 @@ def register_routes(app):
         novo = db.execute(
             """INSERT INTO prontuario_procedimentos
                    (prontuario_id, codigo_sigtap, descricao_sigtap, quantidade, usuario_id, competencia, tipo,
-                    isn_profissional, profissional_nome, profissional_conselho, profissional_num_conselho, data)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                    isn_profissional, profissional_nome, profissional_conselho, profissional_num_conselho, data,
+                    isn_anestesista, anestesista_nome, anestesista_conselho, anestesista_num_conselho)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (prontuario_id, campos["codigo"], campos["descricao"], campos["quantidade"], session["usuario_id"],
              campos["competencia"], campos["tipo"], campos["isn_profissional"], campos["profissional_nome"],
-             campos["profissional_conselho"], campos["profissional_num_conselho"], campos["data"])
+             campos["profissional_conselho"], campos["profissional_num_conselho"], campos["data"],
+             campos["isn_anestesista"], campos["anestesista_nome"], campos["anestesista_conselho"],
+             campos["anestesista_num_conselho"])
         )
         data_proc = campos["data"]
         # Devolve o item como a lista o mostra, com a AIH (bloco) em que ele

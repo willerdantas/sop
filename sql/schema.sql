@@ -630,6 +630,12 @@ ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS isn_profissional B
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_nome VARCHAR(200);
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_conselho VARCHAR(30);
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_num_conselho VARCHAR(30);
+-- Anestesista do Procedimento Cirurgico (opcional; o profissional dessa secao
+-- e o cirurgiao). Mesma regra: nome/conselho copiados, CNS/CBO do complemento.
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS isn_anestesista BIGINT;
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_nome VARCHAR(200);
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_conselho VARCHAR(30);
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_num_conselho VARCHAR(30);
 
 -- OPMS utilizadas no prontuario (Analisar de Contas Medicas, abaixo de
 -- Procedimentos). Dados buscados pelo lote no banco de materiais e
