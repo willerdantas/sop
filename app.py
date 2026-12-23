@@ -1906,8 +1906,10 @@ def anexar_quantidade_maxima_exames(competencias, prontuario):
     """Resumo de Exames (Analisar, Contas Medicas): em cada exame, o codigo
     SIGTAP do nome (codigo_sigtap), a Quantidade Maxima do procedimento na
     SIGTAP (quantidade_maxima, competencia do inicio da AIH; sem AIH, da
-    internacao) e acima_maximo (quantidade maior que a maxima). Uma consulta
-    por codigo/competencia; SIGTAP fora do ar = sem alerta."""
+    internacao) e acima_maximo: a soma das quantidades de todos os exames do
+    bloco com o mesmo codigo (nomes diferentes, mesmo codigo) maior que a
+    maxima. Uma consulta por codigo/competencia; SIGTAP fora do ar = sem
+    alerta."""
     pedidos = set()
     for comp in competencias:
         inicio = (comp.get("aih") or {}).get("inicio") or _so_data((prontuario or {}).get("data_internacao"))
@@ -1928,11 +1930,22 @@ def anexar_quantidade_maxima_exames(competencias, prontuario):
         except (db.BancoIndisponivel, sigtap.SigtapIndisponivel, psycopg2.Error):
             maximos = {}
     for comp in competencias:
+        # Exames com nomes diferentes e o mesmo codigo contam juntos (soma
+        # dentro do bloco/AIH, mesmo em classificacoes diferentes).
+        por_codigo = {}
+        for grupo in comp.get("resumo_exames") or []:
+            for ex in grupo["exames"]:
+                if ex["codigo_sigtap"]:
+                    por_codigo.setdefault(ex["codigo_sigtap"], []).append(ex)
         for grupo in comp.get("resumo_exames") or []:
             for ex in grupo["exames"]:
                 maximo = maximos.get((ex["codigo_sigtap"], ex.pop("_competencia_sigtap"))) if ex["codigo_sigtap"] else None
+                mesmos = por_codigo.get(ex["codigo_sigtap"], [ex])
+                total = sum(e.get("quantidade") or 0 for e in mesmos)
                 ex["quantidade_maxima"] = maximo
-                ex["acima_maximo"] = maximo is not None and (ex.get("quantidade") or 0) > maximo
+                ex["exames_mesmo_codigo"] = len(mesmos)
+                ex["quantidade_total_codigo"] = total
+                ex["acima_maximo"] = maximo is not None and total > maximo
     return competencias
 
 

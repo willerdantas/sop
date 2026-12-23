@@ -219,11 +219,21 @@ document.addEventListener("DOMContentLoaded", () => {
   // (data-ajustada="1") e apagar o campo volta a usar a soma.
   // Resumo de Exames: exclamacao vermelha quando a quantidade passa da
   // Quantidade Maxima do procedimento (data-maximo; vazio = sem maximo).
+  // Exames com nomes diferentes e o mesmo codigo SIGTAP somam juntos no
+  // bloco (AIH): todos os do codigo ganham ou perdem a exclamacao.
   document.addEventListener("input", (ev) => {
     const input = ev.target.closest && ev.target.closest(".input-quantidade-exame");
-    if (!input || input.dataset.maximo === undefined || input.dataset.maximo === "") return;
+    if (!input) return;
     const alerta = input.parentElement.querySelector(".alerta-quantidade-exame");
-    if (alerta) alerta.hidden = !((Number(input.value) || 0) > Number(input.dataset.maximo));
+    if (!alerta) return;
+    const bloco = input.closest('[id^="resumo-exames-"]') || document;
+    const mesmos = [...bloco.querySelectorAll(".alerta-quantidade-exame")]
+      .filter((a) => a.dataset.codigoSigtap === alerta.dataset.codigoSigtap);
+    const total = mesmos.reduce((soma, a) => {
+      const campo = a.parentElement.querySelector(".input-quantidade-exame");
+      return soma + (Number(campo ? campo.value : a.dataset.quantidade) || 0);
+    }, 0);
+    mesmos.forEach((a) => { a.hidden = !(total > Number(a.dataset.maximo)); });
   });
 
   document.addEventListener("input", (ev) => {

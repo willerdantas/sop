@@ -515,10 +515,16 @@
                       {% else %}
                       {{ ex.quantidade }}
                       {% endif %}
-                      {# Acima da Quantidade Maxima do procedimento (codigo SIGTAP entre parenteses no nome do exame). #}
+                      {# Acima da Quantidade Maxima do procedimento (codigo SIGTAP entre parenteses no nome do exame);
+                         exames com nomes diferentes e o mesmo codigo somam juntos no bloco. #}
                       {% if ex.quantidade_maxima is not none %}
+                      {% if ex.exames_mesmo_codigo and ex.exames_mesmo_codigo > 1 %}
+                      {% set msg_max = "Soma dos " ~ ex.exames_mesmo_codigo ~ " exames com o código " ~ ex.codigo_sigtap_formatado ~ " acima do máximo permitido (" ~ ex.quantidade_maxima ~ ") pelo procedimento" %}
+                      {% else %}
                       {% set msg_max = "Quantidade acima do máximo permitido (" ~ ex.quantidade_maxima ~ ") pelo procedimento " ~ ex.codigo_sigtap_formatado %}
-                      <span class="alerta-vermelho alerta-quantidade-exame" role="img" aria-label="{{ msg_max }}" title="{{ msg_max }}"{% if not ex.acima_maximo %} hidden{% endif %}>!</span>
+                      {% endif %}
+                      <span class="alerta-vermelho alerta-quantidade-exame" role="img" aria-label="{{ msg_max }}" title="{{ msg_max }}"
+                            data-codigo-sigtap="{{ ex.codigo_sigtap }}" data-maximo="{{ ex.quantidade_maxima }}" data-quantidade="{{ ex.quantidade or 0 }}"{% if not ex.acima_maximo %} hidden{% endif %}>!</span>
                       {% endif %}
                     </td>
                   </tr>
