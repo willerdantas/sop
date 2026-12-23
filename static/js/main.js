@@ -1393,3 +1393,178 @@ function mostrarErroParteAnalise(lugar, parte, mensagem) {
   caixa.append(texto, botao);
   lugar.appendChild(caixa);
 }
+
+/* ---------------------------------------------------------------
+ * Ordenacao das listas (abas do SOP e de Contas Medicas): uma seta ao lado
+ * de cada titulo de coluna; clicar ordena a lista por aquela coluna
+ * (crescente; clicar de novo, decrescente). Ordena a LISTA INTEIRA, nao so
+ * a pagina exibida:
+ * - listas paginadas no navegador: o renderizador passa a lista por
+ *   ordenarParaTela(tbodyId, lista, linhaFn) antes de paginar; o valor de
+ *   cada linha e o texto da celula da coluna, como aparece na tela;
+ * - lista paginada no servidor (Altas): a coluna tem data-campo-ordenacao e
+ *   o servidor ordena (paramsOrdenacao);
+ * - demais tabelas (buscas sem paginacao): reordena as linhas na tela.
+ * Vazios ("-") sempre no fim. Datas dd/mm/aa [hh:mm], tempos "12h 30min" e
+ * numeros sao comparados como valor; o resto como texto (sem diferenciar
+ * maiusculas/acentos, numeros dentro do texto em ordem numerica).
+ * --------------------------------------------------------------- */
+const _ORDENACAO = {};
+const _CHAVES_ORDENACAO = new WeakMap();
+const COLUNAS_SEM_ORDENACAO = /^(ações|relatórios)$/i;
+const SETA_ORDENACAO = {
+  nenhuma: '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="8 9 12 5 16 9"/><polyline points="8 15 12 19 16 15"/></svg>',
+  asc: '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="6 11 12 5 18 11"/></svg>',
+  desc: '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="6 13 12 19 18 13"/></svg>',
+};
+
+/** Valor comparavel do texto de uma celula (null = vazio). */
+function valorOrdenacao(texto) {
+  const t = String(texto ?? "").replace(/\s+/g, " ").trim();
+  if (!t || t === "-") return null;
+  if (/^sem pend[eê]ncia/i.test(t)) return { n: 0 }; // coluna Pendencias: "N aberta(s)" / "Sem pendencia"
+  let m = t.match(/^(\d{2})\/(\d{2})\/(\d{2}|\d{4})(?: (\d{2}):(\d{2}))?/);
+  if (m) {
+    const ano = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+    return { n: Date.UTC(ano, Number(m[2]) - 1, Number(m[1]), Number(m[4] || 0), Number(m[5] || 0)) };
+  }
+  m = t.match(/^(\d+)h (\d+)min/);
+  if (m) return { n: Number(m[1]) * 60 + Number(m[2]) };
+  m = t.match(/^-?\d+(?:,\d+)?(?=\s|$|[^\d/])/);
+  if (m) return { n: Number(m[0].replace(",", ".")) };
+  return { s: t };
+}
+
+/** Compara dois valores de valorOrdenacao: vazios no fim nos dois sentidos,
+ * numeros antes de textos. */
+function compararOrdenacao(a, b, direcao) {
+  if (a === null || b === null) return a === b ? 0 : (a === null ? 1 : -1);
+  let r;
+  if ("n" in a && "n" in b) r = a.n - b.n;
+  else if ("n" in a) r = -1;
+  else if ("n" in b) r = 1;
+  else r = a.s.localeCompare(b.s, "pt-BR", { numeric: true, sensitivity: "base" });
+  return r * direcao;
+}
+
+function textoCelulaOrdenacao(td) {
+  if (!td) return "";
+  return td.dataset.ordem !== undefined ? td.dataset.ordem : td.textContent;
+}
+
+/** Indice (na linha) da coluna de rotulo 'rotulo' da tabela do tbody: o
+ * cabecalho pode ganhar colunas depois (selecao em lote). */
+function indiceColunaOrdenacao(tbody, rotulo) {
+  const th = [...tbody.closest("table").querySelectorAll("thead th")]
+    .find((x) => x.dataset.rotuloOrdenacao === rotulo);
+  return th ? th.cellIndex : -1;
+}
+
+/** Lista (copia) na ordem escolhida para o tbody, ou a propria lista se
+ * nenhuma coluna foi escolhida. linhaFn(item) devolve o <tr> do item. */
+function ordenarParaTela(tbodyId, lista, linhaFn) {
+  const estado = _ORDENACAO[tbodyId];
+  const tbody = document.getElementById(tbodyId);
+  if (!estado || estado.campo || !tbody || !Array.isArray(lista)) return lista;
+  const indice = indiceColunaOrdenacao(tbody, estado.rotulo);
+  if (indice < 0) return lista;
+  const molde = document.createElement("template");
+  const chave = (item) => {
+    // Cache por item e coluna: as listas so mudam quando sao recarregadas.
+    let porItem = typeof item === "object" && item ? _CHAVES_ORDENACAO.get(item) : null;
+    const id = `${tbodyId}|${indice}`;
+    if (porItem && id in porItem) return porItem[id];
+    molde.innerHTML = `<table><tbody>${linhaFn(item)}</tbody></table>`;
+    const tr = molde.content.querySelector("tr");
+    const valor = valorOrdenacao(textoCelulaOrdenacao(tr && tr.cells[indice]));
+    if (typeof item === "object" && item) {
+      if (!porItem) { porItem = {}; _CHAVES_ORDENACAO.set(item, porItem); }
+      porItem[id] = valor;
+    }
+    return valor;
+  };
+  return lista.map((item, i) => ({ item, i, v: chave(item) }))
+    .sort((a, b) => compararOrdenacao(a.v, b.v, estado.direcao) || a.i - b.i)
+    .map((x) => x.item);
+}
+
+/** Parametros de ordenacao para listas ordenadas no servidor (Altas). */
+function paramsOrdenacao(tbodyId, params) {
+  const estado = _ORDENACAO[tbodyId];
+  if (estado && estado.campo) {
+    params.set("ordem", estado.campo);
+    params.set("direcao", estado.direcao === 1 ? "asc" : "desc");
+  }
+  return params;
+}
+
+/** Reordena as linhas ja exibidas (tabelas sem paginacao). */
+function ordenarLinhasNaTela(tbody) {
+  const estado = _ORDENACAO[tbody.id];
+  if (!estado) return;
+  const indice = indiceColunaOrdenacao(tbody, estado.rotulo);
+  const linhas = [...tbody.rows];
+  if (indice < 0 || linhas.length < 2 || linhas.some((tr) => tr.cells.length <= indice)) return;
+  linhas.map((tr, i) => ({ tr, i, v: valorOrdenacao(textoCelulaOrdenacao(tr.cells[indice])) }))
+    .sort((a, b) => compararOrdenacao(a.v, b.v, estado.direcao) || a.i - b.i)
+    .forEach((x) => tbody.appendChild(x.tr));
+}
+
+function atualizarSetasOrdenacao(tabela, tbodyId) {
+  const estado = _ORDENACAO[tbodyId];
+  tabela.querySelectorAll("thead th[data-rotulo-ordenacao]").forEach((th) => {
+    const ativa = estado && estado.rotulo === th.dataset.rotuloOrdenacao;
+    const sentido = ativa ? (estado.direcao === 1 ? "asc" : "desc") : "nenhuma";
+    const botao = th.querySelector(".btn-ordenar");
+    botao.innerHTML = SETA_ORDENACAO[sentido];
+    botao.classList.toggle("ativo", !!ativa);
+    const rotulo = th.dataset.rotuloOrdenacao;
+    botao.title = ativa
+      ? `Ordenado por ${rotulo} (${sentido === "asc" ? "crescente" : "decrescente"}). Clique para inverter.`
+      : `Ordenar por ${rotulo}`;
+    botao.setAttribute("aria-label", botao.title);
+    if (ativa) th.setAttribute("aria-sort", sentido === "asc" ? "ascending" : "descending");
+    else th.removeAttribute("aria-sort");
+  });
+}
+
+/**
+ * Coloca a seta de ordenacao em cada coluna das tabelas .tabela-padrao da
+ * tela (menos Acoes, Relatorios e a selecao em lote). 'rerender' e
+ * {tbodyId: funcao} que redesenha a lista ja ordenada (listas paginadas);
+ * tabela fora dele e reordenada na tela, inclusive a cada nova busca.
+ */
+function configurarOrdenacaoTabelas(rerender = {}) {
+  document.querySelectorAll("table.tabela-padrao").forEach((tabela) => {
+    const tbody = tabela.querySelector("tbody[id]");
+    if (!tbody || tabela.dataset.ordenacaoLigada) return;
+    tabela.dataset.ordenacaoLigada = "1";
+    tabela.querySelectorAll("thead th").forEach((th) => {
+      const rotulo = th.textContent.replace(/\s+/g, " ").trim();
+      if (!rotulo || COLUNAS_SEM_ORDENACAO.test(rotulo) || th.classList.contains("col-selecao")) return;
+      th.dataset.rotuloOrdenacao = rotulo;
+      th.classList.add("th-ordenavel");
+      const botao = document.createElement("button");
+      botao.type = "button";
+      botao.className = "btn-ordenar";
+      th.appendChild(botao);
+      botao.addEventListener("click", () => {
+        const atual = _ORDENACAO[tbody.id];
+        const direcao = atual && atual.rotulo === rotulo && atual.direcao === 1 ? -1 : 1;
+        _ORDENACAO[tbody.id] = { rotulo, direcao, campo: th.dataset.campoOrdenacao || null };
+        atualizarSetasOrdenacao(tabela, tbody.id);
+        if (rerender[tbody.id]) rerender[tbody.id]();
+        else ordenarLinhasNaTela(tbody);
+      });
+    });
+    atualizarSetasOrdenacao(tabela, tbody.id);
+    if (!rerender[tbody.id]) {
+      // Nova busca redesenha o tbody: reaplica a ordem escolhida.
+      const observador = new MutationObserver(() => {
+        ordenarLinhasNaTela(tbody);
+        observador.takeRecords(); // as mudancas da propria ordenacao
+      });
+      observador.observe(tbody, { childList: true });
+    }
+  });
+}

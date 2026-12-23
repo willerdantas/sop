@@ -24,6 +24,15 @@ let enviadosContasPaginaAtual = 1;
 document.addEventListener("DOMContentLoaded", () => {
   configurarAbas();
   configurarSelecaoLoteSOP();
+  // Seta de ordenacao em cada coluna: as abas paginadas redesenham a lista
+  // inteira ordenada (1a pagina); Altas e ordenada no servidor.
+  configurarOrdenacaoTabelas({
+    "tbody-altas": () => carregarAltas(1),
+    "tbody-devolvidos": () => renderizarDevolvidos(1),
+    "tbody-sop": () => renderizarTabela(1),
+    "tbody-enviados-unidade": () => renderizarEnviadosUnidade(1),
+    "tbody-enviados-contas": () => renderizarEnviadosContas(1),
+  });
   carregarSOP();
   carregarAltas(1);
   carregarDevolvidos();
@@ -249,7 +258,7 @@ async function registrarInternacao(isnInternacaoLeito) {
 
 function renderizarTabela(pagina) {
   const tbody = document.getElementById("tbody-sop");
-  const { itens, pagina: paginaAtual, totalPaginas } = paginar(sopCache, pagina);
+  const { itens, pagina: paginaAtual, totalPaginas } = paginar(ordenarParaTela("tbody-sop", sopCache, linhaSop), pagina);
   sopPaginaAtual = paginaAtual;
   atualizarControlesPaginacao("sop", paginaAtual, totalPaginas);
   definirContadorAba("sop", sopCache.length);
@@ -259,7 +268,11 @@ function renderizarTabela(pagina) {
     return;
   }
 
-  tbody.innerHTML = itens.map((p) => `
+  tbody.innerHTML = itens.map(linhaSop).join("");
+}
+
+function linhaSop(p) {
+  return `
     <tr>
       ${celulaSelecaoLote("sop", p.id, p.numero_prontuario)}
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}${etiquetaAltaRelatorio(p)}</td>
@@ -282,7 +295,7 @@ function renderizarTabela(pagina) {
         </button>
       </td>
     </tr>
-  `).join("");
+  `;
 }
 
 function enviarParaUnidade(id) {
@@ -319,7 +332,7 @@ function construirParamsAltas(extra) {
   const params = construirParamsSOP(extra);
   const prazo = document.getElementById("filtro-prazo-altas").value;
   if (prazo) params.set("prazo", prazo);
-  return params;
+  return paramsOrdenacao("tbody-altas", params);
 }
 
 async function buscarTodasAltasParaExportar() {
@@ -464,7 +477,7 @@ async function carregarDevolvidos() {
 
 function renderizarDevolvidos(pagina) {
   const tbody = document.getElementById("tbody-devolvidos");
-  const { itens, pagina: paginaAtual, totalPaginas } = paginar(devolvidosCache, pagina);
+  const { itens, pagina: paginaAtual, totalPaginas } = paginar(ordenarParaTela("tbody-devolvidos", devolvidosCache, linhaDevolvido), pagina);
   devolvidosPaginaAtual = paginaAtual;
   atualizarControlesPaginacao("devolvidos", paginaAtual, totalPaginas);
   definirContadorAba("devolvidos", devolvidosCache.length);
@@ -473,13 +486,18 @@ function renderizarDevolvidos(pagina) {
     tbody.innerHTML = `<tr><td colspan="10" class="vazio-estado">${esc(mensagemVazioSOP("Nenhum prontuário devolvido aguardando recebimento."))}</td></tr>`;
     return;
   }
-  const ORIGEM = { unidade: "Unidade", contas_medicas: "Contas Médicas" };
-  tbody.innerHTML = itens.map((p) => `
+  tbody.innerHTML = itens.map(linhaDevolvido).join("");
+}
+
+const ORIGEM_DEVOLVIDO = { unidade: "Unidade", contas_medicas: "Contas Médicas" };
+
+function linhaDevolvido(p) {
+  return `
     <tr>
       ${celulaSelecaoLote("devolvidos", p.id, p.numero_prontuario)}
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}${etiquetaAltaRelatorio(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
-      <td><span class="badge badge-media">${esc(ORIGEM[p.devolvido_sop_por] || p.devolvido_sop_por || "-")}</span></td>
+      <td><span class="badge badge-media">${esc(ORIGEM_DEVOLVIDO[p.devolvido_sop_por] || p.devolvido_sop_por || "-")}</span></td>
       <td>${esc(p.unidade_nome || "-")}</td>
       <td>${badgeDestino(p.destino)}</td>
       <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
@@ -491,7 +509,7 @@ function renderizarDevolvidos(pagina) {
         <button class="acao-edicao btn btn-primario btn-sm" onclick="confirmarRecebimentoSop(${esc(p.id)})">Confirmar Recebimento</button>
       </td>
     </tr>
-  `).join("");
+  `;
 }
 
 async function confirmarRecebimentoSop(id) {
@@ -524,7 +542,7 @@ async function carregarEnviadosUnidade() {
 
 function renderizarEnviadosUnidade(pagina) {
   const tbody = document.getElementById("tbody-enviados-unidade");
-  const { itens, pagina: paginaAtual, totalPaginas } = paginar(enviadosUnidadeCache, pagina);
+  const { itens, pagina: paginaAtual, totalPaginas } = paginar(ordenarParaTela("tbody-enviados-unidade", enviadosUnidadeCache, linhaEnviadoUnidade), pagina);
   enviadosUnidadePaginaAtual = paginaAtual;
   atualizarControlesPaginacao("enviados-unidade", paginaAtual, totalPaginas);
   definirContadorAba("enviados-unidade", enviadosUnidadeCache.length);
@@ -534,7 +552,11 @@ function renderizarEnviadosUnidade(pagina) {
     return;
   }
 
-  tbody.innerHTML = itens.map((p) => `
+  tbody.innerHTML = itens.map(linhaEnviadoUnidade).join("");
+}
+
+function linhaEnviadoUnidade(p) {
+  return `
     <tr>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}${etiquetaAltaRelatorio(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
@@ -542,7 +564,7 @@ function renderizarEnviadosUnidade(pagina) {
       <td>${badgeDestino(p.destino)}</td>
       <td>${badgeDiasAlta(p.dias_desde_alta)}</td>
       <td>${formatarTimerHorasUteis(p.horas_uteis_desde_envio_unidade)}</td>
-      <td>${p.recebido_unidade_em
+      <td data-ordem="${esc(p.recebido_unidade_em ? formatarData(p.recebido_unidade_em) : "")}">${p.recebido_unidade_em
           ? `<span class="badge badge-ok">Recebido ${esc(formatarData(p.recebido_unidade_em))}</span>`
           : `<span class="badge badge-media">Aguardando confirmação</span>`}</td>
       <td>${p.pendencias_abertas > 0
@@ -550,7 +572,7 @@ function renderizarEnviadosUnidade(pagina) {
           : `<span class="badge badge-ok">Sem pendência</span>`}</td>
       <td>${esc(formatarData(p.enviado_unidade_em || p.atualizado_em))}</td>
     </tr>
-  `).join("");
+  `;
 }
 
 async function carregarEnviadosContas() {
@@ -570,7 +592,7 @@ async function carregarEnviadosContas() {
 
 function renderizarEnviadosContas(pagina) {
   const tbody = document.getElementById("tbody-enviados-contas");
-  const { itens, pagina: paginaAtual, totalPaginas } = paginar(enviadosContasCache, pagina);
+  const { itens, pagina: paginaAtual, totalPaginas } = paginar(ordenarParaTela("tbody-enviados-contas", enviadosContasCache, linhaEnviadoContas), pagina);
   enviadosContasPaginaAtual = paginaAtual;
   atualizarControlesPaginacao("enviados-contas", paginaAtual, totalPaginas);
   definirContadorAba("enviados-contas", enviadosContasCache.length);
@@ -580,7 +602,11 @@ function renderizarEnviadosContas(pagina) {
     return;
   }
 
-  tbody.innerHTML = itens.map((p) => `
+  tbody.innerHTML = itens.map(linhaEnviadoContas).join("");
+}
+
+function linhaEnviadoContas(p) {
+  return `
     <tr>
       <td><strong>${esc(p.numero_prontuario)}</strong>${etiqueta24h(p.internacao_total_dias)}${etiquetaAltaRelatorio(p)}</td>
       <td>${esc(p.paciente_nome)}</td>
@@ -591,5 +617,5 @@ function renderizarEnviadosContas(pagina) {
           : `<span class="badge badge-ok">Sem pendência</span>`}</td>
       <td>${esc(formatarData(p.atualizado_em))}</td>
     </tr>
-  `).join("");
+  `;
 }

@@ -26,6 +26,10 @@ const CM_CACHE = {};
 document.addEventListener("DOMContentLoaded", () => {
   configurarAbas();
   configurarSelecaoLoteCM();
+  // Seta de ordenacao em cada coluna: redesenha a aba inteira ordenada (1a pagina).
+  configurarOrdenacaoTabelas(Object.fromEntries(
+    Object.keys(CM_LINHA).map((aba) => [`tbody-${aba}`, () => renderizarAba(aba, 1)])
+  ));
   carregarTudo();
 
   [
@@ -183,7 +187,8 @@ function renderizarAba(aba, pagina) {
   const lista = CM_CACHE[aba] || [];
   // Quem tem mais dias desde a alta (mais tempo esperando) aparece primeiro.
   lista.sort((a, b) => (b.dias_desde_alta ?? -1) - (a.dias_desde_alta ?? -1));
-  const { itens, pagina: paginaAtual, totalPaginas } = paginar(lista, pagina);
+  const { itens, pagina: paginaAtual, totalPaginas } =
+    paginar(ordenarParaTela(`tbody-${aba}`, lista, CM_LINHA[aba]), pagina);
   CM_PAGINAS[aba] = paginaAtual;
   atualizarControlesPaginacao(aba, paginaAtual, totalPaginas);
   definirContadorAba(aba, lista.length);

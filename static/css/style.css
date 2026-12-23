@@ -846,6 +846,17 @@ table.tabela-padrao thead th {
   border-bottom: 2px solid var(--cor-borda);
   white-space: nowrap;
 }
+/* Seta de ordenacao ao lado do titulo da coluna (SOP e Contas Medicas). */
+.btn-ordenar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; margin-left: 4px; padding: 0; vertical-align: middle;
+  background: none; border: 0; border-radius: 4px; cursor: pointer;
+  color: var(--cor-cinza-escuro); opacity: 0.45;
+}
+.btn-ordenar:hover { opacity: 1; background: rgba(0,0,0,0.06); }
+.btn-ordenar.ativo { opacity: 1; color: var(--cor-teal-escuro); }
+.btn-ordenar:focus-visible { outline: 2px solid var(--cor-teal); outline-offset: 1px; opacity: 1; }
+@media print { .btn-ordenar { display: none; } }
 table.tabela-padrao tbody td {
   padding: 11px 12px;
   border-bottom: 1px solid var(--cor-borda);

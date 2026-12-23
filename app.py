@@ -2321,6 +2321,43 @@ def filtrar_altas_por_busca(altas, nome=None, numero=None, data_inicio=None, dat
     return resultado
 
 
+# Colunas da aba Altas do SOP que podem ordenar a lista (seta no cabecalho).
+CAMPOS_ORDEM_ALTAS = ("isn_internacao", "num_prontuario", "paciente_nome", "unidade_nome", "dat_internacao",
+                      "dat_alta", "dsc_destino", "dsc_motivo_alta", "horas_uteis_desde_alta", "dias_desde_alta")
+
+
+def _chave_ordem_alta(valor):
+    """Chave comparavel de um campo da alta: numeros (inclusive texto so de
+    digitos, como o no do prontuario) antes de datas e de textos; texto sem
+    diferenciar maiusculas/acentos."""
+    if isinstance(valor, str):
+        texto = valor.strip()
+        if texto.isdigit():
+            return (0, int(texto), "")
+        return (2, 0, normalizar_busca(texto))
+    if isinstance(valor, (datetime, date, dtime)):
+        return (1, 0, valor.isoformat())
+    return (0, valor, "")
+
+
+def ordenar_altas(altas, campo, decrescente=False):
+    """Altas ordenadas pelo campo (CAMPOS_ORDEM_ALTAS); vazios sempre no fim.
+    A alta usa tambem a hora (hor_alta). Ordem estavel."""
+    def valor(a):
+        v_ = a.get(campo)
+        return None if v_ is None or (isinstance(v_, str) and not v_.strip()) else v_
+
+    def chave(a):
+        base = _chave_ordem_alta(valor(a))
+        if campo == "dat_alta":
+            return base + (str(a.get("hor_alta") or ""),)
+        return base
+
+    com_valor = [a for a in altas if valor(a) is not None]
+    vazios = [a for a in altas if valor(a) is None]
+    return sorted(com_valor, key=chave, reverse=decrescente) + vazios
+
+
 def dentro_do_filtro_prazo(dias, filtro):
     """Verifica se 'dias' (dias desde a alta) cai na faixa escolhida no filtro
     de prazo, usando as mesmas faixas da etiqueta colorida (badgeDiasAlta)."""
@@ -5469,6 +5506,10 @@ def register_routes(app):
         if prazo:
             pendentes = [a for a in pendentes if dentro_do_filtro_prazo(a["dias_desde_alta"], prazo)]
         pendentes = filtrar_altas_por_busca(pendentes, nome, numero, data_inicio, data_fim)
+        ordem = v.escolha(request.args.get("ordem"), "ordem", CAMPOS_ORDEM_ALTAS)
+        if ordem:
+            direcao = v.escolha(request.args.get("direcao"), "direcao", ("asc", "desc")) or "asc"
+            pendentes = ordenar_altas(pendentes, ordem, direcao == "desc")
         total = len(pendentes)
 
         # Para exportar o relatorio (PDF/Excel), devolve todos os itens
