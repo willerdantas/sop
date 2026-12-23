@@ -669,21 +669,63 @@ def listar_responsaveis_prontuario(prontuario_id):
     return resposta
 
 
+# Cadastros > AIH: as listas dos campos da AIH em Analisar (Contas Medicas),
+# na ordem das secoes da aba: (tipo, rotulo).
+TIPOS_CADASTRO_AIH = [
+    ("especialidade", "Especialidade"),
+    ("carater_atendimento", "Caráter de Atendimento"),
+    ("motivo_saida", "Motivo da Saída"),
+]
+ROTULOS_CADASTRO_AIH = dict(TIPOS_CADASTRO_AIH)
+
+
+def rotulo_item_aih(codigo, descricao):
+    """"01 - Cirurgico" (sem codigo: so a descricao)."""
+    if not descricao:
+        return ""
+    return f"{codigo} - {descricao}" if codigo else descricao
+
+
+def itens_cadastro_aih(somente_ativos=False):
+    """{tipo: [itens]} de Cadastros > AIH, por codigo e descricao (cada item
+    com "rotulo" para exibir)."""
+    itens = db.query(
+        f"""SELECT id, tipo, codigo, descricao, ativo FROM aih_cadastro_itens
+            {"WHERE ativo" if somente_ativos else ""}
+            ORDER BY tipo, codigo NULLS LAST, lower(descricao)""")
+    por_tipo = {tipo: [] for tipo, _ in TIPOS_CADASTRO_AIH}
+    for item in itens:
+        item["rotulo"] = rotulo_item_aih(item["codigo"], item["descricao"])
+        por_tipo.setdefault(item["tipo"], []).append(item)
+    return por_tipo
+
+
 def listar_aihs_prontuario(prontuario_id):
     """AIHs informadas em Analisar (Contas Medicas), pela data de internacao,
     com os procedimentos solicitado/realizado (codigo SIGTAP, nome e
-    "*_rotulo" = "03.01.01.007-2 - NOME" para exibir)."""
+    "*_rotulo" = "03.01.01.007-2 - NOME" para exibir) e os itens de
+    Cadastros > AIH (especialidade, carater de atendimento e motivo da
+    saida: "<tipo>_id" e "<tipo>_rotulo")."""
     aihs = db.query(
-        """SELECT id, numero, data_internacao, data_alta,
-                  proc_solicitado_codigo, proc_solicitado_nome,
-                  proc_realizado_codigo, proc_realizado_nome
-           FROM prontuario_aihs
-           WHERE prontuario_id = %s ORDER BY data_internacao, id""", (prontuario_id,))
+        """SELECT a.id, a.numero, a.data_internacao, a.data_alta,
+                  a.proc_solicitado_codigo, a.proc_solicitado_nome,
+                  a.proc_realizado_codigo, a.proc_realizado_nome,
+                  a.especialidade_id, esp.codigo AS especialidade_codigo, esp.descricao AS especialidade_descricao,
+                  a.carater_atendimento_id, car.codigo AS carater_atendimento_codigo,
+                  car.descricao AS carater_atendimento_descricao,
+                  a.motivo_saida_id, mot.codigo AS motivo_saida_codigo, mot.descricao AS motivo_saida_descricao
+           FROM prontuario_aihs a
+           LEFT JOIN aih_cadastro_itens esp ON esp.id = a.especialidade_id
+           LEFT JOIN aih_cadastro_itens car ON car.id = a.carater_atendimento_id
+           LEFT JOIN aih_cadastro_itens mot ON mot.id = a.motivo_saida_id
+           WHERE a.prontuario_id = %s ORDER BY a.data_internacao, a.id""", (prontuario_id,))
     for a in aihs:
         for campo in ("proc_solicitado", "proc_realizado"):
             codigo = a.get(f"{campo}_codigo")
             a[f"{campo}_rotulo"] = (f"{sigtap.formatar_codigo(codigo)} - {a.get(f'{campo}_nome') or ''}".strip(" -")
                                     if codigo else "")
+        for tipo, _ in TIPOS_CADASTRO_AIH:
+            a[f"{tipo}_rotulo"] = rotulo_item_aih(a.get(f"{tipo}_codigo"), a.get(f"{tipo}_descricao"))
     return aihs
 
 
@@ -1995,6 +2037,22 @@ def resumir_evolucao_por_palavra_chave(evolucoes):
     return sorted(grupos.values(), key=lambda r: (r["conselho"], r["palavra"]))
 
 
+def ajustes_dias_internacao(prontuario_id):
+    """Dias de Internacao da analise, por competencia: tipos de diaria com a
+    caixa de confirmacao desmarcada {competencia: {tipo_diaria_id}} e a linha
+    de faturamento {competencia: {permanencia_maior (ajustada, None =
+    calculada), acompanhante_confirmado, permanencia_maior_confirmado}}."""
+    desmarcados = {}
+    for l in db.query(
+            """SELECT competencia, tipo_diaria_id FROM prontuario_competencia_dias_tipo
+               WHERE prontuario_id = %s AND NOT confirmado""", (prontuario_id,)):
+        desmarcados.setdefault(l["competencia"], set()).add(l["tipo_diaria_id"])
+    faturamento = {l["competencia"]: l for l in db.query(
+        """SELECT competencia, permanencia_maior, acompanhante_confirmado, permanencia_maior_confirmado
+           FROM prontuario_competencia_faturamento WHERE prontuario_id = %s""", (prontuario_id,))}
+    return desmarcados, faturamento
+
+
 def valores_salvos_competencias(prontuario_id):
     """Ajustes salvos na analise de Contas Medicas, por competencia, numa
     consulta so (as tabelas tem chave primaria comecando por prontuario_id):
@@ -2417,6 +2475,7 @@ PAGINAS_SELECIONAVEIS = [
     ("evolucoes", "Evoluções"),
     ("profissionais", "Profissionais"),
     ("procedimentos", "Procedimentos (SIGTAP)"),
+    ("cadastro_aih", "AIH (Cadastros)"),
     ("painel_monitoramento_sop", "Monitoramento SOP"),
     ("painel_monitoramento_contas_medicas", "Monitoramento Contas Médicas"),
 ]
@@ -2442,6 +2501,8 @@ ENDPOINT_PARA_PAGINAS = {
     "evolucoes": ("evolucoes",),
     "profissionais": ("profissionais",),
     "procedimentos": ("procedimentos",),
+    "cadastro_aih": ("cadastro_aih",),
+    "api_listar_cadastro_aih": ("cadastro_aih", "contas_medicas"),
     "painel_monitoramento_sop": ("painel_monitoramento_sop",),
     "painel_monitoramento_contas_medicas": ("painel_monitoramento_contas_medicas",),
     "analise_prontuario": ("sop",),
@@ -2648,6 +2709,7 @@ ABAS_CADASTROS = [
     ("evolucoes", "Evoluções"),
     ("profissionais", "Profissionais"),
     ("procedimentos", "Procedimentos"),
+    ("cadastro_aih", "AIH"),
     ("usuarios", "Usuários"),
     ("perfis", "Perfis"),
 ]
@@ -3271,6 +3333,7 @@ def register_routes(app):
          mapa_acompanhante_salvo) = valores_salvos_competencias(prontuario_id)
         mapa_tipos = mapa_tipos_diaria_clinica(h.get("isn_clinica") for h in historico_leitos)
         mapa_quantidade_evolucao_salvos = quantidades_evolucao_salvas(prontuario_id)
+        dias_desmarcados, faturamento_salvo = ajustes_dias_internacao(prontuario_id)
         marcar_confirmacao_especiais(prontuario_id, exames, prescricoes)
 
         codigo_acompanhante = codigo_da_diaria(codigos_diaria_acompanhante(), idoso)
@@ -3318,9 +3381,13 @@ def register_routes(app):
             comp["resumo_evolucao"] = resumo_evolucao
             dias_por_tipo = somar_dias_por_tipo_diaria(comp["historico_leitos"], mapa_tipos, idoso)
             salvos = mapa_dias_tipo_salvos.get(comp["chave"], {})
+            desmarcados = dias_desmarcados.get(comp["chave"], set())
+            fat = faturamento_salvo.get(comp["chave"]) or {}
             for linha in dias_por_tipo:
                 if linha["tipo_diaria_id"] in salvos:
                     linha["dias"] = salvos[linha["tipo_diaria_id"]]
+                # Caixa de confirmacao: desmarcada = deduzida dos relatorios.
+                linha["confirmado"] = linha["tipo_diaria_id"] not in desmarcados
             comp["dias_por_tipo"] = dias_por_tipo
             # Diaria de acompanhante: soma dos tipos marcados com acompanhante,
             # a menos que tenha sido ajustada e salva na analise.
@@ -3331,6 +3398,7 @@ def register_routes(app):
             comp["diaria_acompanhante_calculada"] = calculada
             comp["diaria_acompanhante_ajustada"] = ajustada is not None
             comp["diaria_acompanhante"] = ajustada if ajustada is not None else calculada
+            comp["diaria_acompanhante_confirmado"] = fat.get("acompanhante_confirmado", True)
             # Permanencia Maior: diarias com acompanhante acima de 2x a media
             # de permanencia do procedimento da AIH (so blocos de AIH com
             # procedimento e media na SIGTAP).
@@ -3338,15 +3406,23 @@ def register_routes(app):
             media = medias_permanencia.get((proc["codigo"], proc["competencia"])) if proc else None
             comp["permanencia_maior"] = None
             if media is not None:
-                dias_pm = dias_permanencia_maior(calculada, media)
+                # Quantidade editavel na analise: a ajustada vale no lugar da
+                # calculada (None = calculada).
+                calculado_pm = dias_permanencia_maior(calculada, media)
+                ajustada_pm = fat.get("permanencia_maior")
+                dias_pm = ajustada_pm if ajustada_pm is not None else calculado_pm
+                confirmado_pm = fat.get("permanencia_maior_confirmado", True)
                 comp["permanencia_maior"] = {
-                    "media": media, "limite": 2 * media, "dias_acompanhante": calculada, "dias": dias_pm,
+                    "media": media, "limite": 2 * media, "dias_acompanhante": calculada,
+                    "calculado": calculado_pm, "ajustada": ajustada_pm is not None, "dias": dias_pm,
+                    "confirmado": confirmado_pm,
                     "procedimento": proc["rotulo"], "procedimento_tipo": proc["tipo"], **codigo_permanencia,
                 }
                 if dias_pm > 0:
                     dias_por_tipo.append({
                         "tipo_diaria_id": None, "nome": PERMANENCIA_MAIOR_NOME, "acompanhante": False,
-                        "dias": dias_pm, "permanencia_maior": True, **codigo_permanencia,
+                        "dias": dias_pm, "permanencia_maior": True, "confirmado": confirmado_pm,
+                        **codigo_permanencia,
                     })
         return {"competencias": competencias}
 
@@ -3455,8 +3531,11 @@ def register_routes(app):
             # "visualizar_todos") nao abre sessao de analise: senao apareceria
             # como "analisando" no painel e bloquearia o registro do analista.
             iniciar_analise(prontuario_id, tela)
+        # Listas de Cadastros > AIH para o modal da AIH (so Contas Medicas).
+        itens_aih = itens_cadastro_aih(somente_ativos=True) if tela == "contas_medicas" else {}
         return render_template(nome_template, active_page=endpoint_volta, prontuario=prontuario,
-                               parcial=True, tela_analise=tela, partes_analise=partes)
+                               parcial=True, tela_analise=tela, partes_analise=partes,
+                               itens_cadastro_aih=itens_aih, tipos_cadastro_aih=TIPOS_CADASTRO_AIH)
 
     @app.route("/analise/<int:prontuario_id>")
     @login_required
@@ -3570,6 +3649,8 @@ def register_routes(app):
         dias_por_tipo = {}
         for comp in competencias:
             for linha in comp["dias_por_tipo"]:
+                if not linha.get("confirmado", True):
+                    continue  # desmarcado em Dias de Internacao: deduzido
                 chave_soma = "permanencia_maior" if linha.get("permanencia_maior") else linha["tipo_diaria_id"]
                 total = dias_por_tipo.setdefault(chave_soma, {
                     "nome": linha["nome"], "codigo": linha["codigo"], "dias": 0})
@@ -3617,7 +3698,8 @@ def register_routes(app):
             dias_por_tipo=sem_zerados(dias_por_tipo.values(), "dias"),
             resumo_exames=sem_zerados(resumo_exames[chave] for chave in sorted(resumo_exames)),
             resumo_prescricao=sorted(sem_zerados(resumo_prescricao.values()), key=lambda r: r["palavra"]),
-            diaria_acompanhante=sum(comp["diaria_acompanhante"] or 0 for comp in competencias),
+            diaria_acompanhante=sum(comp["diaria_acompanhante"] or 0 for comp in competencias
+                                    if comp.get("diaria_acompanhante_confirmado", True)),
             # O codigo e o mesmo em todas as competencias (idade ate a alta).
             diaria_acompanhante_codigo=competencias[0]["diaria_acompanhante_codigo"] if competencias else None,
             # O relatorio sai so com os confirmados; a pagina de edicao lista todos.
@@ -3777,6 +3859,69 @@ def register_routes(app):
     @login_required
     def procedimentos():
         return render_template("procedimentos.html", active_page="procedimentos")
+
+    # -----------------------------------------------------------
+    # CADASTROS > AIH: Especialidade, Carater de Atendimento e Motivo da
+    # Saida (listas dos campos da AIH em Analisar, Contas Medicas)
+    # -----------------------------------------------------------
+    @app.route("/cadastros/aih")
+    @login_required
+    def cadastro_aih():
+        return render_template("cadastro_aih.html", active_page="cadastro_aih",
+                               tipos_cadastro_aih=TIPOS_CADASTRO_AIH)
+
+    @app.route("/api/cadastro-aih", methods=["GET"])
+    @login_required
+    def api_listar_cadastro_aih():
+        return jsonify(itens_cadastro_aih(somente_ativos=request.args.get("ativos") == "1"))
+
+    def _dados_item_aih(data):
+        codigo = v.texto(data.get("codigo"), "codigo", 10)
+        return (codigo or None, v.texto(data.get("descricao"), "descricao", 150, obrigatorio=True))
+
+    @app.route("/api/cadastro-aih", methods=["POST"])
+    @login_required
+    @perfil_required("admin")
+    def api_criar_item_aih():
+        data = v.corpo_json()
+        tipo = v.escolha(data.get("tipo"), "tipo", ROTULOS_CADASTRO_AIH, obrigatorio=True)
+        try:
+            novo = db.execute(
+                """INSERT INTO aih_cadastro_itens (tipo, codigo, descricao) VALUES (%s,%s,%s)
+                   RETURNING id, tipo, codigo, descricao, ativo""", (tipo, *_dados_item_aih(data)))
+        except psycopg2.errors.UniqueViolation:
+            return jsonify({"erro": "ja existe um item com este codigo ou descricao em "
+                                    + ROTULOS_CADASTRO_AIH[tipo]}), 409
+        return jsonify(novo), 201
+
+    @app.route("/api/cadastro-aih/<int:item_id>", methods=["PUT"])
+    @login_required
+    @perfil_required("admin")
+    def api_editar_item_aih(item_id):
+        data = v.corpo_json()
+        try:
+            atualizado = db.execute(
+                """UPDATE aih_cadastro_itens SET codigo = %s, descricao = %s, atualizado_em = NOW()
+                   WHERE id = %s RETURNING id, tipo, codigo, descricao, ativo""",
+                (*_dados_item_aih(data), item_id))
+        except psycopg2.errors.UniqueViolation:
+            return jsonify({"erro": "ja existe um item com este codigo ou descricao nesta secao"}), 409
+        if not atualizado:
+            return jsonify({"erro": "item nao encontrado"}), 404
+        return jsonify(atualizado)
+
+    @app.route("/api/cadastro-aih/<int:item_id>/ativo", methods=["PUT"])
+    @login_required
+    @perfil_required("admin")
+    def api_ativar_item_aih(item_id):
+        """Ativa/desativa (nao exclui: as AIHs que ja usam o item o mantem)."""
+        ativo = v.booleano(v.corpo_json().get("ativo"), "ativo", True)
+        atualizado = db.execute(
+            """UPDATE aih_cadastro_itens SET ativo = %s, atualizado_em = NOW()
+               WHERE id = %s RETURNING id, tipo, codigo, descricao, ativo""", (ativo, item_id))
+        if not atualizado:
+            return jsonify({"erro": "item nao encontrado"}), 404
+        return jsonify(atualizado)
 
     # -----------------------------------------------------------
     # CONSULTA SIGTAP (aba Procedimentos) - banco de procedimentos
@@ -4440,7 +4585,11 @@ def register_routes(app):
         (ver tela Clinicas), e a diaria de acompanhante do mes. A diaria de
         acompanhante e, por padrao, a soma dos tipos marcados com
         acompanhante = TRUE; "diaria_acompanhante" com numero grava um valor
-        ajustado, e null volta a usar a soma automatica (ausente = nao mexe)."""
+        ajustado, e null volta a usar a soma automatica (ausente = nao mexe).
+        "permanencia_maior" segue a mesma regra (null = calculada). Caixas de
+        confirmacao (desmarcada = deduzida dos relatorios): "confirmados"
+        {tipo_diaria_id: bool}, "diaria_acompanhante_confirmado" e
+        "permanencia_maior_confirmado" (ausentes = nao mexem)."""
         if not chave_bloco_valida(prontuario_id, competencia):
             return jsonify({"erro": "AIH invalida"}), 400
         data = v.corpo_json()
@@ -4451,33 +4600,51 @@ def register_routes(app):
         dias_por_tipo = data.get("dias_por_tipo") or {}
         if not isinstance(dias_por_tipo, dict):
             return jsonify({"erro": "dias_por_tipo invalido"}), 400
-        tem_acompanhante = "diaria_acompanhante" in data
-        if not dias_por_tipo and not tem_acompanhante:
+        confirmados = data.get("confirmados") or {}
+        if not isinstance(confirmados, dict) or any(not isinstance(c, bool) for c in confirmados.values()):
+            return jsonify({"erro": "confirmados invalido"}), 400
+        # Colunas da linha de faturamento enviadas (as ausentes nao mudam).
+        faturamento = {}
+        for campo, rotulo in (("diaria_acompanhante", "diaria de acompanhante"),
+                              ("permanencia_maior", "permanencia maior")):
+            if campo in data:
+                faturamento[campo] = None if data[campo] in (None, "") else v.inteiro(
+                    data[campo], rotulo, obrigatorio=True, minimo=0, maximo=3650)
+        for campo, chave in (("acompanhante_confirmado", "diaria_acompanhante_confirmado"),
+                             ("permanencia_maior_confirmado", "permanencia_maior_confirmado")):
+            if chave in data:
+                if not isinstance(data[chave], bool):
+                    return jsonify({"erro": f"{chave} invalido"}), 400
+                faturamento[campo] = data[chave]
+        if not dias_por_tipo and not faturamento:
             return jsonify({"erro": "dias_por_tipo ou diaria_acompanhante e obrigatorio"}), 400
-        acompanhante = None
-        if tem_acompanhante and data["diaria_acompanhante"] not in (None, ""):
-            acompanhante = v.inteiro(data["diaria_acompanhante"], "diaria de acompanhante",
-                                     obrigatorio=True, minimo=0, maximo=3650)
 
         for tipo_diaria_id, dias in dias_por_tipo.items():
+            confirmado = confirmados.get(str(tipo_diaria_id))
             db.execute(
                 """INSERT INTO prontuario_competencia_dias_tipo
-                       (prontuario_id, competencia, tipo_diaria_id, dias)
-                   VALUES (%s,%s,%s,%s)
+                       (prontuario_id, competencia, tipo_diaria_id, dias, confirmado)
+                   VALUES (%s,%s,%s,%s,COALESCE(%s, TRUE))
                    ON CONFLICT (prontuario_id, competencia, tipo_diaria_id) DO UPDATE SET
-                       dias = EXCLUDED.dias, atualizado_em = NOW()""",
+                       dias = EXCLUDED.dias,
+                       confirmado = COALESCE(%s, prontuario_competencia_dias_tipo.confirmado),
+                       atualizado_em = NOW()""",
                 (prontuario_id, competencia,
                  v.inteiro(tipo_diaria_id, "tipo_diaria_id", obrigatorio=True),
-                 v.inteiro(dias, "dias", obrigatorio=True, minimo=0, maximo=3650))
+                 v.inteiro(dias, "dias", obrigatorio=True, minimo=0, maximo=3650),
+                 confirmado, confirmado)
             )
 
-        if tem_acompanhante:
+        if faturamento:
+            # Nomes de coluna vem da lista fixa acima, nunca do corpo da requisicao.
+            colunas = list(faturamento)
             db.execute(
-                """INSERT INTO prontuario_competencia_faturamento (prontuario_id, competencia, diaria_acompanhante)
-                   VALUES (%s,%s,%s)
-                   ON CONFLICT (prontuario_id, competencia) DO UPDATE SET
-                       diaria_acompanhante = EXCLUDED.diaria_acompanhante, atualizado_em = NOW()""",
-                (prontuario_id, competencia, acompanhante)
+                f"""INSERT INTO prontuario_competencia_faturamento
+                        (prontuario_id, competencia, {", ".join(colunas)})
+                    VALUES (%s,%s,{", ".join(["%s"] * len(colunas))})
+                    ON CONFLICT (prontuario_id, competencia) DO UPDATE SET
+                        {", ".join(f"{c} = EXCLUDED.{c}" for c in colunas)}, atualizado_em = NOW()""",
+                (prontuario_id, competencia, *faturamento.values())
             )
 
         salvo = db.query(
@@ -4488,16 +4655,18 @@ def register_routes(app):
                ORDER BY td.nome""",
             (prontuario_id, competencia)
         )
-        ajustada = db.query(
-            """SELECT diaria_acompanhante FROM prontuario_competencia_faturamento
+        fat = db.query(
+            """SELECT diaria_acompanhante, permanencia_maior FROM prontuario_competencia_faturamento
                WHERE prontuario_id = %s AND competencia = %s""",
             (prontuario_id, competencia), fetchone=True
-        )
-        ajustada = ajustada["diaria_acompanhante"] if ajustada else None
+        ) or {}
+        ajustada = fat.get("diaria_acompanhante")
         calculada = sum(l["dias"] for l in salvo if l["acompanhante"])
         return jsonify({"dias_por_tipo": salvo,
                         "diaria_acompanhante": ajustada if ajustada is not None else calculada,
-                        "diaria_acompanhante_ajustada": ajustada is not None})
+                        "diaria_acompanhante_ajustada": ajustada is not None,
+                        "permanencia_maior": fat.get("permanencia_maior"),
+                        "permanencia_maior_ajustada": fat.get("permanencia_maior") is not None})
 
     @app.route("/api/prontuarios/<int:prontuario_id>/quantidade-exames/<competencia>", methods=["PUT"])
     @login_required
@@ -4713,7 +4882,22 @@ def register_routes(app):
             if not proc:
                 return None, (jsonify({"erro": f"procedimento {rotulo} nao encontrado na tabela SIGTAP"}), 404)
             procedimentos += [proc["codigo"], (proc["nome"] or "")[:255]]
-        return (numero, internacao, alta, *procedimentos), None
+        # Especialidade, Carater de Atendimento e Motivo da Saida (opcionais):
+        # item de Cadastros > AIH do tipo certo e ativo (o que ja estava na
+        # AIH vale mesmo desativado). Campo ausente mantem o gravado.
+        itens = []
+        for tipo, rotulo in TIPOS_CADASTRO_AIH:
+            campo = f"{tipo}_id"
+            if campo not in data:
+                itens.append(propria.get(campo))
+                continue
+            item_id = v.inteiro(data.get(campo), rotulo, minimo=1)
+            if item_id is not None:
+                item = db.query("SELECT tipo, ativo FROM aih_cadastro_itens WHERE id = %s", (item_id,), fetchone=True)
+                if not item or item["tipo"] != tipo or not (item["ativo"] or item_id == propria.get(campo)):
+                    return None, (jsonify({"erro": f"{rotulo}: escolha um item da lista (Cadastros > AIH)"}), 400)
+            itens.append(item_id)
+        return (numero, internacao, alta, *procedimentos, *itens), None
 
     @app.route("/api/prontuarios/<int:prontuario_id>/aihs", methods=["POST"])
     @login_required
@@ -4727,8 +4911,9 @@ def register_routes(app):
         novo = db.execute(
             """INSERT INTO prontuario_aihs (prontuario_id, numero, data_internacao, data_alta,
                                            proc_solicitado_codigo, proc_solicitado_nome,
-                                           proc_realizado_codigo, proc_realizado_nome)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id, numero, data_internacao, data_alta""",
+                                           proc_realizado_codigo, proc_realizado_nome,
+                                           especialidade_id, carater_atendimento_id, motivo_saida_id)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id, numero, data_internacao, data_alta""",
             (prontuario_id, *dados))
         return jsonify(novo), 201
 
@@ -4745,6 +4930,7 @@ def register_routes(app):
             """UPDATE prontuario_aihs SET numero = %s, data_internacao = %s, data_alta = %s,
                       proc_solicitado_codigo = %s, proc_solicitado_nome = %s,
                       proc_realizado_codigo = %s, proc_realizado_nome = %s,
+                      especialidade_id = %s, carater_atendimento_id = %s, motivo_saida_id = %s,
                       atualizado_em = NOW()
                WHERE id = %s AND prontuario_id = %s
                RETURNING id, numero, data_internacao, data_alta""",

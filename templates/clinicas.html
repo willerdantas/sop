@@ -102,10 +102,7 @@
         <tr id="linha-permanencia-maior">
           <td>{{ permanencia_maior.codigo or "-" }}</td>
           <td>{{ permanencia_maior.codigo_60 or "-" }}</td>
-          <td><strong>Permanência Maior</strong>
-            <div class="texto-suave" style="font-size:0.8rem;">Entra nas diárias de internação da AIH só quando as diárias
-              das clínicas com acompanhante passam do dobro da Média de Permanência do procedimento da AIH
-              (o realizado; sem ele, o solicitado). Quantidade: o que passar do dobro.</div></td>
+          <td><strong>Permanência Maior</strong></td>
           <td>-</td>
           <td class="acoes-linha">
             <button class="acao-edicao btn btn-outline btn-sm" onclick='editarPermanenciaMaior({{ permanencia_maior | tojson }})'>Editar</button>

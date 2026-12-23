@@ -351,6 +351,14 @@ CREATE TABLE IF NOT EXISTS permanencia_maior_config (
 );
 INSERT INTO permanencia_maior_config (id) VALUES (1) ON CONFLICT DO NOTHING;
 
+-- Dias de internacao em Analisar (Contas Medicas): caixa de confirmacao por
+-- linha (desmarcada = deduzida dos relatorios) e Permanencia Maior ajustada
+-- (NULL = calculada: diarias com acompanhante acima de 2x a media).
+ALTER TABLE prontuario_competencia_dias_tipo ADD COLUMN IF NOT EXISTS confirmado BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE prontuario_competencia_faturamento ADD COLUMN IF NOT EXISTS permanencia_maior INTEGER;
+ALTER TABLE prontuario_competencia_faturamento ADD COLUMN IF NOT EXISTS acompanhante_confirmado BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE prontuario_competencia_faturamento ADD COLUMN IF NOT EXISTS permanencia_maior_confirmado BOOLEAN NOT NULL DEFAULT TRUE;
+
 -- Dados da AIH informados em Analisar (Contas Medicas): numero e datas
 -- (data NULL = a mesma do prontuario).
 CREATE TABLE IF NOT EXISTS prontuario_aih (
@@ -542,3 +550,23 @@ CREATE TABLE IF NOT EXISTS prontuario_especiais_desmarcados (
     desmarcado_em TIMESTAMP NOT NULL DEFAULT NOW(),
     PRIMARY KEY (prontuario_id, tipo, chave)
 );
+
+-- Cadastros > AIH: listas usadas nos campos da AIH em Analisar (Contas
+-- Medicas). tipo: especialidade, carater_atendimento ou motivo_saida;
+-- codigo opcional (ex.: codigo do SIH/SUS); desativado = some das listas,
+-- mas continua nas AIHs que ja o usam.
+CREATE TABLE IF NOT EXISTS aih_cadastro_itens (
+    id            SERIAL PRIMARY KEY,
+    tipo          VARCHAR(30) NOT NULL CHECK (tipo IN ('especialidade', 'carater_atendimento', 'motivo_saida')),
+    codigo        VARCHAR(10),
+    descricao     VARCHAR(150) NOT NULL,
+    ativo         BOOLEAN NOT NULL DEFAULT TRUE,
+    criado_em     TIMESTAMP NOT NULL DEFAULT NOW(),
+    atualizado_em TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_aih_cadastro_itens_descricao ON aih_cadastro_itens (tipo, lower(descricao));
+CREATE UNIQUE INDEX IF NOT EXISTS uq_aih_cadastro_itens_codigo ON aih_cadastro_itens (tipo, codigo) WHERE codigo IS NOT NULL;
+ALTER TABLE prontuario_aihs
+    ADD COLUMN IF NOT EXISTS especialidade_id       INTEGER REFERENCES aih_cadastro_itens(id),
+    ADD COLUMN IF NOT EXISTS carater_atendimento_id INTEGER REFERENCES aih_cadastro_itens(id),
+    ADD COLUMN IF NOT EXISTS motivo_saida_id        INTEGER REFERENCES aih_cadastro_itens(id);

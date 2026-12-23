@@ -228,6 +228,14 @@ document.addEventListener("DOMContentLoaded", () => {
       acompanhante.dataset.ajustada = acompanhante.value.trim() === "" ? "0" : "1";
       return;
     }
+    // Permanencia Maior editavel: digitar grava um valor ajustado; apagar o
+    // campo volta ao calculado.
+    const permanencia = ev.target.closest(".input-permanencia-maior");
+    if (permanencia) {
+      permanencia.dataset.ajustada = permanencia.value.trim() === "" ? "0" : "1";
+      if (permanencia.dataset.ajustada === "0") recalcularPermanenciaMaior(competencia);
+      return;
+    }
     if (ev.target.closest(".input-dias-tipo-diaria")) {
       recalcularDiariaAcompanhante(competencia);
       recalcularPermanenciaMaior(competencia);
@@ -241,10 +249,11 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!linha) return;
     const media = Number(linha.dataset.media);
     if (!Number.isFinite(media)) return;
+    const input = linha.querySelector(".input-permanencia-maior");
+    if (input && input.dataset.ajustada === "1") return;  // ajustada na mao: nao recalcula
     const dias = Math.max(0, somaDiariaAcompanhante(competencia) - 2 * media);
-    const celula = linha.querySelector(".dias-permanencia-maior");
-    if (celula) celula.textContent = dias;
-    linha.hidden = dias <= 0;
+    if (input && document.activeElement !== input) input.value = dias;
+    linha.hidden = dias <= 0 && document.activeElement !== input;
   }
 
   function somaDiariaAcompanhante(competencia) {
@@ -273,9 +282,24 @@ document.addEventListener("DOMContentLoaded", () => {
       tabela.querySelectorAll(".input-dias-tipo-diaria").forEach((input) => {
         dias_por_tipo[input.dataset.tipoDiariaId] = input.value;
       });
+      // Caixas de confirmacao: desmarcada = deduzida dos relatorios.
+      const confirmados = {};
+      tabela.querySelectorAll(".check-dias-confirmado").forEach((check) => {
+        confirmados[check.dataset.tipoDiariaId] = check.checked;
+      });
       const inputAcompanhante = document.getElementById(`input-diaria-acompanhante-${competencia}`);
       const ajustada = !!inputAcompanhante && inputAcompanhante.dataset.ajustada === "1";
-      if (!Object.keys(dias_por_tipo).length && !ajustada) {
+      const checkAcompanhante = document.getElementById(`check-diaria-acompanhante-${competencia}`);
+      const inputPermanencia = document.getElementById(`input-permanencia-maior-${competencia}`);
+      const checkPermanencia = document.getElementById(`check-permanencia-maior-${competencia}`);
+      const corpo = { dias_por_tipo, confirmados, diaria_acompanhante: ajustada ? inputAcompanhante.value : null };
+      if (checkAcompanhante) corpo.diaria_acompanhante_confirmado = checkAcompanhante.checked;
+      if (inputPermanencia) {
+        corpo.permanencia_maior = inputPermanencia.dataset.ajustada === "1" ? inputPermanencia.value : null;
+      }
+      if (checkPermanencia) corpo.permanencia_maior_confirmado = checkPermanencia.checked;
+      if (!Object.keys(dias_por_tipo).length && !ajustada && !inputPermanencia
+          && (!checkAcompanhante || checkAcompanhante.checked)) {
         alert("Nenhuma clínica deste mês tem tipo de diária cadastrado. Classifique as clínicas na tela Clínicas "
           + "ou informe a quantidade da Diária de Acompanhante.");
         return;
@@ -283,12 +307,18 @@ document.addEventListener("DOMContentLoaded", () => {
       try {
         const resultado = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/valores-faturamento/${competencia}`, {
           method: "PUT",
-          // null = sem ajuste: a diaria de acompanhante volta a ser a soma dos tipos.
-          body: JSON.stringify({ dias_por_tipo, diaria_acompanhante: ajustada ? inputAcompanhante.value : null }),
+          // null = sem ajuste: a diaria de acompanhante volta a ser a soma dos
+          // tipos e a Permanencia Maior volta a ser calculada.
+          body: JSON.stringify(corpo),
         });
         if (inputAcompanhante) {
           inputAcompanhante.value = resultado.diaria_acompanhante;
           inputAcompanhante.dataset.ajustada = resultado.diaria_acompanhante_ajustada ? "1" : "0";
+        }
+        if (inputPermanencia) {
+          inputPermanencia.dataset.ajustada = resultado.permanencia_maior_ajustada ? "1" : "0";
+          if (resultado.permanencia_maior_ajustada) inputPermanencia.value = resultado.permanencia_maior;
+          else recalcularPermanenciaMaior(competencia);
         }
         alert("Valores salvos.");
       } catch (e) {
@@ -946,6 +976,18 @@ function configurarAih() {
       if (busca) busca.value = p.rotulo || "";
       if (resultados) resultados.innerHTML = "";
     });
+    // Itens de Cadastros > AIH: o ja gravado na AIH pode estar desativado
+    // (fora da lista); entao entra como opcao para nao se perder ao salvar.
+    f.querySelectorAll(".select-cadastro-aih").forEach((select) => {
+      select.querySelectorAll("option[data-inativo]").forEach((o) => o.remove());
+      const item = (procs.itens || {})[select.name] || {};
+      if (item.id && ![...select.options].some((o) => o.value === String(item.id))) {
+        const opcao = new Option(`${item.rotulo || item.id} (desativado)`, item.id);
+        opcao.dataset.inativo = "1";
+        select.add(opcao);
+      }
+      select.value = item.id || "";
+    });
     procedimentosLancados = null;
     document.getElementById("titulo-modal-aih").textContent = titulo;
     abrirModal("modal-aih");
@@ -1052,6 +1094,11 @@ function configurarAih() {
       }, {
         solicitado: { codigo: editar.dataset.solicitado, rotulo: editar.dataset.solicitadoRotulo },
         realizado: { codigo: editar.dataset.realizado, rotulo: editar.dataset.realizadoRotulo },
+        itens: {
+          especialidade_id: { id: editar.dataset.especialidade, rotulo: editar.dataset.especialidadeRotulo },
+          carater_atendimento_id: { id: editar.dataset.caraterAtendimento, rotulo: editar.dataset.caraterAtendimentoRotulo },
+          motivo_saida_id: { id: editar.dataset.motivoSaida, rotulo: editar.dataset.motivoSaidaRotulo },
+        },
       });
       return;
     }

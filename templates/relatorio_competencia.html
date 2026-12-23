@@ -94,7 +94,7 @@
     <tr><th>Código</th><th>Tipo</th><th>Diárias</th></tr>
   </thead>
   <tbody>
-    {% for linha in comp.dias_por_tipo %}
+    {% for linha in comp.dias_por_tipo if linha.confirmado is not defined or linha.confirmado %}
     <tr>
       <td>{{ linha.codigo or "-" }}</td>
       <td>{{ linha.nome }}</td>
@@ -114,11 +114,15 @@
     <tr><th>Código</th><th>Tipo</th><th>Diárias</th></tr>
   </thead>
   <tbody>
+    {% if comp.diaria_acompanhante_confirmado is not defined or comp.diaria_acompanhante_confirmado %}
     <tr>
       <td>{{ comp.diaria_acompanhante_codigo or "-" }}</td>
       <td>Diária de Acompanhante</td>
       <td>{{ comp.diaria_acompanhante }}</td>
     </tr>
+    {% else %}
+    <tr><td colspan="3" class="vazio">Sem diárias de acompanhante neste período.</td></tr>
+    {% endif %}
   </tbody>
 </table>
 </div>
@@ -257,7 +261,7 @@
     <tr><th>Código</th><th>Tipo</th><th>Dias</th></tr>
   </thead>
   <tbody>
-    {% for linha in comp.dias_por_tipo %}
+    {% for linha in comp.dias_por_tipo if linha.confirmado is not defined or linha.confirmado %}
     <tr>
       <td>{{ linha.codigo or "-" }}</td>
       <td>{{ linha.nome }}</td>
@@ -266,11 +270,13 @@
     {% else %}
     <tr><td colspan="3" class="vazio">Sem dias de internação neste período.</td></tr>
     {% endfor %}
+    {% if comp.diaria_acompanhante_confirmado is not defined or comp.diaria_acompanhante_confirmado %}
     <tr>
       <td>{{ comp.diaria_acompanhante_codigo or "-" }}</td>
       <td>Diária de Acompanhante</td>
       <td>{{ comp.diaria_acompanhante }}</td>
     </tr>
+    {% endif %}
   </tbody>
 </table>
 

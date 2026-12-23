@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+{% block titulo %}AIH{% endblock %}
+{% block titulo_pagina %}AIH{% endblock %}
+{% block subtitulo_pagina %}Listas dos campos da AIH em Analisar Contas Médicas{% endblock %}
+
+{% block conteudo %}
+<p class="texto-suave mb-16">
+  Os itens ativos aparecem para escolha na AIH, em Analisar Contas Médicas. Um item desativado sai da lista,
+  mas continua nas AIHs que já o usam.
+</p>
+
+{% for tipo, rotulo in tipos_cadastro_aih %}
+<div class="card-branco mb-16 secao-cadastro-aih" data-tipo="{{ tipo }}" data-rotulo="{{ rotulo }}">
+  <div class="flex-entre">
+    <h3>{{ rotulo }}</h3>
+    <button class="acao-edicao btn btn-laranja btn-sm btn-novo-item-aih" type="button"
+            data-tipo="{{ tipo }}" data-rotulo="{{ rotulo }}">
+      {{ icons.icone('plus') }} Incluir
+    </button>
+  </div>
+  <div class="tabela-wrap">
+    <table class="tabela-padrao">
+      <thead>
+        <tr>
+          <th style="width:120px;">Código</th>
+          <th>Descrição</th>
+          <th style="width:110px;">Status</th>
+          <th style="width:200px;">Ações</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-aih-{{ tipo }}">
+        <tr><td colspan="4" class="vazio-estado">Carregando...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endfor %}
+
+<div class="modal-fundo" id="modal-item-aih">
+  <div class="modal-caixa">
+    <button class="modal-fechar" data-fechar-modal="modal-item-aih">{{ icons.icone('x') }}</button>
+    <h3 id="titulo-modal-item-aih">Incluir</h3>
+    <form id="form-item-aih">
+      <input type="hidden" name="id">
+      <input type="hidden" name="tipo">
+      <div class="form-grid">
+        <div class="campo">
+          <label for="item-aih-codigo">Código</label>
+          <input type="text" id="item-aih-codigo" name="codigo" maxlength="10" autocomplete="off" placeholder="Opcional">
+        </div>
+        <div class="campo" style="grid-column: 1 / -1;">
+          <label for="item-aih-descricao">Descrição *</label>
+          <input type="text" id="item-aih-descricao" name="descricao" maxlength="150" required autocomplete="off">
+        </div>
+      </div>
+      <div class="form-acoes">
+        <button type="button" class="btn btn-ghost" data-fechar-modal="modal-item-aih">Cancelar</button>
+        <button type="submit" class="btn btn-primario">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/cadastro_aih.js') }}"></script>
+{% endblock %}

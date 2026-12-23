@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS prontuario_competencia_dias_tipo (
     competencia     VARCHAR(20) NOT NULL,
     tipo_diaria_id  INTEGER NOT NULL REFERENCES tipos_diaria_clinica(id),
     dias            INTEGER NOT NULL DEFAULT 0,
+    confirmado      BOOLEAN NOT NULL DEFAULT TRUE,  -- caixa de confirmacao na analise (FALSE = deduzido)
     atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
     PRIMARY KEY (prontuario_id, competencia, tipo_diaria_id)
 );
@@ -130,6 +131,20 @@ CREATE TABLE IF NOT EXISTS prontuario_cid (
 -- AIHs do prontuario informadas em Analisar (Contas Medicas): varias por
 -- prontuario, cada uma com numero e periodo proprios (sem alta = ate a alta
 -- do prontuario). A analise e o resumo sao separados por AIH, pelo periodo.
+-- Cadastros > AIH: listas dos campos Especialidade, Carater de Atendimento
+-- e Motivo da Saida da AIH (Analisar, Contas Medicas).
+CREATE TABLE IF NOT EXISTS aih_cadastro_itens (
+    id            SERIAL PRIMARY KEY,
+    tipo          VARCHAR(30) NOT NULL CHECK (tipo IN ('especialidade', 'carater_atendimento', 'motivo_saida')),
+    codigo        VARCHAR(10),
+    descricao     VARCHAR(150) NOT NULL,
+    ativo         BOOLEAN NOT NULL DEFAULT TRUE,  -- desativado: some das listas, fica nas AIHs que ja usam
+    criado_em     TIMESTAMP NOT NULL DEFAULT NOW(),
+    atualizado_em TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_aih_cadastro_itens_descricao ON aih_cadastro_itens (tipo, lower(descricao));
+CREATE UNIQUE INDEX IF NOT EXISTS uq_aih_cadastro_itens_codigo ON aih_cadastro_itens (tipo, codigo) WHERE codigo IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS prontuario_aihs (
     id              SERIAL PRIMARY KEY,
     prontuario_id   INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
@@ -141,6 +156,10 @@ CREATE TABLE IF NOT EXISTS prontuario_aihs (
     proc_solicitado_nome   VARCHAR(255),
     proc_realizado_codigo  VARCHAR(10),
     proc_realizado_nome    VARCHAR(255),
+    -- Itens de Cadastros > AIH (opcionais).
+    especialidade_id       INTEGER REFERENCES aih_cadastro_itens(id),
+    carater_atendimento_id INTEGER REFERENCES aih_cadastro_itens(id),
+    motivo_saida_id        INTEGER REFERENCES aih_cadastro_itens(id),
     criado_em       TIMESTAMP NOT NULL DEFAULT NOW(),
     atualizado_em   TIMESTAMP NOT NULL DEFAULT NOW(),
     UNIQUE (prontuario_id, numero)
@@ -516,6 +535,9 @@ CREATE TABLE IF NOT EXISTS prontuario_competencia_faturamento (
     dias_enfermaria      INTEGER,
     dias_uti             INTEGER,
     diaria_acompanhante  INTEGER,  -- ajustada na analise de Contas Medicas (NULL = soma dos tipos com acompanhante)
+    permanencia_maior    INTEGER,  -- ajustada na analise (NULL = calculada: acompanhante acima de 2x a media)
+    acompanhante_confirmado      BOOLEAN NOT NULL DEFAULT TRUE,
+    permanencia_maior_confirmado BOOLEAN NOT NULL DEFAULT TRUE,
     atualizado_em        TIMESTAMP NOT NULL DEFAULT NOW(),
     PRIMARY KEY (prontuario_id, competencia)
 );
