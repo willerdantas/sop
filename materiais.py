@@ -8,13 +8,18 @@ Campos e origem (tela Analisar de Contas Medicas, "Incluir OPMS"):
 - validade   lote.validade
 - cnpj       pessoajuridica.cnp      (lote.fornecedor -> fornecedor.pessoa -> pessoajuridica.pessoa)
 - fornecedor pessoa.nome             (fornecedor.pessoa -> pessoa)
-- nota_fiscal / serie / emissao      notacabecalho.notafiscal / serienota / emissaonota,
-                                     pela notaitem do mesmo produto do lote (a nota
-                                     mais recente; se a notaitem tiver o lote ou a
-                                     nota tiver o fornecedor, as do mesmo lote/
-                                     fornecedor vem antes)
-- notas      todas as notas candidatas (mesma ordem; so as do proprio lote
-             quando houver), para o usuario escolher quando ha mais de uma
+- nota_fiscal / serie / emissao      a nota da ENTRADA do lote no estoque
+                                     (estoque.lote -> entradaitem.estoque ->
+                                     entradacabecalho.notafiscal/serienota/
+                                     emissaonota), quando o banco tem essas tabelas;
+                                     senao (ou sem entrada) notacabecalho pela
+                                     notaitem do mesmo produto do lote (a nota mais
+                                     recente; se a notaitem tiver o lote ou a nota
+                                     tiver o fornecedor, as do mesmo lote/fornecedor
+                                     vem antes)
+- notas      todas as notas candidatas (mesma ordem; so as do proprio lote -
+             entrada ou notaitem.lote - quando houver), para o usuario escolher
+             quando ha mais de uma
 
 As chaves primarias (produto, fornecedor, pessoa, notacabecalho) e a ligacao
 notaitem -> notacabecalho sao lidas do proprio banco: pela chave estrangeira
@@ -44,6 +49,15 @@ COLUNAS_OBRIGATORIAS = {
     "notaitem": ("produto",),
     "notacabecalho": ("notafiscal", "serienota", "emissaonota"),
 }
+# Entrada do lote no estoque (opcional): lote <- estoque.lote <-
+# entradaitem.estoque -> entradacabecalho (nota da entrada). E a ligacao
+# exata do lote com a sua nota; sem essas tabelas, so a busca pelo produto.
+TABELAS_ENTRADA = ("estoque", "entradaitem", "entradacabecalho")
+COLUNAS_ENTRADA = {
+    "estoque": ("lote",),
+    "entradaitem": ("estoque", "entradacabecalho"),
+    "entradacabecalho": ("notafiscal", "serienota", "emissaonota"),
+}
 _cache = {"chave": None, "em": 0.0, "estrutura": None}
 
 
@@ -60,7 +74,7 @@ def _ler_estrutura(conn):
         cur.execute(
             """SELECT table_name, column_name FROM information_schema.columns
                 WHERE table_schema = current_schema() AND table_name = ANY(%s)""",
-            (list(TABELAS),))
+            (list(TABELAS + TABELAS_ENTRADA),))
         colunas = {}
         for tabela, coluna in cur.fetchall():
             colunas.setdefault(tabela, set()).add(coluna)
@@ -108,6 +122,19 @@ def _chave_primaria(est, tabela, origem=None):
         if candidata in est["colunas"][tabela]:
             return candidata
     raise MateriaisIndisponivel(f"Não foi possível identificar a chave da tabela {tabela} no banco de materiais.")
+
+
+def _ligacao_entrada(est):
+    """(pk do estoque, pk da entradacabecalho) para a nota da entrada do
+    lote, ou None se o banco nao tem as tabelas/colunas de entrada."""
+    for tabela, colunas in COLUNAS_ENTRADA.items():
+        if not set(colunas) <= est["colunas"].get(tabela, set()):
+            return None
+    try:
+        return (_chave_primaria(est, "estoque", ("entradaitem", "estoque")),
+                _chave_primaria(est, "entradacabecalho", ("entradaitem", "entradacabecalho")))
+    except MateriaisIndisponivel:
+        return None
 
 
 def _ligacao_nota(est):
@@ -158,15 +185,36 @@ def buscar_por_lote(lote):
         pk_pessoa = _chave_primaria(est, "pessoa", ("fornecedor", "pessoa"))
         item_nota, pk_nota = _ligacao_nota(est)
         col_cnpj = "cnp" if "cnp" in est["colunas"]["pessoajuridica"] else "cnpj"
-        # Preferencias na escolha da nota (so se as colunas existirem).
-        ordem = []
-        if "lote" in est["colunas"]["notaitem"]:
-            ordem.append(psql.SQL("(ni.lote = l.{}) DESC NULLS LAST").format(I(pk_lote)))
-        if "fornecedor" in est["colunas"]["notacabecalho"]:
-            ordem.append(psql.SQL("(nc.fornecedor = l.fornecedor) DESC NULLS LAST"))
-        ordem.append(psql.SQL("nc.emissaonota DESC NULLS LAST"))
+        # Notas candidatas, cada uma marcando se e do proprio lote e do mesmo
+        # fornecedor (NULL quando o banco nao permite saber):
+        # 1) a nota da entrada do lote no estoque (do proprio lote, exata);
+        # 2) as notas (notaitem/notacabecalho) do mesmo produto do lote.
         mesmo_lote = (psql.SQL("(ni.lote = l.{})").format(I(pk_lote)) if "lote" in est["colunas"]["notaitem"]
                       else psql.SQL("NULL::boolean"))
+        mesmo_fornecedor = (psql.SQL("(nc.fornecedor = l.fornecedor)")
+                            if "fornecedor" in est["colunas"]["notacabecalho"] else psql.SQL("NULL::boolean"))
+        candidatas = [psql.SQL("""
+                    SELECT nc.notafiscal::text AS notafiscal, nc.serienota::text AS serienota,
+                           nc.emissaonota::date AS emissaonota, {mesmo_lote} AS mesmo_lote,
+                           {mesmo_fornecedor} AS mesmo_fornecedor
+                      FROM notaitem ni
+                      JOIN notacabecalho nc ON nc.{pk_nota} = ni.{item_nota}
+                     WHERE ni.produto = l.produto""").format(
+            mesmo_lote=mesmo_lote, mesmo_fornecedor=mesmo_fornecedor, pk_nota=I(pk_nota), item_nota=I(item_nota))]
+        entrada = _ligacao_entrada(est)
+        if entrada:
+            pk_estoque, pk_entrada = entrada
+            candidatas.insert(0, psql.SQL("""
+                    SELECT ec.notafiscal::text AS notafiscal, ec.serienota::text AS serienota,
+                           ec.emissaonota::date AS emissaonota, TRUE AS mesmo_lote,
+                           NULL::boolean AS mesmo_fornecedor
+                      FROM estoque es
+                      JOIN entradaitem ei ON ei.estoque = es.{pk_estoque}
+                      JOIN entradacabecalho ec ON ec.{pk_entrada} = ei.entradacabecalho
+                     WHERE es.lote = l.{pk_lote}""").format(
+                pk_estoque=I(pk_estoque), pk_entrada=I(pk_entrada), pk_lote=I(pk_lote)))
+        ordem = psql.SQL("c.mesmo_lote DESC NULLS LAST, c.mesmo_fornecedor DESC NULLS LAST, "
+                         "c.emissaonota DESC NULLS LAST")
         # Uma linha por (lote, nota candidata), na ordem de preferencia
         # (ordem_nota); o agrupamento por lote e feito em _agrupar_notas.
         consulta = psql.SQL("""
@@ -185,18 +233,15 @@ def buscar_por_lote(lote):
               LEFT JOIN pessoa pe ON pe.{pk_pessoa} = f.pessoa
               LEFT JOIN pessoajuridica pj ON pj.pessoa = f.pessoa
               LEFT JOIN LATERAL (
-                    SELECT nc.notafiscal, nc.serienota, nc.emissaonota, {mesmo_lote} AS mesmo_lote,
+                    SELECT c.notafiscal, c.serienota, c.emissaonota, c.mesmo_lote,
                            row_number() OVER (ORDER BY {ordem}) AS ordem_nota
-                      FROM notaitem ni
-                      JOIN notacabecalho nc ON nc.{pk_nota} = ni.{item_nota}
-                     WHERE ni.produto = l.produto
+                      FROM ({candidatas}) c
                      ORDER BY {ordem}
                      LIMIT {limite_notas}) n ON TRUE
              ORDER BY l.validade DESC NULLS LAST, l.{pk_lote}, n.ordem_nota""").format(
             cnpj=I(col_cnpj), pk_lote=I(pk_lote), pk_produto=I(pk_produto), pk_fornecedor=I(pk_fornecedor),
-            pk_pessoa=I(pk_pessoa), pk_nota=I(pk_nota), item_nota=I(item_nota), mesmo_lote=mesmo_lote,
-            ordem=psql.SQL(", ").join(ordem), limite=psql.Literal(LIMITE_RESULTADOS),
-            limite_notas=psql.Literal(LIMITE_NOTAS))
+            pk_pessoa=I(pk_pessoa), candidatas=psql.SQL(" UNION ALL ").join(candidatas), ordem=ordem,
+            limite=psql.Literal(LIMITE_RESULTADOS), limite_notas=psql.Literal(LIMITE_NOTAS))
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(consulta, (lote,))
             linhas = cur.fetchall()
