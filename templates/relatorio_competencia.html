@@ -96,12 +96,12 @@
 </div>
 <div class="linha-campos">
   {{ campo("Número", endereco.numero, "curto") }}
-  {{ campo("Complemento", endereco.complemento) }}
+  {{ campo("Complemento", endereco.complemento, "ajustado") }}
   {{ campo("Bairro", endereco.bairro) }}
 </div>
 <div class="linha-campos">
   {{ campo("CEP", formatar_cep(endereco.cep), "curto") }}
-  {{ campo("Município", endereco.municipio) }}
+  {{ campo("Município", endereco.municipio, "ajustado") }}
   {{ campo("UF", endereco.uf, "curto") }}
 </div>
 <div class="linha-campos">
@@ -116,6 +116,7 @@
 <div class="linha-campos">
   {{ campo("Especialidade", a.especialidade_rotulo if a else "") }}
   {{ campo("Caráter do Atendimento", a.carater_atendimento_rotulo if a else "") }}
+  {{ campo("Motivo da Saída", a.motivo_saida_rotulo if a else "") }}
 </div>
 {% set cid_bloco = (a.cid_rotulo if a else "") or ((cid_internacao.cod_cid10 ~ " - " ~ (cid_internacao.dsc_cid10 or "")) if cid_internacao else "") %}
 <div class="linha-campos">{{ campo("CID", cid_bloco) }}</div>
