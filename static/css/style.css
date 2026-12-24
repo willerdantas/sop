@@ -986,6 +986,16 @@ table.tabela-padrao td.col-selecao { width: 36px; padding-right: 0; text-align: 
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 16px 18px;
 }
+/* Linha de dados com campos de tamanho fixo (CEP, DDD) do tamanho do
+   conteudo e os demais dividindo o resto (endereco/contato do paciente em
+   Analisar Contas Medicas). */
+.linha-dados {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 18px;
+}
+.linha-dados > .info-item { flex: 1 1 200px; min-width: 0; }
+.linha-dados > .info-item.campo-curto { flex: 0 0 auto; min-width: 72px; }
 
 /* Tres campos sempre lado a lado (AIH e Responsaveis em Analisar). */
 .grade-tres {

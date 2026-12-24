@@ -140,17 +140,17 @@
     </h4>
     <button class="acao-edicao btn btn-outline btn-sm" type="button" id="btn-editar-endereco">Editar Endereço</button>
   </div>
-  <div class="form-grid mt-16" id="dados-endereco"
+  <div class="linha-dados mt-16" id="dados-endereco"
        data-cep="{{ end.cep }}" data-logradouro="{{ end.logradouro }}" data-endereco="{{ end.endereco }}" data-numero="{{ end.numero }}"
        data-complemento="{{ end.complemento }}" data-bairro="{{ end.bairro }}"
        data-municipio="{{ end.municipio }}" data-uf="{{ end.uf }}">
-    <div class="info-item"><label>CEP</label>
+    <div class="info-item campo-curto"><label>CEP</label>
       <span data-campo-endereco="cep">{{ formatar_cep(end.cep) or "-" }}</span></div>
     <div class="info-item"><label>Logradouro</label>
       <span data-campo-endereco="logradouro">{{ end.logradouro or "-" }}</span></div>
     <div class="info-item"><label>Endereço</label>
       <span data-campo-endereco="endereco">{{ end.endereco or "-" }}</span></div>
-    <div class="info-item"><label>Número</label>
+    <div class="info-item campo-curto"><label>Número</label>
       <span data-campo-endereco="numero">{{ end.numero or "-" }}</span></div>
     <div class="info-item"><label>Complemento</label>
       <span data-campo-endereco="complemento">{{ end.complemento or "-" }}</span></div>
@@ -164,8 +164,8 @@
   {# Contato do paciente (t_internacao: num_ddd_1 e num_telefone_1), so leitura. #}
   {% set contato = contato_internacao(isn_internacao) %}
   <h4 class="mt-16" style="margin-bottom:0;">Contato do Paciente</h4>
-  <div class="form-grid mt-16" id="dados-contato">
-    <div class="info-item"><label>DDD</label>
+  <div class="linha-dados mt-16" id="dados-contato">
+    <div class="info-item campo-curto"><label>DDD</label>
       <span data-campo-contato="ddd">{{ contato.ddd or "-" }}</span></div>
     <div class="info-item"><label>Telefone</label>
       <span data-campo-contato="telefone">{{ contato.telefone or "-" }}</span></div>
