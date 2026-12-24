@@ -582,3 +582,18 @@ ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS isn_anestesista BI
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_nome VARCHAR(200);
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_conselho VARCHAR(30);
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_num_conselho VARCHAR(30);
+
+-- Endereco do paciente (Analisar, Contas Medicas > Dados do Prontuario):
+-- digitado no SOP, com busca pelo CEP (ViaCEP). logradouro = tipo
+-- (Rua, Avenida...); endereco = nome do logradouro; cep e codigo IBGE do
+-- municipio so com digitos.
+ALTER TABLE prontuarios
+    ADD COLUMN IF NOT EXISTS end_cep            VARCHAR(8),
+    ADD COLUMN IF NOT EXISTS end_logradouro     VARCHAR(30),
+    ADD COLUMN IF NOT EXISTS end_endereco       VARCHAR(150),
+    ADD COLUMN IF NOT EXISTS end_numero         VARCHAR(10),
+    ADD COLUMN IF NOT EXISTS end_complemento    VARCHAR(60),
+    ADD COLUMN IF NOT EXISTS end_bairro         VARCHAR(80),
+    ADD COLUMN IF NOT EXISTS end_municipio      VARCHAR(80),
+    ADD COLUMN IF NOT EXISTS end_municipio_ibge VARCHAR(7),
+    ADD COLUMN IF NOT EXISTS end_uf             CHAR(2);

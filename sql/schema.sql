@@ -417,6 +417,17 @@ ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS auditoria_analisado_em TIMESTAM
 ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS auditoria_analisado_usuario_id INTEGER REFERENCES usuarios(id);
 ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS conferencia_nota_analisado_em TIMESTAMP;
 ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS conferencia_nota_analisado_usuario_id INTEGER REFERENCES usuarios(id);
+-- Endereco do paciente, digitado no SOP (Analisar, Contas Medicas; ver migracoes.sql).
+ALTER TABLE prontuarios
+    ADD COLUMN IF NOT EXISTS end_cep            VARCHAR(8),   -- so digitos
+    ADD COLUMN IF NOT EXISTS end_logradouro     VARCHAR(30),  -- tipo: Rua, Avenida...
+    ADD COLUMN IF NOT EXISTS end_endereco       VARCHAR(150), -- nome do logradouro
+    ADD COLUMN IF NOT EXISTS end_numero         VARCHAR(10),
+    ADD COLUMN IF NOT EXISTS end_complemento    VARCHAR(60),
+    ADD COLUMN IF NOT EXISTS end_bairro         VARCHAR(80),
+    ADD COLUMN IF NOT EXISTS end_municipio      VARCHAR(80),
+    ADD COLUMN IF NOT EXISTS end_municipio_ibge VARCHAR(7),   -- codigo IBGE (ViaCEP)
+    ADD COLUMN IF NOT EXISTS end_uf             CHAR(2);
 
 -- Prontuarios ja existentes na unidade antes desta coluna existir nao vieram
 -- de um envio do SOP aguardando confirmacao: marca como ja recebidos.

@@ -17,10 +17,13 @@ Execute com:
 """
 import calendar
 import html
+import json
 import time
 import os
 import re
 import unicodedata
+import urllib.error
+import urllib.request
 from datetime import datetime, date, time as dtime, timedelta
 from functools import wraps
 from zoneinfo import ZoneInfo
@@ -512,6 +515,8 @@ def create_app():
 
     app.jinja_env.globals["TIPOS_PROCEDIMENTO"] = TIPOS_PROCEDIMENTO
     app.jinja_env.globals["limites_internacao_prontuario"] = limites_internacao_prontuario
+    app.jinja_env.globals["ufs"] = UFS
+    app.jinja_env.globals["tipos_logradouro"] = sorted(TIPOS_LOGRADOURO)
     register_routes(app)
     return app
 
@@ -1529,6 +1534,98 @@ def buscar_dados_paciente(isn_internacao):
         "num_cns": paciente["num_cns"] if paciente else None,
         "data_obito": data_obito,
     }
+
+
+# -----------------------------------------------------------
+# Endereco do paciente (Analisar, Contas Medicas): digitado no SOP e
+# guardado em prontuarios.end_*; o CEP preenche o resto pelo ViaCEP.
+# -----------------------------------------------------------
+UFS = ("AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
+       "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO")
+# Tipos de logradouro reconhecidos no inicio do logradouro do ViaCEP
+# ("Rua das Flores" -> Rua + das Flores). Os mais longos primeiro.
+TIPOS_LOGRADOURO = ("Avenida", "Travessa", "Alameda", "Rodovia", "Estrada", "Ladeira",
+                    "Loteamento", "Conjunto", "Passagem", "Quadra", "Parque", "Praça",
+                    "Largo", "Viela", "Setor", "Beco", "Vila", "Via", "Rua")
+# {campo do formulario: (coluna, rotulo, tamanho maximo)}
+CAMPOS_ENDERECO = {
+    "logradouro": ("end_logradouro", "logradouro", 30),
+    "endereco": ("end_endereco", "endereco", 150),
+    "numero": ("end_numero", "numero", 10),
+    "complemento": ("end_complemento", "complemento", 60),
+    "bairro": ("end_bairro", "bairro", 80),
+    "municipio": ("end_municipio", "municipio", 80),
+}
+# URL da consulta de CEP ({cep} = 8 digitos). Pode ser trocada no .env
+# (ex.: espelho interno); o proxy segue HTTPS_PROXY do ambiente.
+CEP_URL = os.environ.get("CEP_URL", "https://viacep.com.br/ws/{cep}/json/")
+CEP_TIMEOUT_SEGUNDOS = 6
+CACHE_CEP_SEGUNDOS = 24 * 3600
+_CACHE_CEP = {}
+
+
+def separar_tipo_logradouro(logradouro):
+    """("Rua", "das Flores") de "Rua das Flores"; ("", texto) se o texto
+    nao comeca por um tipo conhecido."""
+    texto = (logradouro or "").strip()
+    for tipo in TIPOS_LOGRADOURO:
+        if texto.lower().startswith(tipo.lower() + " "):
+            return tipo, texto[len(tipo):].strip()
+    return "", texto
+
+
+def consultar_cep(cep):
+    """Endereco do CEP (8 digitos) no ViaCEP: dict com cep, logradouro
+    (tipo), endereco, complemento, bairro, municipio, municipio_ibge e uf;
+    None se o CEP nao existir. Levanta OSError/ValueError se o servico nao
+    responder. Resultado em cache por um dia."""
+    agora = time.time()
+    guardado = _CACHE_CEP.get(cep)
+    if guardado and guardado[0] > agora:
+        return guardado[1]
+    pedido = urllib.request.Request(CEP_URL.format(cep=cep),
+                                    headers={"Accept": "application/json", "User-Agent": "sop-cep/1.0"})
+    with urllib.request.urlopen(pedido, timeout=CEP_TIMEOUT_SEGUNDOS) as resposta:
+        dados = json.loads(resposta.read(64 * 1024).decode("utf-8"))
+    if not isinstance(dados, dict):
+        raise ValueError("resposta inesperada do servico de CEP")
+    if dados.get("erro"):
+        endereco = None
+    else:
+        tipo, nome = separar_tipo_logradouro(dados.get("logradouro"))
+        uf = (dados.get("uf") or "").strip().upper()
+        ibge = re.sub(r"\D", "", str(dados.get("ibge") or ""))
+        endereco = {
+            "cep": cep,
+            "logradouro": tipo[:30],
+            "endereco": nome[:150],
+            "complemento": (dados.get("complemento") or "").strip()[:60],
+            "bairro": (dados.get("bairro") or "").strip()[:80],
+            "municipio": (dados.get("localidade") or "").strip()[:80],
+            "municipio_ibge": ibge if len(ibge) == 7 else "",
+            "uf": uf if uf in UFS else "",
+        }
+    if len(_CACHE_CEP) > 2000:
+        _CACHE_CEP.clear()
+    _CACHE_CEP[cep] = (agora + CACHE_CEP_SEGUNDOS, endereco)
+    return endereco
+
+
+def validar_endereco(data):
+    """{coluna: valor} do endereco enviado (campos vazios viram NULL)."""
+    cep = re.sub(r"\D", "", str(data.get("cep") or ""))
+    if cep and len(cep) != 8:
+        raise v.EntradaInvalida("CEP deve ter 8 digitos")
+    ibge = re.sub(r"\D", "", str(data.get("municipio_ibge") or ""))
+    if ibge and len(ibge) != 7:
+        raise v.EntradaInvalida("codigo IBGE do municipio invalido")
+    valores = {coluna: v.texto(data.get(campo), rotulo, maximo)
+               for campo, (coluna, rotulo, maximo) in CAMPOS_ENDERECO.items()}
+    valores["end_cep"] = cep or None
+    valores["end_municipio_ibge"] = ibge or None
+    uf = data.get("uf")
+    valores["end_uf"] = v.escolha(uf.strip().upper() if isinstance(uf, str) else uf, "estado", UFS)
+    return valores
 
 
 TIPOS_CID = (("principal", "Principal"), ("secundario", "Secundário"), ("terciario", "Terciário"))
@@ -2735,6 +2832,8 @@ ENDPOINT_PARA_PAGINAS = {
     "api_confirmar_recebimento_prontuario": ("contas_medicas",),
     "api_recusar_entrega_prontuario": ("contas_medicas",),
     "api_editar_localizacao_fisica": ("sop", "contas_medicas", "nac"),
+    "api_editar_endereco_prontuario": ("contas_medicas",),
+    "api_buscar_cep": ("contas_medicas",),
     "api_editar_valores_faturamento": ("contas_medicas",),
     "api_editar_quantidade_exame_resumo": ("contas_medicas",),
     "api_listar_exames_marcados": ("contas_medicas", "exames"),
@@ -4799,6 +4898,40 @@ def register_routes(app):
             (localizacao, prontuario_id)
         )
         return jsonify({"ok": True, "localizacao_fisica": localizacao})
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/endereco", methods=["PUT"])
+    @login_required
+    def api_editar_endereco_prontuario(prontuario_id):
+        """Grava o endereco do paciente (Dados do Prontuario em Analisar,
+        Contas Medicas). Campos vazios ficam NULL."""
+        _, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        valores = validar_endereco(v.corpo_json())
+        colunas = sorted(valores)
+        db.execute(
+            psql.SQL("UPDATE prontuarios SET {}, atualizado_em = NOW() WHERE id = %s").format(
+                psql.SQL(", ").join(psql.SQL("{} = %s").format(psql.Identifier(c)) for c in colunas)),
+            [valores[c] for c in colunas] + [prontuario_id]
+        )
+        return jsonify({"ok": True, **valores})
+
+    @app.route("/api/cep/<cep>")
+    @login_required
+    def api_buscar_cep(cep):
+        """Endereco do CEP pelo ViaCEP (consulta feita pelo servidor; so o
+        CEP sai da rede)."""
+        cep = re.sub(r"\D", "", cep or "")
+        if len(cep) != 8:
+            return jsonify({"erro": "CEP deve ter 8 dígitos"}), 400
+        try:
+            endereco = consultar_cep(cep)
+        except (OSError, ValueError, urllib.error.URLError) as exc:
+            app.logger.warning("consulta de CEP falhou: %s", type(exc).__name__)
+            return jsonify({"erro": "Não foi possível consultar o CEP agora. Preencha o endereço manualmente."}), 502
+        if not endereco:
+            return jsonify({"erro": "CEP não encontrado"}), 404
+        return jsonify(endereco)
 
     @app.route("/api/prontuarios/<int:prontuario_id>/valores-faturamento/<competencia>", methods=["PUT"])
     @login_required
