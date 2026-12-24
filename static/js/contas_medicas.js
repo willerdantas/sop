@@ -450,7 +450,7 @@ function celulaRelatoriosCM(p) {
     `<a class="btn btn-outline btn-sm" href="/analise_c_medicas/${esc(p.id)}/${rota}" target="_blank">${rotulo}</a>`;
   return `<td class="acoes-linha">
         ${link("relatorio", "Relatório")}
-        ${link("resumo", "Resumo")}
+        ${link("resumo", "Resumo p/ AIH")}
         ${link("procedimentos-especiais", "Procedimentos <br>Especiais")}
       </td>`;
 }
