@@ -518,6 +518,7 @@ def create_app():
     app.jinja_env.globals["ufs"] = UFS
     app.jinja_env.globals["tipos_logradouro"] = sorted(TIPOS_LOGRADOURO)
     app.jinja_env.globals["endereco_do_prontuario"] = endereco_do_prontuario
+    app.jinja_env.globals["contato_internacao"] = contato_internacao
     app.jinja_env.globals["formatar_cep"] = formatar_cep
     register_routes(app)
     return app
@@ -1662,6 +1663,28 @@ def endereco_internacao(isn_internacao):
         "municipio": texto(linha["dsc_municipio"]),
         "uf": texto(linha["sgl_uf"]).upper(),
     }
+
+
+def contato_internacao(isn_internacao):
+    """Contato do paciente registrado na internacao (t_internacao):
+    {"ddd": num_ddd_1, "telefone": num_telefone_1} como texto ("" quando
+    vazio). Consulta separada do endereco: se falhar, so o contato fica
+    em branco."""
+    vazio = {"ddd": "", "telefone": ""}
+    if not isn_internacao:
+        return vazio
+    try:
+        linha = db.query_integra(
+            "SELECT num_ddd_1, num_telefone_1 FROM t_internacao WHERE isn_internacao = %s",
+            (isn_internacao,), fetchone=True
+        )
+    except psycopg2.Error as exc:
+        print(f"[aviso] contato da internacao indisponivel: {type(exc).__name__}: {str(exc).strip()[:200]}")
+        return vazio
+    if not linha:
+        return vazio
+    texto = lambda v: re.sub(r"\s+", " ", str(v)).strip() if v is not None else ""  # noqa: E731
+    return {"ddd": texto(linha["num_ddd_1"]), "telefone": texto(linha["num_telefone_1"])}
 
 
 def endereco_do_prontuario(prontuario, isn_internacao):

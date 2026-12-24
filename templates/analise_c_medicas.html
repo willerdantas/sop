@@ -161,6 +161,15 @@
     <div class="info-item"><label>UF</label>
       <span data-campo-endereco="uf">{{ end.uf or "-" }}</span></div>
   </div>
+  {# Contato do paciente (t_internacao: num_ddd_1 e num_telefone_1), so leitura. #}
+  {% set contato = contato_internacao(isn_internacao) %}
+  <h4 class="mt-16" style="margin-bottom:0;">Contato do Paciente</h4>
+  <div class="form-grid mt-16" id="dados-contato">
+    <div class="info-item"><label>DDD</label>
+      <span data-campo-contato="ddd">{{ contato.ddd or "-" }}</span></div>
+    <div class="info-item"><label>Telefone</label>
+      <span data-campo-contato="telefone">{{ contato.telefone or "-" }}</span></div>
+  </div>
 {% endif %}{% endblock %}
 </div>
 
