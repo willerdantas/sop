@@ -586,9 +586,11 @@ ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_num_co
 -- Endereco do paciente (Analisar, Contas Medicas > Dados do Prontuario):
 -- vem de t_internacao (sistema hospitalar); quando editado no SOP (campos
 -- ou busca pelo CEP) passa a valer o daqui. end_atualizado_em preenchido =
--- endereco editado no SOP. cep so com digitos.
+-- endereco editado no SOP. cep so com digitos; logradouro = tipo (Rua,
+-- Avenida...), so no SOP (t_internacao nao tem).
 ALTER TABLE prontuarios
     ADD COLUMN IF NOT EXISTS end_cep           VARCHAR(8),
+    ADD COLUMN IF NOT EXISTS end_logradouro    VARCHAR(30),
     ADD COLUMN IF NOT EXISTS end_endereco      VARCHAR(200),
     ADD COLUMN IF NOT EXISTS end_numero        VARCHAR(20),
     ADD COLUMN IF NOT EXISTS end_complemento   VARCHAR(100),
@@ -596,30 +598,17 @@ ALTER TABLE prontuarios
     ADD COLUMN IF NOT EXISTS end_municipio     VARCHAR(100),
     ADD COLUMN IF NOT EXISTS end_uf            CHAR(2),
     ADD COLUMN IF NOT EXISTS end_atualizado_em TIMESTAMP;
--- Bancos que receberam a primeira versao do endereco (colunas menores,
--- logradouro separado e sem end_atualizado_em): alarga as colunas e marca
--- os enderecos ja salvos como editados no SOP, com o tipo de logradouro
--- ("Rua") de volta no inicio do endereco. end_logradouro e
--- end_municipio_ibge ficam sem uso.
+-- Bancos que receberam a primeira versao do endereco (colunas menores e
+-- sem end_atualizado_em): alarga as colunas e marca os enderecos ja
+-- salvos como editados no SOP. end_municipio_ibge fica sem uso.
 ALTER TABLE prontuarios
     ALTER COLUMN end_endereco    TYPE VARCHAR(200),
     ALTER COLUMN end_numero      TYPE VARCHAR(20),
     ALTER COLUMN end_complemento TYPE VARCHAR(100),
     ALTER COLUMN end_bairro      TYPE VARCHAR(100),
     ALTER COLUMN end_municipio   TYPE VARCHAR(100);
-DO $$
-BEGIN
-    IF EXISTS (SELECT 1 FROM information_schema.columns
-               WHERE table_schema = current_schema() AND table_name = 'prontuarios'
-                 AND column_name = 'end_logradouro') THEN
-        EXECUTE $q$
-            UPDATE prontuarios
-               SET end_endereco = left(NULLIF(trim(concat_ws(' ', end_logradouro, end_endereco)), ''), 200),
-                   end_logradouro = NULL,
-                   end_atualizado_em = COALESCE(atualizado_em, NOW())
-             WHERE end_atualizado_em IS NULL
-               AND num_nonnulls(end_cep, end_logradouro, end_endereco, end_numero, end_complemento,
-                                end_bairro, end_municipio, end_uf) > 0
-        $q$;
-    END IF;
-END $$;
+UPDATE prontuarios
+   SET end_atualizado_em = COALESCE(atualizado_em, NOW())
+ WHERE end_atualizado_em IS NULL
+   AND num_nonnulls(end_cep, end_logradouro, end_endereco, end_numero, end_complemento,
+                    end_bairro, end_municipio, end_uf) > 0;

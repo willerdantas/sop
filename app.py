@@ -516,6 +516,7 @@ def create_app():
     app.jinja_env.globals["TIPOS_PROCEDIMENTO"] = TIPOS_PROCEDIMENTO
     app.jinja_env.globals["limites_internacao_prontuario"] = limites_internacao_prontuario
     app.jinja_env.globals["ufs"] = UFS
+    app.jinja_env.globals["tipos_logradouro"] = sorted(TIPOS_LOGRADOURO)
     app.jinja_env.globals["endereco_do_prontuario"] = endereco_do_prontuario
     app.jinja_env.globals["formatar_cep"] = formatar_cep
     register_routes(app)
@@ -1544,8 +1545,15 @@ def buscar_dados_paciente(isn_internacao):
 # -----------------------------------------------------------
 UFS = ("AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
        "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO")
+# Tipos de logradouro reconhecidos no inicio do logradouro do ViaCEP
+# ("Rua das Flores" -> Rua + das Flores). Os mais longos primeiro.
+TIPOS_LOGRADOURO = ("Avenida", "Travessa", "Alameda", "Rodovia", "Estrada", "Ladeira",
+                    "Loteamento", "Conjunto", "Passagem", "Quadra", "Parque", "Praça",
+                    "Largo", "Viela", "Setor", "Beco", "Vila", "Via", "Rua")
 # {campo: (coluna em prontuarios, rotulo, tamanho maximo)} - cep e uf a parte.
+# logradouro = tipo (Rua, Avenida...): so no SOP, t_internacao nao tem.
 CAMPOS_ENDERECO = {
+    "logradouro": ("end_logradouro", "logradouro", 30),
     "endereco": ("end_endereco", "endereco", 200),
     "numero": ("end_numero", "numero", 20),
     "complemento": ("end_complemento", "complemento", 100),
@@ -1564,6 +1572,16 @@ def _so_digitos(valor):
     return re.sub(r"\D", "", str(valor)) if valor is not None else ""
 
 
+def separar_tipo_logradouro(logradouro):
+    """("Rua", "das Flores") de "Rua das Flores"; ("", texto) se o texto
+    nao comeca por um tipo conhecido."""
+    texto = (logradouro or "").strip()
+    for tipo in TIPOS_LOGRADOURO:
+        if texto.lower().startswith(tipo.lower() + " "):
+            return tipo, texto[len(tipo):].strip()
+    return "", texto
+
+
 def formatar_cep(cep):
     """"70000-001" de "70000001"; outro texto fica como esta."""
     cep = cep or ""
@@ -1573,8 +1591,8 @@ def formatar_cep(cep):
 def endereco_internacao(isn_internacao):
     """Endereco registrado na internacao (t_internacao, municipio de
     t_municipio por isn_municipio e UF de t_uf por t_internacao.isn_uf):
-    dict com cep, endereco, numero, complemento, bairro, municipio e uf
-    (textos; "" quando vazio). None sem internacao ou se a consulta falhar
+    dict com cep, logradouro (sempre "": t_internacao nao tem), endereco,
+    numero, complemento, bairro, municipio e uf (textos; "" quando vazio). None sem internacao ou se a consulta falhar
     (ex.: sem permissao em t_municipio/t_uf)."""
     if not isn_internacao:
         return None
@@ -1599,6 +1617,7 @@ def endereco_internacao(isn_internacao):
         cep = "0" + cep  # gravado como numero em algum momento: perdeu o zero (CEPs de SP)
     return {
         "cep": cep,
+        "logradouro": "",
         "endereco": texto(linha["dsc_endereco"]),
         "numero": texto(linha["num_residencia"]),
         "complemento": texto(linha["dsc_complemento"]),
@@ -1623,8 +1642,8 @@ def endereco_do_prontuario(prontuario, isn_internacao):
 
 
 def consultar_cep(cep):
-    """Endereco do CEP (8 digitos) no ViaCEP: dict com cep, endereco
-    (logradouro), complemento, bairro, municipio e uf; None se o CEP nao
+    """Endereco do CEP (8 digitos) no ViaCEP: dict com cep, logradouro
+    (tipo), endereco, complemento, bairro, municipio e uf; None se o CEP nao
     existir. Levanta OSError/ValueError se o servico nao responder.
     Resultado em cache por um dia."""
     agora = time.time()
@@ -1641,9 +1660,11 @@ def consultar_cep(cep):
         endereco = None
     else:
         uf = (dados.get("uf") or "").strip().upper()
+        tipo, nome = separar_tipo_logradouro(dados.get("logradouro"))
         endereco = {
             "cep": cep,
-            "endereco": (dados.get("logradouro") or "").strip()[:200],
+            "logradouro": tipo[:30],
+            "endereco": nome[:200],
             "complemento": (dados.get("complemento") or "").strip()[:100],
             "bairro": (dados.get("bairro") or "").strip()[:100],
             "municipio": (dados.get("localidade") or "").strip()[:100],

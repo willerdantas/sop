@@ -1684,7 +1684,7 @@ function configurarOpms() {
  * por isso os cliques sao delegados no document). O CEP preenche os demais
  * campos via /api/cep/<cep> (ViaCEP, consultado pelo servidor).
  * --------------------------------------------------------- */
-const CAMPOS_ENDERECO_PACIENTE = ["cep", "endereco", "numero", "complemento", "bairro", "municipio", "uf"];
+const CAMPOS_ENDERECO_PACIENTE = ["cep", "logradouro", "endereco", "numero", "complemento", "bairro", "municipio", "uf"];
 const ORIGEM_ENDERECO = { sop: "(editado no SOP)", internacao: "(da internação no sistema hospitalar)" };
 
 /** Campo do formulario de endereco pelo name. */
@@ -1727,9 +1727,9 @@ async function buscarEnderecoPorCep(form, { forcar = false } = {}) {
   try {
     const dados = await apiFetch(`/api/cep/${cep}`);
     if (campoEndereco(form, "cep").value.replace(/\D/g, "") !== cep) return; // CEP mudou durante a busca
-    // Troca endereco, bairro, municipio e UF pelos do CEP (vazio se o CEP
-    // for geral do municipio); numero e complemento digitados ficam.
-    ["endereco", "bairro", "municipio", "uf"].forEach((campo) => {
+    // Troca logradouro, endereco, bairro, municipio e UF pelos do CEP (vazio
+    // se o CEP for geral do municipio); numero e complemento digitados ficam.
+    ["logradouro", "endereco", "bairro", "municipio", "uf"].forEach((campo) => {
       campoEndereco(form, campo).value = dados[campo] || "";
     });
     if (dados.complemento && !campoEndereco(form, "complemento").value) {

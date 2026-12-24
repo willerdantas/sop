@@ -420,6 +420,7 @@ ALTER TABLE prontuarios ADD COLUMN IF NOT EXISTS conferencia_nota_analisado_usua
 -- Endereco do paciente editado no SOP (senao vale o de t_internacao; ver migracoes.sql).
 ALTER TABLE prontuarios
     ADD COLUMN IF NOT EXISTS end_cep           VARCHAR(8),   -- so digitos
+    ADD COLUMN IF NOT EXISTS end_logradouro    VARCHAR(30),  -- tipo: Rua, Avenida... (so no SOP)
     ADD COLUMN IF NOT EXISTS end_endereco      VARCHAR(200),
     ADD COLUMN IF NOT EXISTS end_numero        VARCHAR(20),
     ADD COLUMN IF NOT EXISTS end_complemento   VARCHAR(100),
