@@ -58,21 +58,67 @@
 
 {% if modo == "resumo" %}
 {# Resumo: um resumo completo por AIH, um seguido do outro, cada um em
-   pagina nova, com os itens do periodo daquela AIH. #}
+   pagina nova, com os itens do periodo daquela AIH. Abaixo da logo, so os
+   dados (sem titulo/subtitulo); secoes sem conteudo nao aparecem. #}
+{% macro campo(rotulo, valor, classe="") -%}
+<div class="item{{ ' ' ~ classe if classe }}"><label>{{ rotulo }}</label><span>{{ valor if (valor is defined and valor is not none and valor | string | trim) else "-" }}</span></div>
+{%- endmacro %}
+{% set endereco = endereco or {} %}
+{% set contato = contato or {} %}
 {% for comp in competencias %}
+{% set a = comp.aih %}
 <div class="pagina-aih" data-bloco="{{ comp.chave }}">
-{{ html_titulo }}
+<img src="{{ url_for('static', filename='img/' + logo_paginas) }}" alt="Logo" class="logo-relatorio logo-resumo">
 
 <h2>AIH</h2>
-<div class="grid-dados">
-  <div class="item"><label>Número da AIH</label><span>{{ comp.aih.numero if comp.aih else "-" }}</span></div>
-  <div class="item"><label>Data de Internação</label><span>{{ (comp.aih.data_internacao if comp.aih else prontuario.data_internacao) | data_br }}</span></div>
-  <div class="item"><label>Data de Alta</label><span>{{ (comp.aih.data_alta if comp.aih else prontuario.data_alta) | data_br }}</span></div>
-  <div class="item"><label>Procedimento Solicitado</label><span>{{ (comp.aih.proc_solicitado_rotulo if comp.aih else "") or "-" }}</span></div>
-  <div class="item"><label>Procedimento Realizado</label><span>{{ (comp.aih.proc_realizado_rotulo if comp.aih else "") or "-" }}</span></div>
+<div class="linha-campos">
+  {{ campo("Número da AIH", a.numero if a else "") }}
+  {{ campo("Data da Internação", (a.data_internacao if a else prontuario.data_internacao) | data_br) }}
+  {{ campo("Data de Saída (Alta)", (a.data_alta if a else prontuario.data_alta) | data_br) }}
 </div>
 
-{{ html_dados_cid }}
+<h2>Identificação do Paciente</h2>
+<div class="linha-campos">
+  {{ campo("Nº Prontuário", prontuario.numero_prontuario) }}
+  {{ campo("CPF", num_cpf) }}
+</div>
+<div class="linha-campos">{{ campo("Nome", prontuario.paciente_nome) }}</div>
+<div class="linha-campos">
+  {{ campo("Data de Nascimento", dat_nascimento | data_br) }}
+  {{ campo("Idade", (idade.anos ~ "a " ~ idade.meses ~ "m " ~ idade.dias ~ "d") if idade else "") }}
+  {{ campo("Sexo", sexo) }}
+</div>
+<div class="linha-campos">{{ campo("Nome da Mãe", dsc_mae) }}</div>
+<div class="linha-campos">
+  {{ campo("Cód. Logradouro", endereco.codigo_logradouro, "curto") }}
+  {{ campo("Logradouro", endereco.logradouro, "curto") }}
+  {{ campo("Endereço", endereco.endereco, "largo") }}
+</div>
+<div class="linha-campos">
+  {{ campo("Número", endereco.numero, "curto") }}
+  {{ campo("Complemento", endereco.complemento) }}
+  {{ campo("Bairro", endereco.bairro) }}
+</div>
+<div class="linha-campos">
+  {{ campo("CEP", formatar_cep(endereco.cep), "curto") }}
+  {{ campo("Município", endereco.municipio) }}
+  {{ campo("UF", endereco.uf, "curto") }}
+</div>
+<div class="linha-campos">
+  {{ campo("DDD", contato.ddd, "curto") }}
+  {{ campo("Telefone", contato.telefone) }}
+</div>
+<div class="linha-campos">{{ campo("CNS", num_cns) }}</div>
+
+<h2>Identificação da Internação</h2>
+<div class="linha-campos">{{ campo("Procedimento Solicitado", a.proc_solicitado_rotulo if a else "") }}</div>
+<div class="linha-campos">{{ campo("Procedimento Realizado", a.proc_realizado_rotulo if a else "") }}</div>
+<div class="linha-campos">
+  {{ campo("Especialidade", a.especialidade_rotulo if a else "") }}
+  {{ campo("Caráter do Atendimento", a.carater_atendimento_rotulo if a else "") }}
+</div>
+{% set cid_bloco = (a.cid_rotulo if a else "") or ((cid_internacao.cod_cid10 ~ " - " ~ (cid_internacao.dsc_cid10 or "")) if cid_internacao else "") %}
+<div class="linha-campos">{{ campo("CID", cid_bloco) }}</div>
 
 <h2>Responsáveis</h2>
 <div class="grid-dados">
@@ -84,89 +130,157 @@
   {% endfor %}
 </div>
 
-{{ secoes_procedimentos(comp.procedimentos, com_data=True) }}
+{% set cirurgicos = comp.procedimentos | selectattr("tipo", "equalto", "cirurgico") | sort(attribute="data_iso") | list %}
+{% if cirurgicos %}
+<h2>Procedimento Cirúrgico</h2>
+<table>
+  <thead>
+    <tr><th>Data</th><th>Cód. SIGTAP</th><th>Descrição</th><th>Cirurgião</th><th>CNS</th><th>CBO</th>
+        <th>Anestesista</th><th>CNS</th><th>CBO</th></tr>
+  </thead>
+  <tbody>
+    {% for p in cirurgicos %}
+    <tr>
+      <td>{{ p.data_br or "-" }}</td>
+      <td>{{ p.codigo }}</td>
+      <td>{{ p.descricao }}</td>
+      <td>{{ p.profissional_nome or "-" }}</td>
+      <td>{{ p.profissional_cns or "-" }}</td>
+      <td>{{ p.profissional_cbo or "-" }}</td>
+      <td>{{ p.anestesista_nome or "-" }}</td>
+      <td>{{ p.anestesista_cns or "-" }}</td>
+      <td>{{ p.anestesista_cbo or "-" }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
 
-<div class="lado-a-lado">
-<div>
+{% set opms_bloco = (comp.opms or []) | sort(attribute="data_utilizacao_iso") | list %}
+{% if opms_bloco %}
+<h2>OPMS</h2>
+<table>
+  <thead>
+    <tr><th>Data</th><th>Código</th><th>Produto</th><th>Lote</th><th>Validade</th><th>CNPJ</th><th>Fornecedor</th>
+        <th>Nota Fiscal</th><th>Série</th><th>Emissão</th></tr>
+  </thead>
+  <tbody>
+    {% for o in opms_bloco %}
+    <tr>
+      <td>{{ o.data_utilizacao_br or "-" }}</td>
+      <td>{{ o.codigo or "-" }}</td>
+      <td>{{ o.produto or "-" }}</td>
+      <td>{{ o.lote or "-" }}</td>
+      <td>{{ o.validade_br or "-" }}</td>
+      <td>{{ o.cnpj or "-" }}</td>
+      <td>{{ o.fornecedor or "-" }}</td>
+      <td>{{ o.nota_fiscal or "-" }}</td>
+      <td>{{ o.serie or "-" }}</td>
+      <td>{{ o.emissao_br or "-" }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+{% for tipo_proc, rotulo_proc in TIPOS_PROCEDIMENTO if tipo_proc != "cirurgico" %}
+{% set procs_tipo = comp.procedimentos | selectattr("tipo", "equalto", tipo_proc) | sort(attribute="data_iso") | list %}
+{% if procs_tipo %}
+<h2>{{ rotulo_proc }}</h2>
+<table>
+  <thead>
+    <tr><th>Data</th><th>Cód. SIGTAP</th><th>Descrição</th><th>Profissional</th><th>CNS</th><th>CBO</th><th>Quantidade</th></tr>
+  </thead>
+  <tbody>
+    {% for p in procs_tipo %}
+    <tr>
+      <td>{{ p.data_br or "-" }}</td>
+      <td>{{ p.codigo }}</td>
+      <td>{{ p.descricao }}</td>
+      <td>{{ p.profissional_nome or "-" }}</td>
+      <td>{{ p.profissional_cns or "-" }}</td>
+      <td>{{ p.profissional_cbo or "-" }}</td>
+      <td>{{ p.quantidade }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endfor %}
+
+{# Diarias de internacao: so as confirmadas que tem codigo (e dias), com a
+   de acompanhante como mais uma linha. #}
+{% set diarias = [] %}
+{% for linha in comp.dias_por_tipo if (linha.confirmado is not defined or linha.confirmado) and linha.codigo and linha.dias %}
+{% set _ = diarias.append({"codigo": linha.codigo, "nome": linha.nome, "dias": linha.dias}) %}
+{% endfor %}
+{% if (comp.diaria_acompanhante_confirmado is not defined or comp.diaria_acompanhante_confirmado)
+      and comp.diaria_acompanhante_codigo and comp.diaria_acompanhante %}
+{% set _ = diarias.append({"codigo": comp.diaria_acompanhante_codigo, "nome": "Diária de Acompanhante", "dias": comp.diaria_acompanhante}) %}
+{% endif %}
+{% if diarias %}
 <h2>Diárias de Internação</h2>
 <table>
   <thead>
     <tr><th>Código</th><th>Tipo</th><th>Diárias</th></tr>
   </thead>
   <tbody>
-    {% for linha in comp.dias_por_tipo if linha.confirmado is not defined or linha.confirmado %}
-    <tr>
-      <td>{{ linha.codigo or "-" }}</td>
-      <td>{{ linha.nome }}</td>
-      <td>{{ linha.dias }}</td>
-    </tr>
-    {% else %}
-    <tr><td colspan="3" class="vazio">Sem diárias de internação neste período.</td></tr>
+    {% for d in diarias %}
+    <tr><td>{{ d.codigo }}</td><td>{{ d.nome }}</td><td>{{ d.dias }}</td></tr>
     {% endfor %}
   </tbody>
 </table>
+{% endif %}
 
-</div>
-<div>
-<h2>Diárias de Acompanhante</h2>
-<table>
-  <thead>
-    <tr><th>Código</th><th>Tipo</th><th>Diárias</th></tr>
-  </thead>
-  <tbody>
-    {% if comp.diaria_acompanhante_confirmado is not defined or comp.diaria_acompanhante_confirmado %}
-    <tr>
-      <td>{{ comp.diaria_acompanhante_codigo or "-" }}</td>
-      <td>Diária de Acompanhante</td>
-      <td>{{ comp.diaria_acompanhante }}</td>
-    </tr>
-    {% else %}
-    <tr><td colspan="3" class="vazio">Sem diárias de acompanhante neste período.</td></tr>
-    {% endif %}
-  </tbody>
-</table>
-</div>
-</div>
-
-<h2>Resumo de Prescrições</h2>
-<table>
-  <thead>
-    <tr><th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr>
-  </thead>
-  <tbody>
-    {% for r in comp.resumo_prescricao %}
-    <tr>
-      <td>{{ r.palavra }}</td>
-      <td>{{ r.codigo or "-" }}</td>
-      <td>{{ r.quantidade }}</td>
-    </tr>
-    {% else %}
-    <tr><td colspan="3" class="vazio">Nenhum item com palavra-chave encontrado neste período.</td></tr>
-    {% endfor %}
-  </tbody>
-</table>
-
+{% set exames_resumo = comp.resumo_exames_sem_laboratorio | map(attribute="exames") | sum(start=[]) | sort(attribute="nome") %}
+{% if exames_resumo %}
 <h2>Resumo de Exames</h2>
 <table>
   <thead>
     <tr><th>Exame</th><th>Quantidade</th></tr>
   </thead>
   <tbody>
-    {% for ex in comp.resumo_exames_sem_laboratorio | map(attribute="exames") | sum(start=[]) | sort(attribute="nome") %}
-    <tr>
-      <td>{{ ex.nome }}</td>
-      <td>{{ ex.quantidade }}</td>
-    </tr>
-    {% else %}
-    <tr><td colspan="2" class="vazio">Nenhum exame para o relatório neste período.</td></tr>
+    {% for ex in exames_resumo %}
+    <tr><td>{{ ex.nome }}</td><td>{{ ex.quantidade }}</td></tr>
     {% endfor %}
   </tbody>
 </table>
+{% endif %}
+
+{% set evolucoes_resumo = (comp.resumo_evolucao or []) | selectattr("quantidade") | list %}
+{% if evolucoes_resumo %}
+<h2>Resumo de Evoluções</h2>
+<table>
+  <thead>
+    <tr><th>Conselho</th><th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr>
+  </thead>
+  <tbody>
+    {% for r in evolucoes_resumo %}
+    <tr><td>{{ r.conselho or "-" }}</td><td>{{ r.palavra }}</td><td>{{ r.codigo or "-" }}</td><td>{{ r.quantidade }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+{% set prescricoes_resumo = (comp.resumo_prescricao or []) | selectattr("quantidade") | list %}
+{% if prescricoes_resumo %}
+<h2>Resumo de Prescrições</h2>
+<table>
+  <thead>
+    <tr><th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr>
+  </thead>
+  <tbody>
+    {% for r in prescricoes_resumo %}
+    <tr><td>{{ r.palavra }}</td><td>{{ r.codigo or "-" }}</td><td>{{ r.quantidade }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
 
 {{ html_assinatura }}
 </div>
 {% else %}
-{{ html_titulo }}
+<img src="{{ url_for('static', filename='img/' + logo_paginas) }}" alt="Logo" class="logo-relatorio logo-resumo">
 {{ html_dados_cid }}
 <p class="vazio">Sem dados para o resumo.</p>
 {% endfor %}

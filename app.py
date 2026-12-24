@@ -735,13 +735,26 @@ def listar_tipos_logradouro():
 
 
 def logradouro_do_tipo(isn_tipo_logradouro):
-    """Logradouro cadastrado (Cadastros > AIH > Logradouro) para o
-    isn_tipo_logradouro de t_internacao; "" se nao houver."""
+    """(logradouro, codigo) cadastrados (Cadastros > AIH > Logradouro) para
+    o isn_tipo_logradouro de t_internacao; ("", "") se nao houver."""
     if isn_tipo_logradouro is None:
+        return "", ""
+    linha = db.query("SELECT logradouro, codigo FROM aih_tipos_logradouro WHERE isn_tipo_logradouro = %s",
+                     (int(isn_tipo_logradouro),), fetchone=True) or {}
+    return linha.get("logradouro") or "", linha.get("codigo") or ""
+
+
+def codigo_do_logradouro(logradouro):
+    """Codigo cadastrado (Cadastros > AIH > Logradouro) para um logradouro
+    digitado no SOP ("Rua" -> "081"), sem diferenciar maiusculas; "" se nao
+    houver."""
+    if not (logradouro or "").strip():
         return ""
-    linha = db.query("SELECT logradouro FROM aih_tipos_logradouro WHERE isn_tipo_logradouro = %s",
-                     (int(isn_tipo_logradouro),), fetchone=True)
-    return (linha or {}).get("logradouro") or ""
+    linha = db.query(
+        """SELECT codigo FROM aih_tipos_logradouro
+           WHERE lower(trim(logradouro)) = lower(trim(%s)) AND codigo IS NOT NULL
+           ORDER BY isn_tipo_logradouro LIMIT 1""", (logradouro,), fetchone=True)
+    return (linha or {}).get("codigo") or ""
 
 
 def listar_aihs_prontuario(prontuario_id):
@@ -1628,8 +1641,9 @@ def formatar_cep(cep):
 def endereco_internacao(isn_internacao):
     """Endereco registrado na internacao (t_internacao, municipio de
     t_municipio por isn_municipio e UF de t_uf por t_internacao.isn_uf):
-    dict com cep, logradouro (o cadastrado em Cadastros > AIH > Logradouro
-    para t_internacao.isn_tipo_logradouro; "" sem cadastro), endereco,
+    dict com cep, logradouro e codigo_logradouro (os cadastrados em
+    Cadastros > AIH > Logradouro para t_internacao.isn_tipo_logradouro; ""
+    sem cadastro), endereco,
     numero, complemento, bairro, municipio e uf (textos; "" quando vazio). None sem internacao ou se a consulta falhar
     (ex.: sem permissao em t_municipio/t_uf)."""
     if not isn_internacao:
@@ -1653,9 +1667,11 @@ def endereco_internacao(isn_internacao):
     cep = _so_digitos(linha["num_cep"])
     if len(cep) == 7:
         cep = "0" + cep  # gravado como numero em algum momento: perdeu o zero (CEPs de SP)
+    logradouro, codigo_logradouro = logradouro_do_tipo(linha["isn_tipo_logradouro"])
     return {
         "cep": cep,
-        "logradouro": logradouro_do_tipo(linha["isn_tipo_logradouro"]),
+        "logradouro": logradouro,
+        "codigo_logradouro": codigo_logradouro,
         "endereco": texto(linha["dsc_endereco"]),
         "numero": texto(linha["num_residencia"]),
         "complemento": texto(linha["dsc_complemento"]),
@@ -1687,6 +1703,29 @@ def contato_internacao(isn_internacao):
     return {"ddd": texto(linha["num_ddd_1"]), "telefone": texto(linha["num_telefone_1"])}
 
 
+# Sexo do paciente (t_paciente.dsc_sexo no sistema hospitalar): codigos e
+# textos conhecidos viram rotulos; outro texto aparece como esta.
+SEXOS = {"M": "Masculino", "F": "Feminino", "I": "Ignorado",
+         "MASCULINO": "Masculino", "FEMININO": "Feminino", "IGNORADO": "Ignorado"}
+
+
+def sexo_paciente(isn_internacao):
+    """Sexo do paciente da internacao (t_paciente.dsc_sexo); "" sem
+    internacao, sem valor ou se a consulta falhar."""
+    if not isn_internacao:
+        return ""
+    try:
+        linha = db.query_integra(
+            """SELECT p.dsc_sexo AS sexo FROM t_internacao i
+               JOIN t_paciente p ON p.isn_paciente = i.isn_paciente
+               WHERE i.isn_internacao = %s""", (isn_internacao,), fetchone=True)
+    except psycopg2.Error as exc:
+        print(f"[aviso] sexo do paciente indisponivel: {type(exc).__name__}: {str(exc).strip()[:200]}")
+        return ""
+    valor = re.sub(r"\s+", " ", str((linha or {}).get("sexo") or "")).strip()
+    return SEXOS.get(valor.upper(), valor)
+
+
 def endereco_do_prontuario(prontuario, isn_internacao):
     """Endereco mostrado em Dados do Prontuario: o editado no SOP
     (end_atualizado_em preenchido) ou, senao, o da internacao. Inclui
@@ -1694,10 +1733,12 @@ def endereco_do_prontuario(prontuario, isn_internacao):
     if prontuario.get("end_atualizado_em"):
         endereco = {"cep": prontuario.get("end_cep") or "", "uf": (prontuario.get("end_uf") or "").strip()}
         endereco.update({campo: prontuario.get(coluna) or "" for campo, (coluna, _, _) in CAMPOS_ENDERECO.items()})
+        endereco["codigo_logradouro"] = codigo_do_logradouro(endereco["logradouro"])
         return {**endereco, "origem": "sop"}
     endereco = endereco_internacao(isn_internacao)
     if not endereco:
-        return {"cep": "", "uf": "", **{campo: "" for campo in CAMPOS_ENDERECO}, "origem": None}
+        return {"cep": "", "uf": "", "codigo_logradouro": "", **{campo: "" for campo in CAMPOS_ENDERECO},
+                "origem": None}
     return {**endereco, "origem": "internacao"}
 
 
@@ -4056,6 +4097,20 @@ def register_routes(app):
         if modo == "resumo":
             competencias = [c for c in competencias if c["chave"] != "FORA"]
         exames_marcados = isns_exames_relatorio()
+        extras_resumo = {}
+        if modo == "resumo":
+            # CID principal de cada AIH (o escolhido na AIH ou o da internacao),
+            # endereco/contato/sexo do paciente para a Identificacao do Paciente.
+            cid_internacao = next((c for c in contexto["cids"]
+                                   if c.get("tipo") == "principal" and c.get("isn_cid10") is not None), None)
+            anexar_cid_aihs([c["aih"] for c in competencias if c.get("aih")], cid_internacao)
+            isn_internacao = contexto.get("isn_internacao")
+            extras_resumo = dict(
+                endereco=endereco_do_prontuario(contexto["prontuario"], isn_internacao),
+                contato=contato_internacao(isn_internacao),
+                sexo=sexo_paciente(isn_internacao),
+                cid_internacao=cid_internacao,
+            )
         return render_template(
             "relatorio_competencia.html",
             prontuario=contexto["prontuario"], cids=contexto["cids"],
@@ -4065,6 +4120,7 @@ def register_routes(app):
             competencias=[_enriquecer_competencia_relatorio(c, exames_marcados) for c in competencias],
             modo=modo, gerado_em=agora_local(),
             responsaveis=listar_responsaveis_prontuario(contexto["prontuario"]["id"]) if modo == "resumo" else [],
+            **extras_resumo,
         )
 
     def _renderizar_procedimentos_especiais(contexto, competencias, prescricoes, exames, competencia=None,
