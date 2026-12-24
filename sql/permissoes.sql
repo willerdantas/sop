@@ -69,7 +69,7 @@ GRANT SELECT ON
     integra_local.t_admissao, integra_local.t_cid10, integra_local.t_internacao_alta,
     integra_local.t_motivo_alta, integra_local.t_profissional, integra_local.t_conselho,
     integra_local.t_prescricao_pep, integra_local.t_tipo_prescricao,
-    integra_local.t_internacao_evolucao
+    integra_local.t_internacao_evolucao, integra_local.t_municipio, integra_local.t_uf
 TO sop_leitura;
 
 -- Usuarios do sistema hospitalar (busca/importacao na tela Usuarios; ajuste

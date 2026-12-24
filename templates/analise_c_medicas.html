@@ -129,34 +129,35 @@
       </span>
     </div>
   </div>
-  {# Endereco do paciente: digitado aqui (busca pelo CEP no modal-endereco). #}
+  {# Endereco do paciente: o de t_internacao (sistema hospitalar) ou, se
+     editado aqui (campos ou busca pelo CEP no modal-endereco), o do SOP. #}
+  {% set end = endereco_do_prontuario(prontuario, isn_internacao) %}
   <div class="flex-entre mt-16">
-    <h4 style="margin:0;">Endereço do Paciente</h4>
+    <h4 style="margin:0;">Endereço do Paciente
+      <small class="texto-suave" id="origem-endereco" style="font-weight:normal; margin-left:6px;">
+        {%- if end.origem == "sop" %}(editado no SOP){% elif end.origem == "internacao" %}(da internação no sistema hospitalar){% endif -%}
+      </small>
+    </h4>
     <button class="acao-edicao btn btn-outline btn-sm" type="button" id="btn-editar-endereco">Editar Endereço</button>
   </div>
   <div class="form-grid mt-16" id="dados-endereco"
-       data-cep="{{ prontuario.end_cep or '' }}" data-logradouro="{{ prontuario.end_logradouro or '' }}"
-       data-endereco="{{ prontuario.end_endereco or '' }}" data-numero="{{ prontuario.end_numero or '' }}"
-       data-complemento="{{ prontuario.end_complemento or '' }}" data-bairro="{{ prontuario.end_bairro or '' }}"
-       data-municipio="{{ prontuario.end_municipio or '' }}" data-municipio-ibge="{{ prontuario.end_municipio_ibge or '' }}"
-       data-uf="{{ prontuario.end_uf or '' }}">
-    {% set cep = prontuario.end_cep or '' %}
+       data-cep="{{ end.cep }}" data-endereco="{{ end.endereco }}" data-numero="{{ end.numero }}"
+       data-complemento="{{ end.complemento }}" data-bairro="{{ end.bairro }}"
+       data-municipio="{{ end.municipio }}" data-uf="{{ end.uf }}">
     <div class="info-item"><label>CEP</label>
-      <span data-campo-endereco="cep">{{ (cep[:5] ~ '-' ~ cep[5:]) if cep | length == 8 else (cep or "-") }}</span></div>
-    <div class="info-item"><label>Logradouro</label>
-      <span data-campo-endereco="logradouro">{{ prontuario.end_logradouro or "-" }}</span></div>
+      <span data-campo-endereco="cep">{{ formatar_cep(end.cep) or "-" }}</span></div>
     <div class="info-item"><label>Endereço</label>
-      <span data-campo-endereco="endereco">{{ prontuario.end_endereco or "-" }}</span></div>
+      <span data-campo-endereco="endereco">{{ end.endereco or "-" }}</span></div>
     <div class="info-item"><label>Número</label>
-      <span data-campo-endereco="numero">{{ prontuario.end_numero or "-" }}</span></div>
+      <span data-campo-endereco="numero">{{ end.numero or "-" }}</span></div>
     <div class="info-item"><label>Complemento</label>
-      <span data-campo-endereco="complemento">{{ prontuario.end_complemento or "-" }}</span></div>
+      <span data-campo-endereco="complemento">{{ end.complemento or "-" }}</span></div>
     <div class="info-item"><label>Bairro</label>
-      <span data-campo-endereco="bairro">{{ prontuario.end_bairro or "-" }}</span></div>
+      <span data-campo-endereco="bairro">{{ end.bairro or "-" }}</span></div>
     <div class="info-item"><label>Município</label>
-      <span data-campo-endereco="municipio">{{ prontuario.end_municipio or "-" }}</span></div>
-    <div class="info-item"><label>Estado</label>
-      <span data-campo-endereco="uf">{{ prontuario.end_uf or "-" }}</span></div>
+      <span data-campo-endereco="municipio">{{ end.municipio or "-" }}</span></div>
+    <div class="info-item"><label>UF</label>
+      <span data-campo-endereco="uf">{{ end.uf or "-" }}</span></div>
   </div>
 {% endif %}{% endblock %}
 </div>
@@ -929,47 +930,39 @@
   <div class="modal-caixa">
     <button class="modal-fechar" data-fechar-modal="modal-endereco">{{ icons.icone('x') }}</button>
     <h3>Endereço do Paciente</h3>
+    <p class="texto-suave">Vem da internação no sistema hospitalar. Ao salvar, passa a valer o endereço editado aqui.</p>
     <form id="form-endereco" autocomplete="off">
-      <input type="hidden" name="municipio_ibge">
       <div class="form-grid">
-        <div class="campo">
+        <div class="campo" style="grid-column: 1 / -1;">
           <label for="endereco-cep">CEP</label>
-          <div style="display:flex; gap:6px;">
+          <div style="display:flex; gap:6px; max-width:320px;">
             <input type="text" id="endereco-cep" name="cep" inputmode="numeric" maxlength="9" placeholder="00000-000">
             <button type="button" class="btn btn-outline btn-sm" id="btn-buscar-cep">Buscar CEP</button>
           </div>
           <small class="texto-suave" id="status-busca-cep" role="status" aria-live="polite"></small>
         </div>
-        <div class="campo">
-          <label for="endereco-logradouro">Logradouro</label>
-          <input type="text" id="endereco-logradouro" name="logradouro" maxlength="30" list="lista-tipos-logradouro"
-                 placeholder="Rua, Avenida...">
-          <datalist id="lista-tipos-logradouro">
-            {% for tipo in tipos_logradouro %}<option value="{{ tipo }}">{% endfor %}
-          </datalist>
-        </div>
         <div class="campo" style="grid-column: 1 / -1;">
           <label for="endereco-endereco">Endereço</label>
-          <input type="text" id="endereco-endereco" name="endereco" maxlength="150">
+          <input type="text" id="endereco-endereco" name="endereco" maxlength="200">
         </div>
         <div class="campo">
           <label for="endereco-numero">Número</label>
-          <input type="text" id="endereco-numero" name="numero" maxlength="10">
+          <input type="text" id="endereco-numero" name="numero" maxlength="20">
         </div>
         <div class="campo">
           <label for="endereco-complemento">Complemento</label>
-          <input type="text" id="endereco-complemento" name="complemento" maxlength="60">
+          <input type="text" id="endereco-complemento" name="complemento" maxlength="100">
         </div>
         <div class="campo">
           <label for="endereco-bairro">Bairro</label>
-          <input type="text" id="endereco-bairro" name="bairro" maxlength="80">
+          <input type="text" id="endereco-bairro" name="bairro" maxlength="100">
         </div>
         <div class="campo">
           <label for="endereco-municipio">Município</label>
-          <input type="text" id="endereco-municipio" name="municipio" maxlength="80">
+          <input type="text" id="endereco-municipio" name="municipio" maxlength="100">
         </div>
         <div class="campo">
-          <label for="endereco-uf">Estado</label>
+          <label for="endereco-uf">UF</label>
           <select id="endereco-uf" name="uf">
             <option value="">-</option>
             {% for uf in ufs %}<option value="{{ uf }}">{{ uf }}</option>{% endfor %}

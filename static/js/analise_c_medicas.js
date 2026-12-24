@@ -1679,12 +1679,13 @@ function configurarOpms() {
 
 /* ---------------------------------------------------------
  * ENDERECO DO PACIENTE (Dados do Prontuario)
- * Valores atuais em data-* de #dados-endereco (chega com a parte "dados",
+ * Vem de t_internacao (sistema hospitalar) ou, se ja editado, do SOP;
+ * valores atuais em data-* de #dados-endereco (chega com a parte "dados",
  * por isso os cliques sao delegados no document). O CEP preenche os demais
  * campos via /api/cep/<cep> (ViaCEP, consultado pelo servidor).
  * --------------------------------------------------------- */
-const CAMPOS_ENDERECO_PACIENTE = ["cep", "logradouro", "endereco", "numero", "complemento",
-                                  "bairro", "municipio", "municipio_ibge", "uf"];
+const CAMPOS_ENDERECO_PACIENTE = ["cep", "endereco", "numero", "complemento", "bairro", "municipio", "uf"];
+const ORIGEM_ENDERECO = { sop: "(editado no SOP)", internacao: "(da internação no sistema hospitalar)" };
 
 /** Campo do formulario de endereco pelo name. */
 function campoEndereco(form, nome) {
@@ -1702,10 +1703,12 @@ function mostrarEnderecoPaciente(endereco) {
   if (!bloco) return;
   CAMPOS_ENDERECO_PACIENTE.forEach((campo) => {
     const valor = endereco[campo] || "";
-    bloco.dataset[campo.replace(/_(\w)/g, (_, l) => l.toUpperCase())] = valor;
+    bloco.dataset[campo] = valor;
     const span = bloco.querySelector(`[data-campo-endereco="${campo}"]`);
     if (span) span.textContent = (campo === "cep" ? formatarCep(valor) : valor) || "-";
   });
+  const origem = document.getElementById("origem-endereco");
+  if (origem) origem.textContent = ORIGEM_ENDERECO[endereco.origem] || "";
 }
 
 let _ultimoCepBuscado = "";
@@ -1724,15 +1727,17 @@ async function buscarEnderecoPorCep(form, { forcar = false } = {}) {
   try {
     const dados = await apiFetch(`/api/cep/${cep}`);
     if (campoEndereco(form, "cep").value.replace(/\D/g, "") !== cep) return; // CEP mudou durante a busca
-    // Troca rua, bairro, municipio e estado pelos do CEP (vazio se o CEP for
-    // geral do municipio); numero e complemento digitados ficam.
-    ["logradouro", "endereco", "bairro", "municipio", "municipio_ibge", "uf"].forEach((campo) => {
+    // Troca endereco, bairro, municipio e UF pelos do CEP (vazio se o CEP
+    // for geral do municipio); numero e complemento digitados ficam.
+    ["endereco", "bairro", "municipio", "uf"].forEach((campo) => {
       campoEndereco(form, campo).value = dados[campo] || "";
     });
-    if (dados.complemento && !campoEndereco(form, "complemento").value) campoEndereco(form, "complemento").value = dados.complemento;
+    if (dados.complemento && !campoEndereco(form, "complemento").value) {
+      campoEndereco(form, "complemento").value = dados.complemento;
+    }
     status.textContent = dados.endereco ? "Endereço preenchido pelo CEP." :
       "CEP geral do município: preencha o endereço.";
-    (dados.endereco ? campoEndereco(form, "numero") : campoEndereco(form, "endereco")).focus();
+    campoEndereco(form, dados.endereco ? "numero" : "endereco").focus();
   } catch (e) {
     _ultimoCepBuscado = "";
     status.textContent = e.message;
@@ -1744,27 +1749,28 @@ async function buscarEnderecoPorCep(form, { forcar = false } = {}) {
 function configurarEnderecoPaciente() {
   const form = document.getElementById("form-endereco");
   if (!form) return;
+  const cepInput = campoEndereco(form, "cep");
 
   document.addEventListener("click", (ev) => {
     if (!ev.target.closest("#btn-editar-endereco")) return;
     const bloco = document.getElementById("dados-endereco");
     if (!bloco) return;
     CAMPOS_ENDERECO_PACIENTE.forEach((campo) => {
-      const valor = bloco.dataset[campo.replace(/_(\w)/g, (_, l) => l.toUpperCase())] || "";
+      const valor = bloco.dataset[campo] || "";
       campoEndereco(form, campo).value = campo === "cep" ? formatarCep(valor) : valor;
     });
-    _ultimoCepBuscado = campoEndereco(form, "cep").value.replace(/\D/g, "");
+    _ultimoCepBuscado = cepInput.value.replace(/\D/g, "");
     document.getElementById("status-busca-cep").textContent = "";
     abrirModal("modal-endereco");
-    campoEndereco(form, "cep").focus();
+    cepInput.focus();
   });
 
-  campoEndereco(form, "cep").addEventListener("input", () => {
-    campoEndereco(form, "cep").value = formatarCep(campoEndereco(form, "cep").value);
+  cepInput.addEventListener("input", () => {
+    cepInput.value = formatarCep(cepInput.value);
     // Busca sozinho ao completar os 8 numeros.
-    if (campoEndereco(form, "cep").value.replace(/\D/g, "").length === 8) buscarEnderecoPorCep(form);
+    if (cepInput.value.replace(/\D/g, "").length === 8) buscarEnderecoPorCep(form);
   });
-  campoEndereco(form, "cep").addEventListener("keydown", (ev) => {
+  cepInput.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {
       ev.preventDefault();
       buscarEnderecoPorCep(form, { forcar: true });
@@ -1772,8 +1778,6 @@ function configurarEnderecoPaciente() {
   });
   document.getElementById("btn-buscar-cep").addEventListener("click", () =>
     buscarEnderecoPorCep(form, { forcar: true }));
-  // Municipio digitado a mao: o codigo IBGE do CEP anterior deixa de valer.
-  campoEndereco(form, "municipio").addEventListener("input", () => { campoEndereco(form, "municipio_ibge").value = ""; });
 
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -1784,11 +1788,7 @@ function configurarEnderecoPaciente() {
       const salvo = await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/endereco`, {
         method: "PUT", body: JSON.stringify(corpo),
       });
-      mostrarEnderecoPaciente({
-        cep: salvo.end_cep, logradouro: salvo.end_logradouro, endereco: salvo.end_endereco,
-        numero: salvo.end_numero, complemento: salvo.end_complemento, bairro: salvo.end_bairro,
-        municipio: salvo.end_municipio, municipio_ibge: salvo.end_municipio_ibge, uf: salvo.end_uf,
-      });
+      mostrarEnderecoPaciente(salvo);
       fecharModal("modal-endereco");
     } catch (e) {
       alert(e.message);

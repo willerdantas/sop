@@ -516,7 +516,8 @@ def create_app():
     app.jinja_env.globals["TIPOS_PROCEDIMENTO"] = TIPOS_PROCEDIMENTO
     app.jinja_env.globals["limites_internacao_prontuario"] = limites_internacao_prontuario
     app.jinja_env.globals["ufs"] = UFS
-    app.jinja_env.globals["tipos_logradouro"] = sorted(TIPOS_LOGRADOURO)
+    app.jinja_env.globals["endereco_do_prontuario"] = endereco_do_prontuario
+    app.jinja_env.globals["formatar_cep"] = formatar_cep
     register_routes(app)
     return app
 
@@ -1537,24 +1538,19 @@ def buscar_dados_paciente(isn_internacao):
 
 
 # -----------------------------------------------------------
-# Endereco do paciente (Analisar, Contas Medicas): digitado no SOP e
-# guardado em prontuarios.end_*; o CEP preenche o resto pelo ViaCEP.
+# Endereco do paciente (Analisar, Contas Medicas): vem de t_internacao do
+# sistema hospitalar; editado no SOP (campos ou busca pelo CEP no ViaCEP)
+# fica em prontuarios.end_* e passa a valer no lugar do de t_internacao.
 # -----------------------------------------------------------
 UFS = ("AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
        "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO")
-# Tipos de logradouro reconhecidos no inicio do logradouro do ViaCEP
-# ("Rua das Flores" -> Rua + das Flores). Os mais longos primeiro.
-TIPOS_LOGRADOURO = ("Avenida", "Travessa", "Alameda", "Rodovia", "Estrada", "Ladeira",
-                    "Loteamento", "Conjunto", "Passagem", "Quadra", "Parque", "Praça",
-                    "Largo", "Viela", "Setor", "Beco", "Vila", "Via", "Rua")
-# {campo do formulario: (coluna, rotulo, tamanho maximo)}
+# {campo: (coluna em prontuarios, rotulo, tamanho maximo)} - cep e uf a parte.
 CAMPOS_ENDERECO = {
-    "logradouro": ("end_logradouro", "logradouro", 30),
-    "endereco": ("end_endereco", "endereco", 150),
-    "numero": ("end_numero", "numero", 10),
-    "complemento": ("end_complemento", "complemento", 60),
-    "bairro": ("end_bairro", "bairro", 80),
-    "municipio": ("end_municipio", "municipio", 80),
+    "endereco": ("end_endereco", "endereco", 200),
+    "numero": ("end_numero", "numero", 20),
+    "complemento": ("end_complemento", "complemento", 100),
+    "bairro": ("end_bairro", "bairro", 100),
+    "municipio": ("end_municipio", "municipio", 100),
 }
 # URL da consulta de CEP ({cep} = 8 digitos). Pode ser trocada no .env
 # (ex.: espelho interno); o proxy segue HTTPS_PROXY do ambiente.
@@ -1564,21 +1560,73 @@ CACHE_CEP_SEGUNDOS = 24 * 3600
 _CACHE_CEP = {}
 
 
-def separar_tipo_logradouro(logradouro):
-    """("Rua", "das Flores") de "Rua das Flores"; ("", texto) se o texto
-    nao comeca por um tipo conhecido."""
-    texto = (logradouro or "").strip()
-    for tipo in TIPOS_LOGRADOURO:
-        if texto.lower().startswith(tipo.lower() + " "):
-            return tipo, texto[len(tipo):].strip()
-    return "", texto
+def _so_digitos(valor):
+    return re.sub(r"\D", "", str(valor)) if valor is not None else ""
+
+
+def formatar_cep(cep):
+    """"70000-001" de "70000001"; outro texto fica como esta."""
+    cep = cep or ""
+    return f"{cep[:5]}-{cep[5:]}" if len(cep) == 8 and cep.isdigit() else cep
+
+
+def endereco_internacao(isn_internacao):
+    """Endereco registrado na internacao (t_internacao, municipio de
+    t_municipio por isn_municipio e UF de t_uf por t_internacao.isn_uf):
+    dict com cep, endereco, numero, complemento, bairro, municipio e uf
+    (textos; "" quando vazio). None sem internacao ou se a consulta falhar
+    (ex.: sem permissao em t_municipio/t_uf)."""
+    if not isn_internacao:
+        return None
+    try:
+        linha = db.query_integra(
+            """SELECT i.num_cep, i.dsc_endereco, i.num_residencia, i.dsc_complemento,
+                      i.dsc_bairro, m.dsc_municipio, u.sgl_uf
+               FROM t_internacao i
+               LEFT JOIN t_municipio m ON m.isn_municipio = i.isn_municipio
+               LEFT JOIN t_uf u ON u.isn_uf = i.isn_uf
+               WHERE i.isn_internacao = %s""",
+            (isn_internacao,), fetchone=True
+        )
+    except psycopg2.Error as exc:
+        print(f"[aviso] endereco da internacao indisponivel: {type(exc).__name__}: {str(exc).strip()[:200]}")
+        return None
+    if not linha:
+        return None
+    texto = lambda v: re.sub(r"\s+", " ", str(v)).strip() if v is not None else ""  # noqa: E731
+    cep = _so_digitos(linha["num_cep"])
+    if len(cep) == 7:
+        cep = "0" + cep  # gravado como numero em algum momento: perdeu o zero (CEPs de SP)
+    return {
+        "cep": cep,
+        "endereco": texto(linha["dsc_endereco"]),
+        "numero": texto(linha["num_residencia"]),
+        "complemento": texto(linha["dsc_complemento"]),
+        "bairro": texto(linha["dsc_bairro"]),
+        "municipio": texto(linha["dsc_municipio"]),
+        "uf": texto(linha["sgl_uf"]).upper(),
+    }
+
+
+def endereco_do_prontuario(prontuario, isn_internacao):
+    """Endereco mostrado em Dados do Prontuario: o editado no SOP
+    (end_atualizado_em preenchido) ou, senao, o da internacao. Inclui
+    "origem": "sop", "internacao" ou None (sem endereco)."""
+    if prontuario.get("end_atualizado_em"):
+        endereco = {"cep": prontuario.get("end_cep") or "", "uf": (prontuario.get("end_uf") or "").strip()}
+        endereco.update({campo: prontuario.get(coluna) or "" for campo, (coluna, _, _) in CAMPOS_ENDERECO.items()})
+        return {**endereco, "origem": "sop"}
+    endereco = endereco_internacao(isn_internacao)
+    if not endereco:
+        return {"cep": "", "uf": "", **{campo: "" for campo in CAMPOS_ENDERECO}, "origem": None}
+    return {**endereco, "origem": "internacao"}
 
 
 def consultar_cep(cep):
-    """Endereco do CEP (8 digitos) no ViaCEP: dict com cep, logradouro
-    (tipo), endereco, complemento, bairro, municipio, municipio_ibge e uf;
-    None se o CEP nao existir. Levanta OSError/ValueError se o servico nao
-    responder. Resultado em cache por um dia."""
+    """Endereco do CEP (8 digitos) no ViaCEP: dict com cep, endereco
+    (logradouro), complemento, bairro, municipio e uf; None se o CEP nao
+    existir. Levanta OSError/ValueError se o servico nao responder.
+    Resultado em cache por um dia."""
     agora = time.time()
     guardado = _CACHE_CEP.get(cep)
     if guardado and guardado[0] > agora:
@@ -1592,17 +1640,13 @@ def consultar_cep(cep):
     if dados.get("erro"):
         endereco = None
     else:
-        tipo, nome = separar_tipo_logradouro(dados.get("logradouro"))
         uf = (dados.get("uf") or "").strip().upper()
-        ibge = re.sub(r"\D", "", str(dados.get("ibge") or ""))
         endereco = {
             "cep": cep,
-            "logradouro": tipo[:30],
-            "endereco": nome[:150],
-            "complemento": (dados.get("complemento") or "").strip()[:60],
-            "bairro": (dados.get("bairro") or "").strip()[:80],
-            "municipio": (dados.get("localidade") or "").strip()[:80],
-            "municipio_ibge": ibge if len(ibge) == 7 else "",
+            "endereco": (dados.get("logradouro") or "").strip()[:200],
+            "complemento": (dados.get("complemento") or "").strip()[:100],
+            "bairro": (dados.get("bairro") or "").strip()[:100],
+            "municipio": (dados.get("localidade") or "").strip()[:100],
             "uf": uf if uf in UFS else "",
         }
     if len(_CACHE_CEP) > 2000:
@@ -1613,18 +1657,14 @@ def consultar_cep(cep):
 
 def validar_endereco(data):
     """{coluna: valor} do endereco enviado (campos vazios viram NULL)."""
-    cep = re.sub(r"\D", "", str(data.get("cep") or ""))
+    cep = _so_digitos(data.get("cep"))
     if cep and len(cep) != 8:
         raise v.EntradaInvalida("CEP deve ter 8 digitos")
-    ibge = re.sub(r"\D", "", str(data.get("municipio_ibge") or ""))
-    if ibge and len(ibge) != 7:
-        raise v.EntradaInvalida("codigo IBGE do municipio invalido")
     valores = {coluna: v.texto(data.get(campo), rotulo, maximo)
                for campo, (coluna, rotulo, maximo) in CAMPOS_ENDERECO.items()}
     valores["end_cep"] = cep or None
-    valores["end_municipio_ibge"] = ibge or None
     uf = data.get("uf")
-    valores["end_uf"] = v.escolha(uf.strip().upper() if isinstance(uf, str) else uf, "estado", UFS)
+    valores["end_uf"] = v.escolha(uf.strip().upper() if isinstance(uf, str) else uf, "UF", UFS)
     return valores
 
 
@@ -4902,19 +4942,21 @@ def register_routes(app):
     @app.route("/api/prontuarios/<int:prontuario_id>/endereco", methods=["PUT"])
     @login_required
     def api_editar_endereco_prontuario(prontuario_id):
-        """Grava o endereco do paciente (Dados do Prontuario em Analisar,
-        Contas Medicas). Campos vazios ficam NULL."""
+        """Grava o endereco do paciente editado no SOP (Dados do Prontuario
+        em Analisar, Contas Medicas): a partir dai ele vale no lugar do
+        endereco de t_internacao. Campos vazios ficam NULL."""
         _, erro = obter_prontuario_autorizado(prontuario_id)
         if erro:
             return erro
         valores = validar_endereco(v.corpo_json())
         colunas = sorted(valores)
-        db.execute(
-            psql.SQL("UPDATE prontuarios SET {}, atualizado_em = NOW() WHERE id = %s").format(
+        atualizado = db.query(
+            psql.SQL("""UPDATE prontuarios SET {}, end_atualizado_em = NOW(), atualizado_em = NOW()
+                        WHERE id = %s RETURNING *""").format(
                 psql.SQL(", ").join(psql.SQL("{} = %s").format(psql.Identifier(c)) for c in colunas)),
-            [valores[c] for c in colunas] + [prontuario_id]
+            [valores[c] for c in colunas] + [prontuario_id], fetchone=True, commit=True
         )
-        return jsonify({"ok": True, **valores})
+        return jsonify({"ok": True, **endereco_do_prontuario(atualizado, None)})
 
     @app.route("/api/cep/<cep>")
     @login_required

@@ -34,7 +34,7 @@ TABELAS_INTEGRA = (
 # de pendencia. A falta e avisada no log, sem derrubar o sistema.
 TABELAS_INTEGRA_OPCIONAIS = (
     "t_profissional", "t_conselho", "t_prescricao_pep", "t_tipo_prescricao",
-    "t_internacao_evolucao",
+    "t_internacao_evolucao", "t_municipio", "t_uf",
 )
 
 # Consulta ao sistema hospitalar mais demorada que isto e cancelada pelo
