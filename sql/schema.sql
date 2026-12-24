@@ -144,6 +144,16 @@ CREATE TABLE IF NOT EXISTS aih_cadastro_itens (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_aih_cadastro_itens_descricao ON aih_cadastro_itens (tipo, lower(descricao));
 CREATE UNIQUE INDEX IF NOT EXISTS uq_aih_cadastro_itens_codigo ON aih_cadastro_itens (tipo, codigo) WHERE codigo IS NOT NULL;
+-- Cadastros > AIH > Logradouro: nome (Rua, Avenida...) e codigo de cada
+-- isn_tipo_logradouro de t_internacao (sistema hospitalar). Usado no
+-- Logradouro do endereco do paciente em Analisar (Contas Medicas).
+CREATE TABLE IF NOT EXISTS aih_tipos_logradouro (
+    isn_tipo_logradouro BIGINT PRIMARY KEY,   -- t_internacao.isn_tipo_logradouro
+    logradouro          VARCHAR(30),
+    codigo              VARCHAR(10),
+    usuario_id          INTEGER,
+    atualizado_em       TIMESTAMP NOT NULL DEFAULT NOW()
+);
 
 CREATE TABLE IF NOT EXISTS prontuario_aihs (
     id              SERIAL PRIMARY KEY,

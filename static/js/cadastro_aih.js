@@ -2,10 +2,13 @@
  * cadastro_aih.js - Cadastros > AIH: Especialidade, Carater de Atendimento e
  * Motivo da Saida (uma secao por tipo; itens usados na AIH em Analisar
  * Contas Medicas). Desativar nao exclui: o item fica nas AIHs que ja o usam.
+ * Secao Logradouro: logradouro e codigo de cada isn_tipo_logradouro de
+ * t_internacao (sistema hospitalar).
  */
 
 document.addEventListener("DOMContentLoaded", () => {
   carregarItensAih();
+  configurarLogradourosAih();
 
   document.addEventListener("click", async (ev) => {
     const novo = ev.target.closest(".btn-novo-item-aih");
@@ -94,5 +97,73 @@ async function carregarItensAih() {
       document.getElementById(`tbody-aih-${secao.dataset.tipo}`).innerHTML =
         `<tr><td colspan="4" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
     });
+  }
+}
+
+/* ---------------------------------------------------------
+ * LOGRADOURO (isn_tipo_logradouro de t_internacao)
+ * --------------------------------------------------------- */
+function configurarLogradourosAih() {
+  const form = document.getElementById("form-logradouro-aih");
+  if (!form) return;
+  carregarLogradourosAih();
+
+  document.addEventListener("click", (ev) => {
+    const botao = ev.target.closest(".btn-editar-logradouro-aih");
+    if (!botao) return;
+    form.reset();
+    form.querySelector('[name="isn_tipo_logradouro"]').value = botao.dataset.isn;
+    form.querySelector('[name="logradouro"]').value = botao.dataset.logradouro || "";
+    form.querySelector('[name="codigo"]').value = botao.dataset.codigo || "";
+    document.getElementById("texto-isn-tipo-logradouro").textContent = botao.dataset.isn;
+    abrirModal("modal-logradouro-aih");
+    form.querySelector('[name="logradouro"]').focus();
+  });
+
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const isn = form.querySelector('[name="isn_tipo_logradouro"]').value;
+    const salvar = form.querySelector('button[type="submit"]');
+    salvar.disabled = true;
+    try {
+      await apiFetch(`/api/cadastro-aih/logradouros/${encodeURIComponent(isn)}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          logradouro: form.querySelector('[name="logradouro"]').value,
+          codigo: form.querySelector('[name="codigo"]').value,
+        }),
+      });
+      fecharModal("modal-logradouro-aih");
+      carregarLogradourosAih();
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      salvar.disabled = false;
+    }
+  });
+}
+
+async function carregarLogradourosAih() {
+  const tbody = document.getElementById("tbody-logradouro-aih");
+  const aviso = document.getElementById("aviso-logradouro-aih");
+  try {
+    const { itens, aviso: textoAviso } = await apiFetch("/api/cadastro-aih/logradouros");
+    aviso.hidden = !textoAviso;
+    aviso.textContent = textoAviso || "";
+    tbody.innerHTML = itens.length ? itens.map((i) => `
+      <tr>
+        <td>${esc(i.isn_tipo_logradouro)}</td>
+        <td>${i.logradouro ? `<strong>${esc(i.logradouro)}</strong>` : '<span class="texto-suave">Não informado</span>'}</td>
+        <td>${esc(i.codigo || "-")}</td>
+        <td>${i.internacoes == null ? '<span class="texto-suave" title="Não encontrado em t_internacao">-</span>' : esc(i.internacoes)}</td>
+        <td class="acoes-linha">
+          <button type="button" class="acao-edicao btn btn-outline btn-sm btn-editar-logradouro-aih"
+                  data-isn="${esc(i.isn_tipo_logradouro)}" data-logradouro="${esc(i.logradouro)}"
+                  data-codigo="${esc(i.codigo)}">Editar</button>
+        </td>
+      </tr>`).join("")
+      : '<tr><td colspan="5" class="vazio-estado">Nenhum tipo de logradouro encontrado em t_internacao.</td></tr>';
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="5" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
 }

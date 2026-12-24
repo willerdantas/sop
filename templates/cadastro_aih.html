@@ -37,6 +37,62 @@
 </div>
 {% endfor %}
 
+{# Logradouro: um registro por isn_tipo_logradouro encontrado em t_internacao
+   (sistema hospitalar); o logradouro aparece no endereco do paciente em
+   Analisar Contas Medicas. #}
+<div class="card-branco mb-16" id="secao-logradouro-aih">
+  <div class="flex-entre">
+    <h3>Logradouro</h3>
+  </div>
+  <p class="texto-suave" style="margin:6px 0 10px;">
+    Tipos de logradouro (isn_tipo_logradouro) encontrados nas internações do sistema hospitalar. Informe o
+    logradouro e o código de cada um: o logradouro aparece no endereço do paciente em Analisar Contas Médicas.
+  </p>
+  <div class="aviso-exames-relatorio" id="aviso-logradouro-aih" hidden></div>
+  <div class="tabela-wrap">
+    <table class="tabela-padrao">
+      <thead>
+        <tr>
+          <th style="width:170px;">isn_tipo_logradouro</th>
+          <th>Logradouro</th>
+          <th style="width:120px;">Código</th>
+          <th style="width:130px;">Internações</th>
+          <th style="width:120px;">Ações</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-logradouro-aih">
+        <tr><td colspan="5" class="vazio-estado">Carregando...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal-fundo" id="modal-logradouro-aih">
+  <div class="modal-caixa">
+    <button class="modal-fechar" data-fechar-modal="modal-logradouro-aih">{{ icons.icone('x') }}</button>
+    <h3>Logradouro</h3>
+    <p class="texto-suave">isn_tipo_logradouro: <strong id="texto-isn-tipo-logradouro">-</strong></p>
+    <form id="form-logradouro-aih">
+      <input type="hidden" name="isn_tipo_logradouro">
+      <div class="form-grid">
+        <div class="campo">
+          <label for="logradouro-aih-logradouro">Logradouro</label>
+          <input type="text" id="logradouro-aih-logradouro" name="logradouro" maxlength="30" autocomplete="off"
+                 placeholder="Rua, Avenida...">
+        </div>
+        <div class="campo">
+          <label for="logradouro-aih-codigo">Código</label>
+          <input type="text" id="logradouro-aih-codigo" name="codigo" maxlength="10" autocomplete="off">
+        </div>
+      </div>
+      <div class="form-acoes">
+        <button type="button" class="btn btn-ghost" data-fechar-modal="modal-logradouro-aih">Cancelar</button>
+        <button type="submit" class="btn btn-primario">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <div class="modal-fundo" id="modal-item-aih">
   <div class="modal-caixa">
     <button class="modal-fechar" data-fechar-modal="modal-item-aih">{{ icons.icone('x') }}</button>

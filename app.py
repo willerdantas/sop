@@ -707,6 +707,42 @@ def itens_cadastro_aih(somente_ativos=False):
     return por_tipo
 
 
+def listar_tipos_logradouro():
+    """Cadastros > AIH > Logradouro: cada isn_tipo_logradouro encontrado em
+    t_internacao (com quantas internacoes o usam) junto com os ja
+    cadastrados no SOP (logradouro e codigo). {"itens": [...], "aviso":
+    texto ou None} - se o sistema hospitalar nao responder, lista so os
+    cadastrados e avisa."""
+    cadastrados = {int(r["isn_tipo_logradouro"]): r for r in db.query(
+        "SELECT isn_tipo_logradouro, logradouro, codigo FROM aih_tipos_logradouro")}
+    aviso = None
+    no_integra = {}
+    try:
+        for r in db.query_integra(
+                """SELECT isn_tipo_logradouro, COUNT(*) AS internacoes FROM t_internacao
+                   WHERE isn_tipo_logradouro IS NOT NULL GROUP BY isn_tipo_logradouro""") or []:
+            no_integra[int(r["isn_tipo_logradouro"])] = int(r["internacoes"])
+    except (psycopg2.Error, db.BancoIndisponivel) as exc:
+        print(f"[aviso] tipos de logradouro do sistema hospitalar indisponiveis: {type(exc).__name__}: {str(exc).strip()[:200]}")
+        aviso = "Não foi possível consultar os tipos de logradouro de t_internacao no sistema hospitalar; mostrando só os já cadastrados."
+    itens = []
+    for isn in sorted(set(no_integra) | set(cadastrados)):
+        cad = cadastrados.get(isn) or {}
+        itens.append({"isn_tipo_logradouro": isn, "logradouro": cad.get("logradouro") or "",
+                      "codigo": cad.get("codigo") or "", "internacoes": no_integra.get(isn)})
+    return {"itens": itens, "aviso": aviso}
+
+
+def logradouro_do_tipo(isn_tipo_logradouro):
+    """Logradouro cadastrado (Cadastros > AIH > Logradouro) para o
+    isn_tipo_logradouro de t_internacao; "" se nao houver."""
+    if isn_tipo_logradouro is None:
+        return ""
+    linha = db.query("SELECT logradouro FROM aih_tipos_logradouro WHERE isn_tipo_logradouro = %s",
+                     (int(isn_tipo_logradouro),), fetchone=True)
+    return (linha or {}).get("logradouro") or ""
+
+
 def listar_aihs_prontuario(prontuario_id):
     """AIHs informadas em Analisar (Contas Medicas), pela data de internacao,
     com os procedimentos solicitado/realizado (codigo SIGTAP, nome e
@@ -1591,15 +1627,16 @@ def formatar_cep(cep):
 def endereco_internacao(isn_internacao):
     """Endereco registrado na internacao (t_internacao, municipio de
     t_municipio por isn_municipio e UF de t_uf por t_internacao.isn_uf):
-    dict com cep, logradouro (sempre "": t_internacao nao tem), endereco,
+    dict com cep, logradouro (o cadastrado em Cadastros > AIH > Logradouro
+    para t_internacao.isn_tipo_logradouro; "" sem cadastro), endereco,
     numero, complemento, bairro, municipio e uf (textos; "" quando vazio). None sem internacao ou se a consulta falhar
     (ex.: sem permissao em t_municipio/t_uf)."""
     if not isn_internacao:
         return None
     try:
         linha = db.query_integra(
-            """SELECT i.num_cep, i.dsc_endereco, i.num_residencia, i.dsc_complemento,
-                      i.dsc_bairro, m.dsc_municipio, u.sgl_uf
+            """SELECT i.num_cep, i.isn_tipo_logradouro, i.dsc_endereco, i.num_residencia,
+                      i.dsc_complemento, i.dsc_bairro, m.dsc_municipio, u.sgl_uf
                FROM t_internacao i
                LEFT JOIN t_municipio m ON m.isn_municipio = i.isn_municipio
                LEFT JOIN t_uf u ON u.isn_uf = i.isn_uf
@@ -1617,7 +1654,7 @@ def endereco_internacao(isn_internacao):
         cep = "0" + cep  # gravado como numero em algum momento: perdeu o zero (CEPs de SP)
     return {
         "cep": cep,
-        "logradouro": "",
+        "logradouro": logradouro_do_tipo(linha["isn_tipo_logradouro"]),
         "endereco": texto(linha["dsc_endereco"]),
         "numero": texto(linha["num_residencia"]),
         "complemento": texto(linha["dsc_complemento"]),
@@ -2862,6 +2899,7 @@ ENDPOINT_PARA_PAGINAS = {
     "procedimentos": ("procedimentos",),
     "cadastro_aih": ("cadastro_aih",),
     "api_listar_cadastro_aih": ("cadastro_aih", "contas_medicas"),
+    "api_listar_logradouros_aih": ("cadastro_aih",),
     "painel_monitoramento_sop": ("painel_monitoramento_sop",),
     "painel_monitoramento_contas_medicas": ("painel_monitoramento_contas_medicas",),
     "analise_prontuario": ("sop",),
@@ -4298,6 +4336,29 @@ def register_routes(app):
         if not atualizado:
             return jsonify({"erro": "item nao encontrado"}), 404
         return jsonify(atualizado)
+
+    @app.route("/api/cadastro-aih/logradouros", methods=["GET"])
+    @login_required
+    def api_listar_logradouros_aih():
+        return jsonify(listar_tipos_logradouro())
+
+    @app.route("/api/cadastro-aih/logradouros/<int:isn_tipo_logradouro>", methods=["PUT"])
+    @login_required
+    @perfil_required("admin")
+    def api_editar_logradouro_aih(isn_tipo_logradouro):
+        """Logradouro e codigo de um isn_tipo_logradouro de t_internacao."""
+        data = v.corpo_json()
+        logradouro = v.texto(data.get("logradouro"), "logradouro", 30)
+        codigo = v.texto(data.get("codigo"), "codigo", 10)
+        salvo = db.execute(
+            """INSERT INTO aih_tipos_logradouro (isn_tipo_logradouro, logradouro, codigo, usuario_id)
+               VALUES (%s,%s,%s,%s)
+               ON CONFLICT (isn_tipo_logradouro) DO UPDATE SET
+                   logradouro = EXCLUDED.logradouro, codigo = EXCLUDED.codigo,
+                   usuario_id = EXCLUDED.usuario_id, atualizado_em = NOW()
+               RETURNING isn_tipo_logradouro, logradouro, codigo""",
+            (isn_tipo_logradouro, logradouro, codigo, session.get("usuario_id")))
+        return jsonify({**salvo, "logradouro": salvo["logradouro"] or "", "codigo": salvo["codigo"] or ""})
 
     # -----------------------------------------------------------
     # CONSULTA SIGTAP (aba Procedimentos) - banco de procedimentos
