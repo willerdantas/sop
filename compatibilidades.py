@@ -2,9 +2,10 @@
 Compatibilidades entre procedimentos (aba Compatibilidades da consulta
 SIGTAP: Cadastros > Procedimentos e a aba flutuante das demais telas).
 
-Le, no schema configurado do banco do sistema hospitalar (isivitaedb_hm,
-db.query_integra, so leitura), a tabela tb_procedimento_compativel no
-layout com chaves sq_*:
+Le, no banco de Procedimentos (SIGTAP) configurado em Configuracao do Banco
+(db.conexao_procedimentos, so leitura) e no schema configurado para ele
+(variavel 'schema', ver schema_configurado; sempre qualificado nas
+consultas), a tabela tb_procedimento_compativel no layout com chaves sq_*:
   sq_procedimento_principal -> tb_procedimento (AIH Proc. Principal)
   sq_procedimento           -> tb_procedimento (procedimento compativel,
                                ex.: a OPM, AIH Proc. Especial)
@@ -13,6 +14,9 @@ layout com chaves sq_*:
 Nao ha competencia nem documento de publicacao nessas tabelas.
 """
 import re
+
+import psycopg2.extras
+from psycopg2 import sql as psql
 
 import db
 
@@ -24,28 +28,43 @@ TIPOS_COMPATIBILIDADE = {"1": "Compatível", "2": "Incompatível/Excludente", "3
 LIMITE_PROCEDIMENTOS_NOME = 200
 
 
+def schema_configurado():
+    """Schema do banco de Procedimentos (SIGTAP) em uso (Configuracao do Banco)."""
+    return db.banco_procedimentos()[1]
+
+
+def _q(schema, texto, **extra):
+    """SQL com {comp}, {proc} e {reg} = schema.tb_* (identificadores citados)."""
+    tabela = lambda nome: psql.SQL("{}.{}").format(psql.Identifier(schema), psql.Identifier(nome))  # noqa: E731
+    return psql.SQL(texto).format(comp=tabela("tb_procedimento_compativel"), proc=tabela("tb_procedimento"),
+                                  reg=tabela("tb_registro"), **extra)
+
+
+def _consultar(conn, consulta, params, fetchone=False):
+    with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute(consulta, params)
+        return cur.fetchone() if fetchone else cur.fetchall()
+
+
 def rotulo_tipo(codigo):
     codigo = str(codigo or "").strip()
     return TIPOS_COMPATIBILIDADE.get(codigo) or (f"Tipo {codigo}" if codigo else "")
 
 
-def _procedimentos_do_termo(termo):
+def _procedimentos_do_termo(conn, schema, termo):
     """sq_procedimento dos procedimentos pelo codigo (com ou sem pontos) ou
     pelo nome (sem diferenciar maiusculas). [] se nada casar."""
     digitos = re.sub(r"\D", "", termo)
     so_codigo = digitos and not re.search(r"[^\d.\-\s]", termo)
     if so_codigo and len(digitos) == 10:
-        linhas = db.query_integra(
-            "SELECT sq_procedimento FROM tb_procedimento WHERE co_procedimento = %s", (digitos,)) or []
+        linhas = _consultar(conn, _q(schema, "SELECT sq_procedimento FROM {proc} WHERE co_procedimento = %s"), (digitos,))
     elif so_codigo:
-        linhas = db.query_integra(
-            "SELECT sq_procedimento FROM tb_procedimento WHERE co_procedimento LIKE %s LIMIT %s",
-            (digitos + "%", LIMITE_PROCEDIMENTOS_NOME + 1)) or []
+        linhas = _consultar(conn, _q(schema, "SELECT sq_procedimento FROM {proc} WHERE co_procedimento LIKE %s LIMIT %s"),
+                            (digitos + "%", LIMITE_PROCEDIMENTOS_NOME + 1))
     else:
         padrao = "%" + re.sub(r"([\\%_])", r"\\\1", termo) + "%"
-        linhas = db.query_integra(
-            "SELECT sq_procedimento FROM tb_procedimento WHERE no_procedimento ILIKE %s LIMIT %s",
-            (padrao, LIMITE_PROCEDIMENTOS_NOME + 1)) or []
+        linhas = _consultar(conn, _q(schema, "SELECT sq_procedimento FROM {proc} WHERE no_procedimento ILIKE %s LIMIT %s"),
+                            (padrao, LIMITE_PROCEDIMENTOS_NOME + 1))
     return [l["sq_procedimento"] for l in linhas]
 
 
@@ -57,38 +76,37 @@ def buscar(termo, tipo="", pagina=1):
     vazio = {"itens": [], "total": 0, "pagina": 1, "paginas": 1, "aviso": ""}
     if len(re.sub(r"\W", "", termo)) < 3:
         return {**vazio, "aviso": "Digite o código ou ao menos 3 letras do nome do procedimento."}
-    sqs = _procedimentos_do_termo(termo)
-    if not sqs:
-        return {**vazio, "aviso": "Nenhum procedimento encontrado com esse código ou nome."}
-    if len(sqs) > LIMITE_PROCEDIMENTOS_NOME:
-        return {**vazio, "aviso": "Muitos procedimentos com esse nome. Refine a busca ou use o código."}
-    filtro_tipo = ""
-    params = [sqs, sqs]
-    if tipo:
-        filtro_tipo = " AND TRIM(c.tp_compatibilidade) = %s"
-        params.append(str(tipo).strip())
-    total = db.query_integra(
-        f"""SELECT COUNT(*) AS n FROM tb_procedimento_compativel c
-            WHERE (c.sq_procedimento = ANY(%s) OR c.sq_procedimento_principal = ANY(%s)){filtro_tipo}""",
-        params, fetchone=True)["n"]
-    paginas = max(1, -(-total // POR_PAGINA))
-    pagina = min(max(1, pagina), paginas)
-    linhas = db.query_integra(
-        f"""SELECT c.sq_procedimento_compativel AS id,
+    schema = schema_configurado()
+    with db.conexao_procedimentos() as conn:
+        sqs = _procedimentos_do_termo(conn, schema, termo)
+        if not sqs:
+            return {**vazio, "aviso": "Nenhum procedimento encontrado com esse código ou nome."}
+        if len(sqs) > LIMITE_PROCEDIMENTOS_NOME:
+            return {**vazio, "aviso": "Muitos procedimentos com esse nome. Refine a busca ou use o código."}
+        filtro_tipo = psql.SQL("")
+        params = [sqs, sqs]
+        if tipo:
+            filtro_tipo = psql.SQL(" AND TRIM(c.tp_compatibilidade) = %s")
+            params.append(str(tipo).strip())
+        total = _consultar(conn, _q(schema, """SELECT COUNT(*) AS n FROM {comp} c
+            WHERE (c.sq_procedimento = ANY(%s) OR c.sq_procedimento_principal = ANY(%s)){filtro}""", filtro=filtro_tipo),
+            params, fetchone=True)["n"]
+        paginas = max(1, -(-total // POR_PAGINA))
+        pagina = min(max(1, pagina), paginas)
+        linhas = _consultar(conn, _q(schema, """SELECT c.sq_procedimento_compativel AS id,
                    pp.co_procedimento AS principal_codigo, pp.no_procedimento AS principal_nome,
                    rp.co_registro AS principal_registro_codigo, rp.no_registro AS principal_registro,
                    pc.co_procedimento AS compativel_codigo, pc.no_procedimento AS compativel_nome,
                    rc.co_registro AS compativel_registro_codigo, rc.no_registro AS compativel_registro,
                    TRIM(c.tp_compatibilidade) AS tipo, c.qt_permitida AS quantidade
-            FROM tb_procedimento_compativel c
-            LEFT JOIN tb_procedimento pp ON pp.sq_procedimento = c.sq_procedimento_principal
-            LEFT JOIN tb_procedimento pc ON pc.sq_procedimento = c.sq_procedimento
-            LEFT JOIN tb_registro rp ON rp.sq_registro = c.sq_registro_principal
-            LEFT JOIN tb_registro rc ON rc.sq_registro = c.sq_registro_compativel
-            WHERE (c.sq_procedimento = ANY(%s) OR c.sq_procedimento_principal = ANY(%s)){filtro_tipo}
+            FROM {comp} c
+            LEFT JOIN {proc} pp ON pp.sq_procedimento = c.sq_procedimento_principal
+            LEFT JOIN {proc} pc ON pc.sq_procedimento = c.sq_procedimento
+            LEFT JOIN {reg} rp ON rp.sq_registro = c.sq_registro_principal
+            LEFT JOIN {reg} rc ON rc.sq_registro = c.sq_registro_compativel
+            WHERE (c.sq_procedimento = ANY(%s) OR c.sq_procedimento_principal = ANY(%s)){filtro}
             ORDER BY pc.co_procedimento, pp.co_procedimento, c.sq_procedimento_compativel
-            LIMIT %s OFFSET %s""",
-        params + [POR_PAGINA, (pagina - 1) * POR_PAGINA]) or []
+            LIMIT %s OFFSET %s""", filtro=filtro_tipo), params + [POR_PAGINA, (pagina - 1) * POR_PAGINA])
     texto = lambda v: (v or "").strip()  # noqa: E731
     itens = [{**l, "tipo_rotulo": rotulo_tipo(l["tipo"]),
               "principal_registro": texto(l["principal_registro"]), "compativel_registro": texto(l["compativel_registro"]),

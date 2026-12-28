@@ -69,10 +69,14 @@ GRANT SELECT ON
     integra_local.t_admissao, integra_local.t_cid10, integra_local.t_internacao_alta,
     integra_local.t_motivo_alta, integra_local.t_profissional, integra_local.t_conselho,
     integra_local.t_prescricao_pep, integra_local.t_tipo_prescricao,
-    integra_local.t_internacao_evolucao, integra_local.t_municipio, integra_local.t_uf,
-    -- Compatibilidades (aba Compatibilidades da consulta SIGTAP)
-    integra_local.tb_procedimento_compativel, integra_local.tb_procedimento, integra_local.tb_registro
+    integra_local.t_internacao_evolucao, integra_local.t_municipio, integra_local.t_uf
 TO sop_leitura;
+
+-- Compatibilidades (aba Compatibilidades da consulta SIGTAP): no banco e no
+-- schema configurados para Procedimentos (SIGTAP); aqui, o schema atual.
+-- Ajuste o schema (e o \connect, se o banco for outro) conforme Configuracao do Banco.
+GRANT USAGE ON SCHEMA atual TO sop_leitura;
+GRANT SELECT ON atual.tb_procedimento_compativel, atual.tb_procedimento, atual.tb_registro TO sop_leitura;
 
 -- Usuarios do sistema hospitalar (busca/importacao na tela Usuarios; ajuste
 -- schema.tabela se mudar em Configuracao do Banco - padrao public.usuario): so as

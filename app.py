@@ -4504,9 +4504,10 @@ def register_routes(app):
     @app.route("/api/sigtap/compatibilidades", methods=["GET"])
     @login_required
     def api_sigtap_compatibilidades():
-        """Aba Compatibilidades: tb_procedimento_compativel do sistema
-        hospitalar (ver compatibilidades.py) pelo codigo ou nome do
-        procedimento, com filtro de tipo e paginada."""
+        """Aba Compatibilidades: tb_procedimento_compativel do banco de
+        Procedimentos (SIGTAP), no schema configurado (ver
+        compatibilidades.py), pelo codigo ou nome do procedimento, com
+        filtro de tipo e paginada."""
         args = request.args
         try:
             pagina = max(1, int(args.get("pagina", 1)))
@@ -4522,8 +4523,8 @@ def register_routes(app):
             return jsonify({"erro": "A consulta de compatibilidades demorou demais. Use o código do procedimento."}), 503
         except psycopg2.Error as exc:
             print(f"[aviso] consulta de compatibilidades falhou: {(exc.pgerror or str(exc)).strip()[:300]}")
-            return jsonify({"erro": "Não foi possível consultar as compatibilidades no sistema hospitalar "
-                                    "(tb_procedimento_compativel)."}), 503
+            return jsonify({"erro": "Não foi possível consultar as compatibilidades no banco de procedimentos "
+                                    f"({compatibilidades.schema_configurado()}.tb_procedimento_compativel)."}), 503
 
     @app.route("/prescricoes")
     @login_required
