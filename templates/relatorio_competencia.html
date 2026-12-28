@@ -184,6 +184,39 @@
 </table>
 {% endif %}
 
+{# Hemocomponentes, Cateter, Estomaterapia e Hemodialise: so o que nao e 0. #}
+{% for g in comp.grupos_contador or [] %}
+{% set itens_g = g.itens | selectattr("quantidade") | list %}
+{% if itens_g %}
+<h2>{{ g.titulo }}</h2>
+<table>
+  <thead>
+    <tr><th>Código</th><th>Descrição</th><th>Quantidade</th></tr>
+  </thead>
+  <tbody>
+    {% for it in itens_g %}
+    <tr><td>{{ it.codigo_formatado }}</td><td>{{ it.nome }}</td><td>{{ it.quantidade }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endfor %}
+{% for g in comp.grupos_datados or [] %}
+{% if g.itens %}
+<h2>{{ g.titulo }}</h2>
+<table>
+  <thead>
+    <tr><th>{{ g.rotulo_data }}</th><th>Código</th><th>Descrição</th><th>Quantidade</th></tr>
+  </thead>
+  <tbody>
+    {% for it in g.itens %}
+    <tr><td>{{ it.data_br }}</td><td>{{ g.codigo_formatado }}</td><td>{{ g.nome }}</td><td>{{ it.quantidade }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endfor %}
+
 {% for tipo_proc, rotulo_proc in TIPOS_PROCEDIMENTO if tipo_proc != "cirurgico" %}
 {% set procs_tipo = comp.procedimentos | selectattr("tipo", "equalto", tipo_proc) | sort(attribute="data_iso") | list %}
 {% if procs_tipo %}

@@ -932,6 +932,91 @@
         </div>
       </details>
 
+      {# Hemocomponentes e Cateter: contador por codigo (comeca em 0). EXAMES
+         PRE-TRANSFUSIONAIS I e a soma calculada (ver hemocomponentes.py). #}
+      {% set pode_editar_itens = not somente_leitura and prontuario.status_atual not in ('finalizado', 'nac') %}
+      {% for g in comp.grupos_contador or [] %}
+      <details class="secao-recolhivel grupo-itens-contador" style="margin-bottom:10px;">
+        <summary><strong>{{ g.titulo }}</strong> &middot; <span class="total-itens-contador">{{ g.itens | sum(attribute="quantidade") }}</span> item(ns)</summary>
+        <div class="tabela-wrap" style="margin-top:12px;">
+          <table class="tabela-padrao">
+            <thead>
+              <tr><th style="width:150px;">Código</th><th>Descrição</th><th style="width:140px;">Quantidade</th></tr>
+            </thead>
+            <tbody>
+              {% for it in g.itens %}
+              <tr>
+                <td>{{ it.codigo_formatado }}</td>
+                <td>{{ it.nome }}{% if it.calculado %} <span class="texto-suave">(soma de hemácias, plasma, crioprecipitado e plaquetas)</span>{% endif %}</td>
+                <td>
+                  {% if it.calculado %}
+                  <input type="number" class="input-quantidade-item calculado" data-codigo="{{ it.codigo }}" value="{{ it.quantidade }}"
+                         readonly tabindex="-1" aria-label="{{ it.nome }}: calculado">
+                  {% else %}
+                  <input type="number" min="0" max="999" class="input-quantidade-item" data-codigo="{{ it.codigo }}"
+                         value="{{ it.quantidade }}" aria-label="Quantidade de {{ it.nome }}"{% if not pode_editar_itens %} disabled{% endif %}>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="texto-suave" style="margin:4px 0 10px;">Itens com quantidade 0 não saem nos relatórios.</p>
+        {% if pode_editar_itens %}
+        <button type="button" class="acao-edicao btn btn-primario btn-salvar-quantidade-itens" data-competencia="{{ comp.chave }}">
+          Salvar Quantidades
+        </button>
+        {% endif %}
+      </details>
+      {% endfor %}
+
+      {# Estomaterapia e Hemodialise: inclusoes com data (a data define a AIH). #}
+      {% for g in comp.grupos_datados or [] %}
+      <details class="secao-recolhivel grupo-itens-datados" style="margin-bottom:10px;">
+        <summary><strong>{{ g.titulo }}</strong> &middot; {{ g.total }} item(ns)</summary>
+        <div style="margin-top:12px;">
+          {% if pode_editar_itens %}
+          <button class="acao-edicao btn btn-laranja btn-sm btn-incluir-item-datado" type="button"
+                  data-grupo="{{ g.chave }}" data-titulo="{{ g.titulo }}" data-nome="{{ g.nome }}"
+                  data-rotulo-data="{{ g.rotulo_data }}" data-competencia-rotulo="{{ comp.competencia }}">
+            {{ icons.icone('plus') }} Incluir {{ g.nome }}
+          </button>
+          {% endif %}
+          <div class="tabela-wrap" style="margin-top:12px;">
+            <table class="tabela-padrao">
+              <thead>
+                <tr><th>{{ g.rotulo_data }}</th><th>Código</th><th>Descrição</th><th>Quantidade</th><th>Ações</th></tr>
+              </thead>
+              <tbody>
+                {% for it in g.itens %}
+                <tr>
+                  <td>{{ it.data_br }}</td>
+                  <td>{{ g.codigo_formatado }}</td>
+                  <td>{{ g.nome }}</td>
+                  <td>{{ it.quantidade }}</td>
+                  <td class="acoes-linha">
+                    {% if pode_editar_itens %}
+                    <button type="button" class="acao-edicao btn btn-outline btn-sm btn-editar-item-datado"
+                            data-item-id="{{ it.id }}" data-data="{{ it.data_iso }}" data-quantidade="{{ it.quantidade }}"
+                            data-grupo="{{ g.chave }}" data-titulo="{{ g.titulo }}" data-nome="{{ g.nome }}"
+                            data-rotulo-data="{{ g.rotulo_data }}" data-competencia-rotulo="{{ comp.competencia }}">Editar</button>
+                    <button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-item-datado" data-item-id="{{ it.id }}">Excluir</button>
+                    {% else %}
+                    -
+                    {% endif %}
+                  </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="vazio-estado">Nenhum(a) {{ g.nome }} incluído(a) neste período.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </details>
+      {% endfor %}
+
     </div>
   </details>
 </div>
@@ -1161,6 +1246,37 @@
 </div>
 
 <!-- Modal incluir OPMS -->
+<!-- Modal incluir/editar Estomaterapia ou Hemodialise (data e quantidade) -->
+<div class="modal-fundo" id="modal-item-datado">
+  <div class="modal-caixa">
+    <button class="modal-fechar" data-fechar-modal="modal-item-datado">{{ icons.icone('x') }}</button>
+    <h3 id="titulo-modal-item-datado">Incluir</h3>
+    <p class="texto-suave">AIH: <strong id="texto-competencia-item-datado">-</strong></p>
+    <form id="form-item-datado">
+      <input type="hidden" id="item-datado-id" value="">
+      <input type="hidden" id="item-datado-grupo" value="">
+      <div class="form-grid">
+        <div class="campo">
+          <label for="item-datado-data" id="label-item-datado-data">Data *</label>
+          {% set limites_itens = limites_internacao_prontuario(prontuario) %}
+          <input type="date" id="item-datado-data" required
+                 min="{{ limites_itens[0].isoformat() if limites_itens[0] else '' }}"
+                 max="{{ limites_itens[1].isoformat() if limites_itens[1] else '' }}"
+                 title="Entre a internação ({{ limites_itens[0] | data_br }}) e a alta ({{ limites_itens[1] | data_br }})">
+        </div>
+        <div class="campo">
+          <label for="item-datado-quantidade">Quantidade *</label>
+          <input type="number" id="item-datado-quantidade" min="1" max="999" value="1" required>
+        </div>
+      </div>
+      <div class="form-acoes">
+        <button type="button" class="btn btn-ghost" data-fechar-modal="modal-item-datado">Cancelar</button>
+        <button type="submit" class="btn btn-primario" id="btn-salvar-item-datado">Incluir</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <div class="modal-fundo" id="modal-incluir-opms">
   <div class="modal-caixa" style="max-width:760px;">
     <button class="modal-fechar" data-fechar-modal="modal-incluir-opms">{{ icons.icone('x') }}</button>

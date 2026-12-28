@@ -59,6 +59,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 import compatibilidades
 import configuracao_inicial
 import db
+import hemocomponentes
 import materiais
 import seguranca
 import sigtap
@@ -2460,6 +2461,30 @@ def quantidades_evolucao_salvas(prontuario_id):
     return salvos
 
 
+def quantidades_itens_salvas(prontuario_id):
+    """Hemocomponentes/Cateter salvos: {competencia: {codigo: quantidade}}."""
+    salvos = {}
+    for l in db.query(
+            """SELECT competencia, codigo, quantidade FROM prontuario_competencia_item_quantidade
+               WHERE prontuario_id = %s""", (prontuario_id,)):
+        salvos.setdefault(l["competencia"], {})[l["codigo"]] = l["quantidade"]
+    return salvos
+
+
+def itens_datados_do_prontuario(prontuario_id, item_id=None):
+    """Estomaterapia/Hemodialise do prontuario (ou so uma inclusao), com a
+    data em dd/mm/aaaa e AAAA-MM-DD (modal de edicao)."""
+    filtro = " AND id = %s" if item_id else ""
+    rows = db.query(
+        "SELECT id, grupo, codigo, data, quantidade FROM prontuario_item_datado WHERE prontuario_id = %s"
+        + filtro + " ORDER BY data, id",
+        (prontuario_id, item_id) if item_id else (prontuario_id,))
+    for r in rows:
+        r["data_br"] = data_br(r["data"])
+        r["data_iso"] = r["data"].isoformat()
+    return rows
+
+
 def resumir_evolucao_por_palavra_chave(evolucoes):
     """Agrupa as evolucoes (ja marcadas, ver marcar_evolucoes_palavra_chave)
     pela palavra-chave encontrada, contando quantas evolucoes tem cada uma
@@ -3077,6 +3102,10 @@ ENDPOINT_PARA_PAGINAS = {
     "api_incluir_opms_prontuario": ("contas_medicas",),
     "api_editar_opms_prontuario": ("contas_medicas",),
     "api_excluir_opms_prontuario": ("contas_medicas",),
+    "api_editar_quantidade_itens": ("contas_medicas",),
+    "api_incluir_item_datado": ("contas_medicas",),
+    "api_editar_item_datado": ("contas_medicas",),
+    "api_excluir_item_datado": ("contas_medicas",),
 }
 
 # Secoes dentro de uma pagina que podem ser restritas por perfil (tela
@@ -3840,7 +3869,9 @@ def register_routes(app):
             evolucoes=(evolucoes, "dat_cadastro"),
             procedimentos=(procedimentos, "data"),
             opms=(opms, "data_utilizacao"),
+            itens_datados=(itens_datados_do_prontuario(prontuario_id), "data"),
         )
+        quantidades_itens = quantidades_itens_salvas(prontuario_id)
         chaves_blocos = {comp["chave"] for comp in competencias}
         linhas_inseridas = [l for l in linhas_inseridas if l["competencia"] in chaves_blocos]
 
@@ -3868,6 +3899,9 @@ def register_routes(app):
                 if linha["palavra_chave_id"] in salvos_evolucao:
                     linha["quantidade"] = salvos_evolucao[linha["palavra_chave_id"]]
             comp["resumo_evolucao"] = resumo_evolucao
+            # Hemocomponentes, Cateter, Estomaterapia e Hemodialise (abaixo das OPMS).
+            comp["grupos_contador"] = hemocomponentes.contadores_do_bloco(quantidades_itens.get(comp["chave"]))
+            comp["grupos_datados"] = hemocomponentes.datados_do_bloco(comp.pop("itens_datados"))
             dias_por_tipo = somar_dias_por_tipo_diaria(comp["historico_leitos"], mapa_tipos, idoso)
             salvos = mapa_dias_tipo_salvos.get(comp["chave"], {})
             desmarcados = dias_desmarcados.get(comp["chave"], set())
@@ -5623,7 +5657,7 @@ def register_routes(app):
         chave = f"AIH{aih_id}"
         for tabela in ("prontuario_competencia_dias_tipo", "prontuario_competencia_exame_quantidade",
                        "prontuario_competencia_prescricao_quantidade", "prontuario_competencia_evolucao_quantidade",
-                       "prontuario_competencia_faturamento"):
+                       "prontuario_competencia_faturamento", "prontuario_competencia_item_quantidade"):
             db.execute(psql.SQL("DELETE FROM {} WHERE prontuario_id = %s AND competencia = %s").format(
                 psql.Identifier(tabela)), (prontuario_id, chave))
         db.execute("DELETE FROM prontuario_aihs WHERE id = %s AND prontuario_id = %s", (aih_id, prontuario_id))
@@ -7077,6 +7111,105 @@ def register_routes(app):
         if erro:
             return erro
         db.execute("DELETE FROM prontuario_opms WHERE id = %s AND prontuario_id = %s", (item_id, prontuario_id))
+        return jsonify({"ok": True})
+
+    # -----------------------------------------------------------
+    # API - HEMOCOMPONENTES, CATETER, ESTOMATERAPIA E HEMODIALISE (Contas
+    # Medicas, abaixo das OPMS; catalogo em hemocomponentes.py)
+    # -----------------------------------------------------------
+    @app.route("/api/prontuarios/<int:prontuario_id>/quantidade-itens/<competencia>", methods=["PUT"])
+    @login_required
+    def api_editar_quantidade_itens(prontuario_id, competencia):
+        """Quantidades de Hemocomponentes/Cateter de uma AIH: {"quantidades":
+        {codigo: n}}. EXAMES PRE-TRANSFUSIONAIS I e calculado (nao grava)."""
+        data = v.corpo_json()
+        _, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        if not chave_bloco_valida(prontuario_id, competencia):
+            return jsonify({"erro": "AIH invalida"}), 400
+        quantidades = data.get("quantidades")
+        if not isinstance(quantidades, dict) or not quantidades:
+            return jsonify({"erro": "quantidades e obrigatorio"}), 400
+        valores = []
+        for codigo, qtd in quantidades.items():
+            if codigo == hemocomponentes.PRE_TRANSFUSIONAIS_I:
+                continue
+            if codigo not in hemocomponentes.CODIGOS_EDITAVEIS:
+                return jsonify({"erro": f"codigo {codigo} nao faz parte de Hemocomponentes/Cateter"}), 400
+            valores.append((codigo, v.inteiro(qtd, "quantidade", obrigatorio=True, minimo=0,
+                                              maximo=hemocomponentes.QUANTIDADE_MAXIMA)))
+        for codigo, quantidade in valores:
+            db.execute(
+                """INSERT INTO prontuario_competencia_item_quantidade
+                       (prontuario_id, competencia, codigo, quantidade, usuario_id)
+                   VALUES (%s,%s,%s,%s,%s)
+                   ON CONFLICT (prontuario_id, competencia, codigo) DO UPDATE SET
+                       quantidade = EXCLUDED.quantidade, usuario_id = EXCLUDED.usuario_id,
+                       atualizado_em = NOW()""",
+                (prontuario_id, competencia, codigo, quantidade, session.get("usuario_id")))
+        salvos = quantidades_itens_salvas(prontuario_id).get(competencia, {})
+        return jsonify({"ok": True, "grupos": hemocomponentes.contadores_do_bloco(salvos)})
+
+    def _dados_item_datado(data, prontuario, grupo=None):
+        """Grupo (so na inclusao), data entre a internacao e a alta e
+        quantidade (1 a 999) de uma inclusao de Estomaterapia/Hemodialise."""
+        if grupo is None:
+            grupo = v.texto(data.get("grupo"), "grupo", 20, obrigatorio=True)
+            if grupo not in hemocomponentes.GRUPOS_DATADOS:
+                raise v.EntradaInvalida("grupo invalido")
+        rotulo = hemocomponentes.GRUPOS_DATADOS[grupo][3].lower()
+        dia = v.data_iso(data.get("data"), rotulo, obrigatorio=True)
+        inicio, fim = limites_internacao_prontuario(prontuario)
+        if (inicio and dia < inicio) or (fim and dia > fim):
+            raise v.EntradaInvalida(
+                f"{rotulo} deve estar entre a internacao ({data_br(inicio) if inicio else '-'}) "
+                f"e a alta ({data_br(fim) if fim else '-'})")
+        quantidade = v.inteiro(data.get("quantidade", 1), "quantidade", obrigatorio=True, minimo=1,
+                               maximo=hemocomponentes.QUANTIDADE_MAXIMA)
+        return grupo, dia, quantidade
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/itens-datados", methods=["POST"])
+    @login_required
+    def api_incluir_item_datado(prontuario_id):
+        corpo = v.corpo_json()
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        grupo, dia, quantidade = _dados_item_datado(corpo, atual)
+        novo = db.execute(
+            """INSERT INTO prontuario_item_datado (prontuario_id, grupo, codigo, data, quantidade, usuario_id)
+               VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (prontuario_id, grupo, hemocomponentes.GRUPOS_DATADOS[grupo][2], dia, quantidade,
+             session.get("usuario_id")))
+        return jsonify({"ok": True, "item": itens_datados_do_prontuario(prontuario_id, novo["id"])[0]}), 201
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/itens-datados/<int:item_id>", methods=["PUT"])
+    @login_required
+    def api_editar_item_datado(prontuario_id, item_id):
+        corpo = v.corpo_json()
+        atual, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        existente = db.query("SELECT grupo FROM prontuario_item_datado WHERE id = %s AND prontuario_id = %s",
+                             (item_id, prontuario_id), fetchone=True)
+        if not existente:
+            return jsonify({"erro": "inclusao nao encontrada"}), 404
+        _, dia, quantidade = _dados_item_datado(corpo, atual, existente["grupo"])
+        db.execute(
+            """UPDATE prontuario_item_datado SET data = %s, quantidade = %s, usuario_id = %s
+               WHERE id = %s AND prontuario_id = %s RETURNING id""",
+            (dia, quantidade, session.get("usuario_id"), item_id, prontuario_id))
+        return jsonify({"ok": True, "item": itens_datados_do_prontuario(prontuario_id, item_id)[0]})
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/itens-datados/<int:item_id>", methods=["DELETE"])
+    @login_required
+    def api_excluir_item_datado(prontuario_id, item_id):
+        _, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        db.execute("DELETE FROM prontuario_item_datado WHERE id = %s AND prontuario_id = %s",
+                   (item_id, prontuario_id))
         return jsonify({"ok": True})
 
     # -----------------------------------------------------------

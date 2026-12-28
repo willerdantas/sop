@@ -623,3 +623,30 @@ CREATE TABLE IF NOT EXISTS aih_tipos_logradouro (
     usuario_id          INTEGER,
     atualizado_em       TIMESTAMP NOT NULL DEFAULT NOW()
 );
+
+-- Hemocomponentes e Cateter (Analisar de Contas Medicas, abaixo das OPMS):
+-- quantidade por codigo SIGTAP em cada AIH (bloco); sem linha = 0. O
+-- catalogo dos codigos fica em hemocomponentes.py.
+CREATE TABLE IF NOT EXISTS prontuario_competencia_item_quantidade (
+    prontuario_id INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    competencia   VARCHAR(20) NOT NULL,
+    codigo        VARCHAR(10) NOT NULL,
+    quantidade    INTEGER NOT NULL DEFAULT 0 CHECK (quantidade >= 0),
+    usuario_id    INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    atualizado_em TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (prontuario_id, competencia, codigo)
+);
+
+-- Estomaterapia e Hemodialise (abaixo das OPMS): cada inclusao com data e
+-- quantidade; a data define a AIH, como nas OPMS.
+CREATE TABLE IF NOT EXISTS prontuario_item_datado (
+    id            SERIAL PRIMARY KEY,
+    prontuario_id INTEGER NOT NULL REFERENCES prontuarios(id) ON DELETE CASCADE,
+    grupo         VARCHAR(20) NOT NULL CHECK (grupo IN ('estomaterapia','hemodialise')),
+    codigo        VARCHAR(10) NOT NULL,
+    data          DATE NOT NULL,
+    quantidade    INTEGER NOT NULL DEFAULT 1 CHECK (quantidade > 0),
+    usuario_id    INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    criado_em     TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_prontuario_item_datado_prontuario ON prontuario_item_datado (prontuario_id, data);

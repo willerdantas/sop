@@ -2092,3 +2092,131 @@ function configurarEnderecoPaciente() {
     }
   });
 }
+
+/* ---------------------------------------------------------
+ * Hemocomponentes e Cateter (contadores por AIH) e Estomaterapia e
+ * Hemodialise (inclusoes com data), abaixo das OPMS. Catalogo e regra do
+ * EXAMES PRE-TRANSFUSIONAIS I (soma) em hemocomponentes.py.
+ * --------------------------------------------------------- */
+const SOMA_PRE_TRANSFUSIONAIS_I = ["0306020068", "0306020106", "0306020084", "0306020076"];
+
+/** Recalcula o pre-transfusional I e o total do resumo de um grupo. */
+function atualizarGrupoItensContador(grupo) {
+  const inputs = [...grupo.querySelectorAll(".input-quantidade-item")];
+  const valor = (input) => Math.max(0, parseInt(input.value, 10) || 0);
+  const calculado = inputs.find((i) => i.classList.contains("calculado"));
+  if (calculado) {
+    calculado.value = inputs
+      .filter((i) => SOMA_PRE_TRANSFUSIONAIS_I.includes(i.dataset.codigo))
+      .reduce((s, i) => s + valor(i), 0);
+  }
+  const total = grupo.querySelector(".total-itens-contador");
+  if (total) total.textContent = inputs.reduce((s, i) => s + valor(i), 0);
+}
+
+function configurarItensFaturamento() {
+  const modal = document.getElementById("modal-item-datado");
+  const form = document.getElementById("form-item-datado");
+  if (!modal || !form) return;
+
+  document.addEventListener("input", (ev) => {
+    const input = ev.target;
+    if (!input.classList || !input.classList.contains("input-quantidade-item")) return;
+    const grupo = input.closest(".grupo-itens-contador");
+    if (grupo) atualizarGrupoItensContador(grupo);
+  });
+
+  const abrir = (botao, item) => {
+    form.reset();
+    const d = botao.dataset;
+    document.getElementById("item-datado-id").value = item ? item.id : "";
+    document.getElementById("item-datado-grupo").value = d.grupo;
+    document.getElementById("titulo-modal-item-datado").textContent =
+      `${item ? "Editar" : "Incluir"} ${d.nome} (${d.titulo})`;
+    document.getElementById("texto-competencia-item-datado").textContent = d.competenciaRotulo || "-";
+    document.getElementById("label-item-datado-data").textContent = `${d.rotuloData} *`;
+    document.getElementById("item-datado-data").value = item ? item.data : "";
+    document.getElementById("item-datado-quantidade").value = item ? item.quantidade : 1;
+    document.getElementById("btn-salvar-item-datado").textContent = item ? "Salvar" : "Incluir";
+    abrirModal("modal-item-datado");
+  };
+
+  document.addEventListener("click", async (ev) => {
+    const btnSalvar = ev.target.closest(".btn-salvar-quantidade-itens");
+    if (btnSalvar) {
+      const grupo = btnSalvar.closest(".grupo-itens-contador");
+      const quantidades = {};
+      let invalido = null;
+      grupo.querySelectorAll(".input-quantidade-item:not(.calculado)").forEach((input) => {
+        const n = Number(input.value);
+        if (input.value === "" || !Number.isInteger(n) || n < 0 || n > 999) invalido = invalido || input;
+        quantidades[input.dataset.codigo] = input.value;
+      });
+      if (invalido) {
+        alert("Informe uma quantidade inteira entre 0 e 999.");
+        invalido.focus();
+        return;
+      }
+      btnSalvar.disabled = true;
+      try {
+        await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/quantidade-itens/${encodeURIComponent(btnSalvar.dataset.competencia)}`, {
+          method: "PUT",
+          body: JSON.stringify({ quantidades }),
+        });
+        alert("Quantidades salvas.");
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        btnSalvar.disabled = false;
+      }
+      return;
+    }
+    const btnIncluir = ev.target.closest(".btn-incluir-item-datado");
+    if (btnIncluir) {
+      abrir(btnIncluir, null);
+      return;
+    }
+    const btnEditar = ev.target.closest(".btn-editar-item-datado");
+    if (btnEditar) {
+      abrir(btnEditar, { id: btnEditar.dataset.itemId, data: btnEditar.dataset.data, quantidade: btnEditar.dataset.quantidade });
+      return;
+    }
+    const btnExcluir = ev.target.closest(".btn-excluir-item-datado");
+    if (btnExcluir) {
+      if (!confirm("Excluir esta inclusão do prontuário?")) return;
+      btnExcluir.disabled = true;
+      try {
+        await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/itens-datados/${btnExcluir.dataset.itemId}`, { method: "DELETE" });
+        window.location.reload();
+      } catch (e) {
+        btnExcluir.disabled = false;
+        alert(e.message);
+      }
+    }
+  });
+
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const id = document.getElementById("item-datado-id").value;
+    const corpo = {
+      data: document.getElementById("item-datado-data").value,
+      quantidade: document.getElementById("item-datado-quantidade").value,
+    };
+    if (!id) corpo.grupo = document.getElementById("item-datado-grupo").value;
+    const botao = document.getElementById("btn-salvar-item-datado");
+    botao.disabled = true;
+    try {
+      await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/itens-datados${id ? `/${id}` : ""}`, {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(corpo),
+      });
+      // A data pode mudar a AIH do item: recarrega para ele aparecer no lugar certo.
+      window.location.reload();
+    } catch (e) {
+      botao.disabled = false;
+      alert(e.message);
+    }
+  });
+}
+
+document.addEventListener("DOMContentLoaded", configurarItensFaturamento);
