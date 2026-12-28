@@ -650,3 +650,7 @@ CREATE TABLE IF NOT EXISTS prontuario_item_datado (
     criado_em     TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_prontuario_item_datado_prontuario ON prontuario_item_datado (prontuario_id, data);
+
+-- OPMS: tipo de movimentacao da entrada do lote (tipomovimentacao.descricao
+-- do banco de materiais, pela entradacabecalho); opcional e editavel.
+ALTER TABLE prontuario_opms ADD COLUMN IF NOT EXISTS tipo_movimentacao VARCHAR(100);

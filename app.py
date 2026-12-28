@@ -6957,7 +6957,7 @@ def register_routes(app):
         filtro = " AND o.id = %s" if item_id else ""
         rows = db.query(
             """SELECT o.id, o.data_utilizacao, o.lote, o.produto, o.codigo, o.validade, o.cnpj,
-                      o.fornecedor, o.nota_fiscal, o.serie, o.emissao, o.criado_em,
+                      o.fornecedor, o.nota_fiscal, o.serie, o.emissao, o.tipo_movimentacao, o.criado_em,
                       u.nome AS usuario_nome
                FROM prontuario_opms o
                LEFT JOIN usuarios u ON u.id = o.usuario_id
@@ -7032,6 +7032,7 @@ def register_routes(app):
             nota_fiscal=v.texto(data.get("nota_fiscal"), "numero da nota", 30),
             serie=v.texto(data.get("serie"), "serie", 10),
             emissao=v.data_iso(data.get("emissao"), "emissao"),
+            tipo_movimentacao=v.texto(data.get("tipo_movimentacao"), "tipo de movimentacao", 100),
         )
 
     def _codigo_opms_sigtap(valor, uso):
@@ -7075,11 +7076,11 @@ def register_routes(app):
         novo = db.execute(
             """INSERT INTO prontuario_opms
                    (prontuario_id, data_utilizacao, lote, produto, codigo, validade, cnpj, fornecedor,
-                    nota_fiscal, serie, emissao, usuario_id)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                    nota_fiscal, serie, emissao, tipo_movimentacao, usuario_id)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (prontuario_id, dados["data_utilizacao"], dados["lote"], dados["produto"], dados["codigo"],
              dados["validade"], dados["cnpj"], dados["fornecedor"], dados["nota_fiscal"], dados["serie"],
-             dados["emissao"], session["usuario_id"])
+             dados["emissao"], dados["tipo_movimentacao"], session["usuario_id"])
         )
         return _resposta_opms(atual, novo["id"], 201)
 
@@ -7094,11 +7095,12 @@ def register_routes(app):
         alterado = db.execute(
             """UPDATE prontuario_opms
                   SET data_utilizacao = %s, lote = %s, produto = %s, codigo = %s, validade = %s, cnpj = %s,
-                      fornecedor = %s, nota_fiscal = %s, serie = %s, emissao = %s, usuario_id = %s
+                      fornecedor = %s, nota_fiscal = %s, serie = %s, emissao = %s, tipo_movimentacao = %s,
+                      usuario_id = %s
                 WHERE id = %s AND prontuario_id = %s RETURNING id""",
             (dados["data_utilizacao"], dados["lote"], dados["produto"], dados["codigo"], dados["validade"],
              dados["cnpj"], dados["fornecedor"], dados["nota_fiscal"], dados["serie"], dados["emissao"],
-             session["usuario_id"], item_id, prontuario_id)
+             dados["tipo_movimentacao"], session["usuario_id"], item_id, prontuario_id)
         )
         if not alterado:
             return jsonify({"erro": "OPMS nao encontrada"}), 404

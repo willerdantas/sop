@@ -1389,13 +1389,15 @@ const CAMPOS_OPMS = {
   lote: "opms-lote", produto: "opms-produto", codigo: "opms-codigo", validade: "opms-validade",
   cnpj: "opms-cnpj", fornecedor: "opms-fornecedor", nota_fiscal: "opms-nota-fiscal",
   serie: "opms-serie", emissao: "opms-emissao", data_utilizacao: "opms-data-utilizacao",
+  tipo_movimentacao: "opms-tipo-movimentacao",
 };
-const OPCIONAIS_OPMS = new Set(["nota_fiscal", "serie", "emissao"]);
+const OPCIONAIS_OPMS = new Set(["nota_fiscal", "serie", "emissao", "tipo_movimentacao"]);
 let lotesOpmsEncontrados = [];
 let loteOpmsEscolhido = null;
 
 function preencherOpms(item) {
-  for (const campo of ["lote", "produto", "codigo", "validade", "cnpj", "fornecedor", "nota_fiscal", "serie", "emissao"]) {
+  for (const campo of ["lote", "produto", "codigo", "validade", "cnpj", "fornecedor", "nota_fiscal", "serie", "emissao",
+    "tipo_movimentacao"]) {
     // So sobrescreve com o que veio da consulta; campo vazio no banco fica para digitar.
     if (item[campo]) document.getElementById(CAMPOS_OPMS[campo]).value = item[campo];
   }
@@ -1634,6 +1636,7 @@ function renderizarNotasOpms() {
              role="button" aria-pressed="${escolhida}">
           ${escolhida ? "&#10003; " : ""}NF <strong>${esc(n.nota_fiscal || "-")}</strong>
           · série ${esc(n.serie || "-")} · emissão ${esc(dataBrOpms(n.emissao))}
+          ${n.tipo_movimentacao ? ` · ${esc(n.tipo_movimentacao)}` : ""}
           ${posterior ? `<span class="badge badge-media">emissão após a data de utilização</span>` : ""}
         </div>`;
     }).join("");
@@ -1689,7 +1692,7 @@ function atualizarContadorOpms(tbody) {
   if (total && vazio) vazio.remove();
   if (!total && !vazio) {
     tbody.insertAdjacentHTML("beforeend",
-      `<tr class="linha-sem-opms"><td colspan="11" class="vazio-estado">Nenhuma OPMS incluída neste período.</td></tr>`);
+      `<tr class="linha-sem-opms"><td colspan="12" class="vazio-estado">Nenhuma OPMS incluída neste período.</td></tr>`);
   }
   verificarCompatibilidadeOpms(tbody);
 }
@@ -1765,7 +1768,7 @@ function dadosLinhaOpms(o) {
   return {
     id: o.id, data_utilizacao: o.data_utilizacao_iso, lote: o.lote, produto: o.produto, codigo: o.codigo,
     validade: o.validade_iso, cnpj: o.cnpj, fornecedor: o.fornecedor, nota_fiscal: o.nota_fiscal || "",
-    serie: o.serie || "", emissao: o.emissao_iso || "",
+    serie: o.serie || "", emissao: o.emissao_iso || "", tipo_movimentacao: o.tipo_movimentacao || "",
   };
 }
 
@@ -1800,6 +1803,7 @@ function inserirLinhaOpms(o, competencia) {
       <td>${esc(o.nota_fiscal || "-")}</td>
       <td>${esc(o.serie || "-")}</td>
       <td>${esc(o.emissao_br || "-")}</td>
+      <td>${esc(o.tipo_movimentacao || "-")}</td>
       <td class="acoes-linha">${podeEditar
         ? `<button type="button" class="acao-edicao btn btn-outline btn-sm btn-editar-opms" data-item-id="${esc(o.id)}">Editar</button>
            <button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-opms" data-item-id="${esc(o.id)}">Excluir</button>`
@@ -1899,6 +1903,7 @@ function configurarOpms() {
       document.getElementById(CAMPOS_OPMS.nota_fiscal).value = n.nota_fiscal || "";
       document.getElementById(CAMPOS_OPMS.serie).value = n.serie || "";
       document.getElementById(CAMPOS_OPMS.emissao).value = n.emissao || "";
+      document.getElementById(CAMPOS_OPMS.tipo_movimentacao).value = n.tipo_movimentacao || "";
       renderizarNotasOpms();
       const marcada = resultado.querySelector(`.item-nota-opms[data-indice-nota="${nota.dataset.indiceNota}"]`);
       if (marcada) marcada.focus();

@@ -163,7 +163,7 @@
 <table>
   <thead>
     <tr><th>Data</th><th>Código</th><th>Produto</th><th>Lote</th><th>Validade</th><th>CNPJ</th><th>Fornecedor</th>
-        <th>Nota Fiscal</th><th>Série</th><th>Emissão</th></tr>
+        <th>Nota Fiscal</th><th>Série</th><th>Emissão</th><th>Tipo Mov.</th></tr>
   </thead>
   <tbody>
     {% for o in opms_bloco %}
@@ -178,6 +178,7 @@
       <td>{{ o.nota_fiscal or "-" }}</td>
       <td>{{ o.serie or "-" }}</td>
       <td>{{ o.emissao_br or "-" }}</td>
+      <td>{{ o.tipo_movimentacao or "-" }}</td>
     </tr>
     {% endfor %}
   </tbody>

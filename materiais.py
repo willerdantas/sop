@@ -17,6 +17,9 @@ Campos e origem (tela Analisar de Contas Medicas, "Incluir OPMS"):
                                      recente; se a notaitem tiver o lote ou a nota
                                      tiver o fornecedor, as do mesmo lote/fornecedor
                                      vem antes)
+- tipo_movimentacao  tipomovimentacao.descricao da entrada do lote
+                     (entradacabecalho.tipomovimentacao -> tipomovimentacao),
+                     quando o banco tem a tabela; vazio nas notas da notaitem
 - notas      todas as notas candidatas (mesma ordem; so as do proprio lote -
              entrada ou notaitem.lote - quando houver), para o usuario escolher
              quando ha mais de uma
@@ -52,7 +55,7 @@ COLUNAS_OBRIGATORIAS = {
 # Entrada do lote no estoque (opcional): lote <- estoque.lote <-
 # entradaitem.estoque -> entradacabecalho (nota da entrada). E a ligacao
 # exata do lote com a sua nota; sem essas tabelas, so a busca pelo produto.
-TABELAS_ENTRADA = ("estoque", "entradaitem", "entradacabecalho")
+TABELAS_ENTRADA = ("estoque", "entradaitem", "entradacabecalho", "tipomovimentacao")
 COLUNAS_ENTRADA = {
     "estoque": ("lote",),
     "entradaitem": ("estoque", "entradacabecalho"),
@@ -137,6 +140,18 @@ def _ligacao_entrada(est):
         return None
 
 
+def _ligacao_tipo_movimentacao(est):
+    """pk da tipomovimentacao referenciada por entradacabecalho.tipomovimentacao,
+    ou None se o banco nao tem a coluna/tabela (tipo fica vazio)."""
+    if ("tipomovimentacao" not in est["colunas"].get("entradacabecalho", set())
+            or "descricao" not in est["colunas"].get("tipomovimentacao", set())):
+        return None
+    try:
+        return _chave_primaria(est, "tipomovimentacao", ("entradacabecalho", "tipomovimentacao"))
+    except MateriaisIndisponivel:
+        return None
+
+
 def _ligacao_nota(est):
     """(coluna da notaitem, coluna da notacabecalho) que ligam item e nota."""
     for (tabela, coluna), (destino, coluna_destino) in est["fks"].items():
@@ -196,7 +211,7 @@ def buscar_por_lote(lote):
         candidatas = [psql.SQL("""
                     SELECT nc.notafiscal::text AS notafiscal, nc.serienota::text AS serienota,
                            nc.emissaonota::date AS emissaonota, {mesmo_lote} AS mesmo_lote,
-                           {mesmo_fornecedor} AS mesmo_fornecedor
+                           {mesmo_fornecedor} AS mesmo_fornecedor, NULL::text AS tipo_movimentacao
                       FROM notaitem ni
                       JOIN notacabecalho nc ON nc.{pk_nota} = ni.{item_nota}
                      WHERE ni.produto = l.produto""").format(
@@ -204,15 +219,23 @@ def buscar_por_lote(lote):
         entrada = _ligacao_entrada(est)
         if entrada:
             pk_estoque, pk_entrada = entrada
+            pk_tipo = _ligacao_tipo_movimentacao(est)
+            if pk_tipo:
+                tipo_col = psql.SQL("TRIM(tm.descricao::text)")
+                tipo_join = psql.SQL("LEFT JOIN tipomovimentacao tm ON tm.{} = ec.tipomovimentacao").format(I(pk_tipo))
+            else:
+                tipo_col, tipo_join = psql.SQL("NULL::text"), psql.SQL("")
             candidatas.insert(0, psql.SQL("""
                     SELECT ec.notafiscal::text AS notafiscal, ec.serienota::text AS serienota,
                            ec.emissaonota::date AS emissaonota, TRUE AS mesmo_lote,
-                           NULL::boolean AS mesmo_fornecedor
+                           NULL::boolean AS mesmo_fornecedor, {tipo_col} AS tipo_movimentacao
                       FROM estoque es
                       JOIN entradaitem ei ON ei.estoque = es.{pk_estoque}
                       JOIN entradacabecalho ec ON ec.{pk_entrada} = ei.entradacabecalho
+                      {tipo_join}
                      WHERE es.lote = l.{pk_lote}""").format(
-                pk_estoque=I(pk_estoque), pk_entrada=I(pk_entrada), pk_lote=I(pk_lote)))
+                pk_estoque=I(pk_estoque), pk_entrada=I(pk_entrada), pk_lote=I(pk_lote),
+                tipo_col=tipo_col, tipo_join=tipo_join))
         ordem = psql.SQL("c.mesmo_lote DESC NULLS LAST, c.mesmo_fornecedor DESC NULLS LAST, "
                          "c.emissaonota DESC NULLS LAST")
         # Uma linha por (lote, nota candidata), na ordem de preferencia
@@ -226,14 +249,14 @@ def buscar_por_lote(lote):
             SELECT l.{pk_lote} AS lote_id, l.lotefornecedor AS lote, l.validade, p.nome AS produto,
                    p.referenciasus AS codigo, pj.{cnpj} AS cnpj, pe.nome AS fornecedor,
                    n.notafiscal AS nota_fiscal, n.serienota AS serie, n.emissaonota AS emissao,
-                   n.mesmo_lote, n.ordem_nota
+                   n.tipo_movimentacao, n.mesmo_lote, n.ordem_nota
               FROM l
               JOIN produto p ON p.{pk_produto} = l.produto
               LEFT JOIN fornecedor f ON f.{pk_fornecedor} = l.fornecedor
               LEFT JOIN pessoa pe ON pe.{pk_pessoa} = f.pessoa
               LEFT JOIN pessoajuridica pj ON pj.pessoa = f.pessoa
               LEFT JOIN LATERAL (
-                    SELECT c.notafiscal, c.serienota, c.emissaonota, c.mesmo_lote,
+                    SELECT c.notafiscal, c.serienota, c.emissaonota, c.tipo_movimentacao, c.mesmo_lote,
                            row_number() OVER (ORDER BY {ordem}) AS ordem_nota
                       FROM ({candidatas}) c
                      ORDER BY {ordem}
@@ -314,11 +337,11 @@ def _agrupar_notas(linhas):
         notas, vistas = [], set()
         for n in candidatas:
             nota = {"nota_fiscal": _texto(n["nota_fiscal"]), "serie": _texto(n["serie"]),
-                    "emissao": _data_iso(n["emissao"])}
+                    "emissao": _data_iso(n["emissao"]), "tipo_movimentacao": _texto(n["tipo_movimentacao"])}
             chave = (nota["nota_fiscal"], nota["serie"], nota["emissao"])
             if chave not in vistas:
                 vistas.add(chave)
                 notas.append(nota)
-        item.update(notas[0] if notas else {"nota_fiscal": "", "serie": "", "emissao": None})
+        item.update(notas[0] if notas else {"nota_fiscal": "", "serie": "", "emissao": None, "tipo_movimentacao": ""})
         item["notas"] = notas
     return itens

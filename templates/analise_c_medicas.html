@@ -888,6 +888,7 @@
                   <th>Nº Nota</th>
                   <th>Série</th>
                   <th>Emissão</th>
+                  <th>Tipo de Movimentação</th>
                   <th>Ações</th>
                 </tr>
               </thead>
@@ -903,7 +904,7 @@
                 <tr data-opms-id="{{ o.id }}" data-opms='{{ {"id": o.id, "data_utilizacao": o.data_utilizacao_iso, "lote": o.lote,
                       "produto": o.produto, "codigo": o.codigo, "validade": o.validade_iso, "cnpj": o.cnpj,
                       "fornecedor": o.fornecedor, "nota_fiscal": o.nota_fiscal or "", "serie": o.serie or "",
-                      "emissao": o.emissao_iso} | tojson }}'>
+                      "emissao": o.emissao_iso, "tipo_movimentacao": o.tipo_movimentacao or ""} | tojson }}'>
                   <td>{{ o.data_utilizacao_br }}</td>
                   <td>{{ o.lote }}</td>
                   <td>{{ o.produto }}</td>
@@ -914,6 +915,7 @@
                   <td>{{ o.nota_fiscal or "-" }}</td>
                   <td>{{ o.serie or "-" }}</td>
                   <td>{{ o.emissao_br }}</td>
+                  <td>{{ o.tipo_movimentacao or "-" }}</td>
                   <td class="acoes-linha">
                     {% if prontuario.status_atual not in ('finalizado', 'nac') %}
                     <button type="button" class="acao-edicao btn btn-outline btn-sm btn-editar-opms" data-item-id="{{ o.id }}">Editar</button>
@@ -924,7 +926,7 @@
                   </td>
                 </tr>
                 {% else %}
-                <tr class="linha-sem-opms"><td colspan="11" class="vazio-estado">Nenhuma OPMS incluída neste período.</td></tr>
+                <tr class="linha-sem-opms"><td colspan="12" class="vazio-estado">Nenhuma OPMS incluída neste período.</td></tr>
                 {% endfor %}
               </tbody>
             </table>
@@ -1349,6 +1351,12 @@
             <label for="opms-emissao">Emissão</label>
             <input type="date" name="emissao" id="opms-emissao">
           </div>
+        </div>
+        {# Tipo de movimentacao da entrada do lote (banco de materiais); opcional. #}
+        <div class="campo" style="grid-column: 1 / -1;">
+          <label for="opms-tipo-movimentacao">Tipo de Movimentação</label>
+          <input type="text" name="tipo_movimentacao" id="opms-tipo-movimentacao" maxlength="100"
+                 placeholder="Preenchido pela busca do lote (ex.: ENTRADA VIA FORNECEDOR)">
         </div>
       </div>
       <div class="form-acoes">
