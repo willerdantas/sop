@@ -1399,6 +1399,207 @@ function preencherOpms(item) {
     // So sobrescreve com o que veio da consulta; campo vazio no banco fica para digitar.
     if (item[campo]) document.getElementById(CAMPOS_OPMS[campo]).value = item[campo];
   }
+  if (item.codigo) {
+    CODIGO_OPMS.validado = "";
+    validarCodigoOpms();
+  }
+}
+
+/* Codigo da OPMS: so codigos da tabela SIGTAP (banco de procedimentos). A
+ * busca (codigo ou nome) lista os procedimentos; escolhido, o campo fica so
+ * com o codigo (10 digitos, sem a descricao). O servidor confere de novo. */
+const CODIGO_OPMS = { validado: "", timer: null };
+
+function competenciaUsoOpms() {
+  return document.getElementById("opms-data-utilizacao").value.slice(0, 7).replace("-", "");
+}
+
+function statusCodigoOpms(classe, texto) {
+  const status = document.getElementById("status-codigo-opms");
+  if (!status) return;
+  status.textContent = texto;
+  status.classList.toggle("status-codigo-ok", classe === "ok");
+  status.classList.toggle("status-codigo-erro", classe === "erro");
+}
+
+async function procurarSigtapOpms(termo) {
+  const params = new URLSearchParams({ q: termo });
+  const competencia = competenciaUsoOpms();
+  if (competencia) params.set("competencia", competencia);
+  return apiFetchMaisRecente("busca-codigo-opms", `/api/sigtap/procedimentos?${params}`);
+}
+
+/** Confere o codigo do campo na SIGTAP: true (existe; o campo fica so com os
+ * 10 digitos), false (nao existe ou incompleto) ou null (nao foi possivel
+ * consultar; o servidor confere ao salvar). */
+async function validarCodigoOpms() {
+  const campo = document.getElementById("opms-codigo");
+  const digitos = campo.value.replace(/\D/g, "");
+  if (!campo.value.trim()) { statusCodigoOpms("", ""); return false; }
+  if (digitos.length !== 10 || /[a-z]/i.test(campo.value)) {
+    statusCodigoOpms("erro", "Escolha um código da tabela de procedimentos (SIGTAP).");
+    return false;
+  }
+  if (CODIGO_OPMS.validado === digitos) return true;
+  let dados;
+  try {
+    dados = await procurarSigtapOpms(digitos);
+  } catch (e) {
+    statusCodigoOpms("erro", `Não foi possível conferir o código na SIGTAP: ${e.message}`);
+    return null;
+  }
+  if (!dados) return CODIGO_OPMS.validado === digitos;  // outra busca mais nova
+  if (campo.value.replace(/\D/g, "") !== digitos) return false;  // mudou enquanto consultava
+  if ((dados.itens || []).some((p) => String(p.codigo).replace(/\D/g, "") === digitos)) {
+    campo.value = digitos;
+    CODIGO_OPMS.validado = digitos;
+    statusCodigoOpms("ok", "Código encontrado na tabela de procedimentos (SIGTAP).");
+    return true;
+  }
+  statusCodigoOpms("erro", "Código não encontrado na tabela de procedimentos (SIGTAP).");
+  return false;
+}
+
+/* Fornecedor e CNPJ da OPMS: busca textual em pessoa/pessoajuridica do
+ * banco de materiais (/api/materiais/fornecedores). Digitar o nome lista os
+ * fornecedores; digitar o CNPJ lista pelo CNPJ. Escolher um preenche os dois
+ * campos (editar o fornecedor altera o CNPJ e vice-versa). Com um unico
+ * resultado exato (CNPJ completo ou o nome inteiro), preenche sozinho. */
+function configurarFornecedorOpms() {
+  const campos = { fornecedor: document.getElementById("opms-fornecedor"), cnpj: document.getElementById("opms-cnpj") };
+  const listas = { fornecedor: document.getElementById("resultados-fornecedor-opms"), cnpj: document.getElementById("resultados-cnpj-opms") };
+  if (!campos.fornecedor || !campos.cnpj || !listas.fornecedor || !listas.cnpj) return;
+  const timers = {};
+  const fechar = (origem) => { listas[origem].innerHTML = ""; };
+  const aplicar = (item, origem) => {
+    campos.fornecedor.value = item.fornecedor;
+    campos.cnpj.value = item.cnpj;
+    fechar("fornecedor"); fechar("cnpj");
+    if (origem) campos[origem].focus();
+  };
+  const exato = (item, origem, termo) => (origem === "cnpj"
+    ? item.cnpj.replace(/\D/g, "") === termo.replace(/\D/g, "")
+    : item.fornecedor.trim().toLowerCase() === termo.trim().toLowerCase());
+  Object.keys(campos).forEach((origem) => {
+    const campo = campos[origem]; const lista = listas[origem];
+    campo.addEventListener("input", () => {
+      clearTimeout(timers[origem]);
+      timers[origem] = setTimeout(async () => {
+        const termo = campo.value.trim();
+        const minimo = origem === "cnpj" ? termo.replace(/\D/g, "").length : termo.replace(/\W/g, "").length;
+        if (minimo < 3) { fechar(origem); return; }
+        let dados;
+        try {
+          dados = await apiFetchMaisRecente(`busca-fornecedor-${origem}`,
+            `/api/materiais/fornecedores?${new URLSearchParams({ q: termo })}`);
+        } catch (e) {
+          lista.innerHTML = `<div class="vazio-estado">Erro ao buscar o fornecedor: ${esc(e.message)}</div>`;
+          return;
+        }
+        if (!dados || campo.value.trim() !== termo) return;
+        const itens = dados.itens || [];
+        const iguais = itens.filter((i) => exato(i, origem, termo));
+        if (iguais.length === 1 && (origem !== "cnpj" || termo.replace(/\D/g, "").length === 14)) {
+          // Resultado exato e unico: preenche o outro campo sem precisar escolher.
+          const outro = origem === "cnpj" ? "fornecedor" : "cnpj";
+          campos[outro].value = iguais[0][outro];
+          if (origem === "cnpj") campo.value = iguais[0].cnpj;
+          fechar(origem);
+          return;
+        }
+        lista.innerHTML = itens.length
+          ? itens.map((i, n) => `
+              <div class="item-resultado-fornecedor-opms" role="option" tabindex="0" data-indice="${n}">
+                <strong>${esc(i.fornecedor)}</strong> - ${esc(i.cnpj || "sem CNPJ")}</div>`).join("")
+          : `<div class="vazio-estado">Nenhum fornecedor encontrado.</div>`;
+        lista._itens = itens;
+      }, 300);
+    });
+    campo.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && lista.innerHTML) { ev.stopPropagation(); fechar(origem); }
+      if (ev.key === "ArrowDown") {
+        const primeiro = lista.querySelector(".item-resultado-fornecedor-opms");
+        if (primeiro) { ev.preventDefault(); primeiro.focus(); }
+      }
+    });
+    const escolher = (ev) => {
+      const item = ev.target.closest(".item-resultado-fornecedor-opms");
+      if (!item) return;
+      if (ev.type === "keydown") {
+        if (ev.key === "ArrowDown" && item.nextElementSibling) { ev.preventDefault(); item.nextElementSibling.focus(); return; }
+        if (ev.key === "ArrowUp") { ev.preventDefault(); (item.previousElementSibling || campo).focus(); return; }
+        if (ev.key !== "Enter" && ev.key !== " ") return;
+      }
+      ev.preventDefault();
+      aplicar((lista._itens || [])[Number(item.dataset.indice)] || {}, origem);
+    };
+    lista.addEventListener("click", escolher);
+    lista.addEventListener("keydown", escolher);
+  });
+}
+
+function configurarCodigoOpms() {
+  const campo = document.getElementById("opms-codigo");
+  const lista = document.getElementById("resultados-codigo-opms");
+  if (!campo || !lista) return;
+  const fecharLista = () => { lista.innerHTML = ""; };
+  const escolher = (item) => {
+    campo.value = item.dataset.codigo;
+    CODIGO_OPMS.validado = item.dataset.codigo;
+    statusCodigoOpms("ok", "Código encontrado na tabela de procedimentos (SIGTAP).");
+    fecharLista();
+    campo.focus();
+  };
+  campo.addEventListener("input", () => {
+    CODIGO_OPMS.validado = "";
+    statusCodigoOpms("", "");
+    clearTimeout(CODIGO_OPMS.timer);
+    CODIGO_OPMS.timer = setTimeout(async () => {
+      const termo = campo.value.trim();
+      if (termo.replace(/\W/g, "").length < 3) { fecharLista(); return; }
+      let dados;
+      try {
+        dados = await procurarSigtapOpms(termo);
+      } catch (e) {
+        lista.innerHTML = `<div class="vazio-estado">Erro ao buscar na SIGTAP: ${esc(e.message)}</div>`;
+        return;
+      }
+      if (!dados || campo.value.trim() !== termo) return;
+      lista.innerHTML = dados.itens.length
+        ? dados.itens.map((p) => `
+            <div class="item-resultado-codigo-opms" role="option" tabindex="0" data-codigo="${esc(String(p.codigo).replace(/\D/g, ""))}">
+              <strong>${esc(p.codigo_formatado || p.codigo)}</strong> - ${esc(p.nome || "")}</div>`).join("")
+          + (dados.total > dados.itens.length
+            ? `<div class="texto-suave">Mostrando ${dados.itens.length} de ${dados.total}. Refine a busca.</div>` : "")
+        : `<div class="vazio-estado">Nenhum procedimento encontrado na tabela SIGTAP.</div>`;
+      const exato = termo.replace(/\D/g, "");
+      if (exato.length === 10 && !/[a-z]/i.test(termo)) validarCodigoOpms();
+    }, 300);
+  });
+  campo.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && lista.innerHTML) { ev.stopPropagation(); fecharLista(); }
+    if (ev.key === "ArrowDown") {
+      const primeiro = lista.querySelector(".item-resultado-codigo-opms");
+      if (primeiro) { ev.preventDefault(); primeiro.focus(); }
+    }
+  });
+  campo.addEventListener("blur", () => { if (campo.value.trim()) setTimeout(validarCodigoOpms, 200); });
+  lista.addEventListener("click", (ev) => {
+    const item = ev.target.closest(".item-resultado-codigo-opms");
+    if (item) escolher(item);
+  });
+  lista.addEventListener("keydown", (ev) => {
+    const item = ev.target.closest(".item-resultado-codigo-opms");
+    if (!item) return;
+    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); escolher(item); }
+    if (ev.key === "ArrowDown" && item.nextElementSibling) { ev.preventDefault(); item.nextElementSibling.focus(); }
+    if (ev.key === "ArrowUp") { ev.preventDefault(); (item.previousElementSibling || campo).focus(); }
+  });
+  // A competencia da SIGTAP segue a data de utilizacao: confere de novo.
+  document.getElementById("opms-data-utilizacao").addEventListener("change", () => {
+    CODIGO_OPMS.validado = "";
+    if (campo.value.trim()) validarCodigoOpms();
+  });
 }
 
 const dataBrOpms = (d) => (d ? d.split("-").reverse().join("/") : "-");
@@ -1614,6 +1815,8 @@ function configurarOpms() {
   const form = document.getElementById("form-incluir-opms");
   if (!form) return;
   let competenciaOpms = null;
+  configurarCodigoOpms();
+  configurarFornecedorOpms();
 
   const abrirModalOpms = (titulo, rotuloAih, dados) => {
     form.reset();
@@ -1624,9 +1827,15 @@ function configurarOpms() {
     document.getElementById("btn-salvar-opms").textContent = dados ? "Salvar" : "Incluir";
     document.getElementById("texto-competencia-opms").textContent = rotuloAih || "-";
     document.getElementById("resultado-lote-opms").textContent = "";
+    document.getElementById("resultados-codigo-opms").innerHTML = "";
+    document.getElementById("resultados-fornecedor-opms").innerHTML = "";
+    document.getElementById("resultados-cnpj-opms").innerHTML = "";
+    CODIGO_OPMS.validado = "";
+    statusCodigoOpms("", "");
     // A data de utilizacao NAO vem preenchida ao incluir: o usuario informa.
     if (dados) {
       for (const [campo, id] of Object.entries(CAMPOS_OPMS)) document.getElementById(id).value = dados[campo] || "";
+      validarCodigoOpms();
     }
     abrirModal("modal-incluir-opms");
     document.getElementById(dados ? "opms-data-utilizacao" : "opms-lote").focus();
@@ -1731,6 +1940,14 @@ function configurarOpms() {
       document.getElementById("opms-cnpj").focus();
       return;
     }
+    // Codigo so da tabela SIGTAP (false: fora da tabela; null: nao conferiu,
+    // o servidor confere ao salvar).
+    if (await validarCodigoOpms() === false) {
+      alert("O código da OPMS não está na tabela de procedimentos (SIGTAP). Escolha um código da lista.");
+      document.getElementById("opms-codigo").focus();
+      return;
+    }
+    corpo.codigo = document.getElementById("opms-codigo").value.trim();
     const id = document.getElementById("opms-id").value;
     const botao = document.getElementById("btn-salvar-opms");
     botao.disabled = true;

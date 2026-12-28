@@ -1324,3 +1324,23 @@ body.somente-leitura .acao-edicao { display: none !important; }
 @media print {
   .sigtap-flutuante-botao, .sigtap-flutuante { display: none !important; }
 }
+
+/* Incluir OPMS: busca do fornecedor/CNPJ (pessoa/pessoajuridica) e do codigo na SIGTAP. */
+.resultados-fornecedor-opms { max-height: 180px; overflow-y: auto; margin-top: 4px; border: 1px solid var(--cor-borda);
+  border-radius: 6px; background: #fff; }
+.resultados-fornecedor-opms:empty { display: none; }
+.item-resultado-fornecedor-opms { padding: 6px 8px; cursor: pointer; border-bottom: 1px solid var(--cor-borda); font-size: 13px; }
+.item-resultado-fornecedor-opms:last-child { border-bottom: none; }
+.item-resultado-fornecedor-opms:hover, .item-resultado-fornecedor-opms:focus { background: var(--cor-fundo-claro); outline: none; }
+.item-resultado-fornecedor-opms:focus-visible { box-shadow: inset 0 0 0 2px var(--cor-teal); }
+.resultados-codigo-opms { max-height: 180px; overflow-y: auto; }
+.resultados-codigo-opms:empty { display: none; }
+.resultados-codigo-opms { margin-top: 4px; border: 1px solid var(--cor-borda); border-radius: 6px; background: #fff; }
+.item-resultado-codigo-opms { padding: 6px 8px; cursor: pointer; border-bottom: 1px solid var(--cor-borda); font-size: 13px; }
+.item-resultado-codigo-opms:last-child { border-bottom: none; }
+.item-resultado-codigo-opms:hover, .item-resultado-codigo-opms:focus { background: var(--cor-fundo-claro); outline: none; }
+.item-resultado-codigo-opms:focus-visible { box-shadow: inset 0 0 0 2px var(--cor-teal); }
+.status-codigo-opms { margin-top: 4px; font-size: 12px; }
+.status-codigo-opms.status-codigo-ok { color: var(--cor-teal-escuro); }
+.status-codigo-opms.status-codigo-erro { color: #C62828; }
+

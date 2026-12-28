@@ -248,6 +248,42 @@ def buscar_por_lote(lote):
     return _agrupar_notas(linhas)
 
 
+def buscar_fornecedores(termo):
+    """Fornecedores (pessoa com pessoajuridica) pelo nome (parte, sem
+    diferenciar maiusculas) ou pelo CNPJ (so digitos; com 14, exato; menos,
+    o inicio). [{"fornecedor", "cnpj"}] (CNPJ formatado), ate
+    LIMITE_RESULTADOS, pelo nome. Termo curto (menos de 3): lista vazia."""
+    termo = (termo or "").strip()
+    digitos = re.sub(r"\D", "", termo)
+    so_cnpj = bool(digitos) and not re.search(r"[^\d.\-/\s]", termo)
+    if len(digitos if so_cnpj else re.sub(r"\W", "", termo)) < 3:
+        return []
+    with db.conexao_materiais() as conn:
+        est = estrutura(conn)
+        I = psql.Identifier
+        pk_pessoa = _chave_primaria(est, "pessoa", ("pessoajuridica", "pessoa"))
+        col_cnpj = "cnp" if "cnp" in est["colunas"]["pessoajuridica"] else "cnpj"
+        cnpj_digitos = psql.SQL("regexp_replace(pj.{}::text, '[^0-9]', '', 'g')").format(I(col_cnpj))
+        if so_cnpj:
+            filtro = psql.SQL("{} = %s").format(cnpj_digitos) if len(digitos) == 14 \
+                else psql.SQL("{} LIKE %s").format(cnpj_digitos)
+            params = [digitos if len(digitos) == 14 else digitos + "%"]
+        else:
+            filtro = psql.SQL("pe.nome::text ILIKE %s")
+            params = ["%" + re.sub(r"([\\%_])", r"\\\1", termo) + "%"]
+        consulta = psql.SQL("""
+            SELECT DISTINCT TRIM(pe.nome::text) AS fornecedor, {cnpj} AS cnpj
+              FROM pessoa pe
+              JOIN pessoajuridica pj ON pj.pessoa = pe.{pk_pessoa}
+             WHERE {filtro} AND COALESCE(TRIM(pe.nome::text), '') <> ''
+             ORDER BY 1, 2
+             LIMIT %s""").format(cnpj=cnpj_digitos, pk_pessoa=I(pk_pessoa), filtro=filtro)
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(consulta, params + [LIMITE_RESULTADOS])
+            linhas = cur.fetchall()
+    return [{"fornecedor": l["fornecedor"], "cnpj": formatar_cnpj(l["cnpj"])} for l in linhas]
+
+
 def _agrupar_notas(linhas):
     """Um item por lote, com todas as notas candidatas em "notas" (sem
     repetir a mesma nota de varios itens), inclusive as emitidas depois da

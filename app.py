@@ -3058,6 +3058,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_editar_procedimento_prontuario": ("contas_medicas",),
     "api_excluir_procedimento_prontuario": ("contas_medicas",),
     "api_buscar_lote_opms": ("contas_medicas",),
+    "api_buscar_fornecedor_opms": ("contas_medicas",),
     "api_listar_opms_prontuario": ("unidade", "contas_medicas"),
     "api_incluir_opms_prontuario": ("contas_medicas",),
     "api_editar_opms_prontuario": ("contas_medicas",),
@@ -6939,10 +6940,29 @@ def register_routes(app):
             materiais.limpar_cache()  # a estrutura pode ter mudado: le de novo na proxima
             return jsonify({"erro": "Não foi possível consultar o lote no banco de materiais."}), 503
 
+    @app.route("/api/materiais/fornecedores", methods=["GET"])
+    @login_required
+    def api_buscar_fornecedor_opms():
+        """Fornecedor da OPMS pelo nome ou CNPJ (pessoa/pessoajuridica do
+        banco de materiais): escolher um preenche os dois campos."""
+        termo = v.texto(request.args.get("q"), "busca", 100) or ""
+        try:
+            return jsonify({"itens": materiais.buscar_fornecedores(termo)})
+        except (db.BancoIndisponivel, materiais.MateriaisIndisponivel) as exc:
+            return jsonify({"erro": str(exc)}), 503
+        except psycopg2.errors.QueryCanceled:
+            return jsonify({"erro": "A consulta ao banco de materiais demorou demais."}), 503
+        except psycopg2.Error as exc:
+            print(f"[aviso] consulta de fornecedor (materiais) falhou: {(exc.pgerror or str(exc)).strip()}")
+            materiais.limpar_cache()
+            return jsonify({"erro": "Não foi possível consultar o fornecedor no banco de materiais."}), 503
+
     def _dados_opms(data, prontuario):
         """Campos da OPMS validados. Obrigatorios, menos no da nota, serie e
         emissao. A data de utilizacao fica entre a internacao e a alta do
-        prontuario (sem alta: ate hoje)."""
+        prontuario (sem alta: ate hoje). O codigo e o do procedimento na
+        tabela SIGTAP (banco de procedimentos, na competencia da data de
+        utilizacao): gravado so com os 10 digitos; fora da tabela, recusa."""
         cnpj = v.texto(data.get("cnpj"), "CNPJ", 18, obrigatorio=True)
         digitos = re.sub(r"\D", "", cnpj)
         if len(digitos) != 14:
@@ -6957,7 +6977,7 @@ def register_routes(app):
             data_utilizacao=uso,
             lote=v.texto(data.get("lote"), "lote", 60, obrigatorio=True),
             produto=v.texto(data.get("produto"), "produto", 255, obrigatorio=True),
-            codigo=v.texto(data.get("codigo"), "codigo", 30, obrigatorio=True),
+            codigo=_codigo_opms_sigtap(data.get("codigo"), uso),
             validade=v.data_iso(data.get("validade"), "validade", obrigatorio=True),
             cnpj=materiais.formatar_cnpj(digitos),
             fornecedor=v.texto(data.get("fornecedor"), "fornecedor", 255, obrigatorio=True),
@@ -6965,6 +6985,21 @@ def register_routes(app):
             serie=v.texto(data.get("serie"), "serie", 10),
             emissao=v.data_iso(data.get("emissao"), "emissao"),
         )
+
+    def _codigo_opms_sigtap(valor, uso):
+        """Codigo da OPMS (10 digitos) se existir na tabela SIGTAP."""
+        codigo = re.sub(r"\D", "", v.texto(valor, "codigo", 30, obrigatorio=True))
+        if len(codigo) != 10:
+            raise v.EntradaInvalida("o codigo da OPMS deve ser o codigo do procedimento na tabela SIGTAP (10 digitos)")
+        try:
+            achado = sigtap.procedimento(codigo, uso.strftime("%Y%m"))
+        except (db.BancoIndisponivel, sigtap.SigtapIndisponivel, psycopg2.Error) as exc:
+            print(f"[aviso] conferencia do codigo da OPMS na SIGTAP falhou: {type(exc).__name__}: {str(exc).strip()[:200]}")
+            raise v.EntradaInvalida("nao foi possivel conferir o codigo na tabela de procedimentos (SIGTAP). "
+                                    "Tente de novo.") from None
+        if not achado:
+            raise v.EntradaInvalida(f"codigo {sigtap.formatar_codigo(codigo)} nao encontrado na tabela de procedimentos (SIGTAP)")
+        return codigo
 
     @app.route("/api/prontuarios/<int:prontuario_id>/opms", methods=["GET"])
     @login_required

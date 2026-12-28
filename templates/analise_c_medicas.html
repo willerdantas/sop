@@ -1191,9 +1191,15 @@
           <label for="opms-produto">Produto *</label>
           <input type="text" name="produto" id="opms-produto" maxlength="255" required>
         </div>
-        <div class="campo">
+        {# Codigo: so os da tabela SIGTAP (busca em /api/sigtap/procedimentos;
+           o campo fica so com o codigo, sem a descricao). #}
+        <div class="campo campo-codigo-opms">
           <label for="opms-codigo">Código *</label>
-          <input type="text" name="codigo" id="opms-codigo" maxlength="30" required>
+          <input type="text" name="codigo" id="opms-codigo" maxlength="30" required autocomplete="off"
+                 placeholder="Código ou nome do procedimento" aria-describedby="status-codigo-opms"
+                 aria-controls="resultados-codigo-opms">
+          <div class="resultados-codigo-opms" id="resultados-codigo-opms" role="listbox" aria-label="Procedimentos da tabela SIGTAP"></div>
+          <div class="texto-suave status-codigo-opms" id="status-codigo-opms" role="status"></div>
         </div>
         <div class="campo">
           <label for="opms-validade">Validade *</label>
@@ -1201,12 +1207,17 @@
         </div>
         <div class="campo">
           <label for="opms-cnpj">CNPJ *</label>
-          <input type="text" name="cnpj" id="opms-cnpj" maxlength="18" required inputmode="numeric"
-                 placeholder="00.000.000/0000-00" pattern="\D*(\d\D*){14}" title="14 dígitos">
+          <input type="text" name="cnpj" id="opms-cnpj" maxlength="18" required inputmode="numeric" autocomplete="off"
+                 placeholder="00.000.000/0000-00" pattern="\D*(\d\D*){14}" title="14 dígitos"
+                 aria-controls="resultados-cnpj-opms">
+          {# Fornecedor e CNPJ: pessoa/pessoajuridica do banco de materiais; escolher preenche os dois. #}
+          <div class="resultados-fornecedor-opms" id="resultados-cnpj-opms" role="listbox" aria-label="Fornecedores pelo CNPJ"></div>
         </div>
         <div class="campo" style="grid-column: 1 / -1;">
           <label for="opms-fornecedor">Fornecedor *</label>
-          <input type="text" name="fornecedor" id="opms-fornecedor" maxlength="255" required>
+          <input type="text" name="fornecedor" id="opms-fornecedor" maxlength="255" required autocomplete="off"
+                 placeholder="Nome do fornecedor" aria-controls="resultados-fornecedor-opms">
+          <div class="resultados-fornecedor-opms" id="resultados-fornecedor-opms" role="listbox" aria-label="Fornecedores pelo nome"></div>
         </div>
         {# Nota: no da nota a esquerda da serie (metade da largura); os tres sao opcionais. #}
         <div style="grid-column: 1 / -1; display:grid; grid-template-columns: 2fr 1fr 2fr; gap:inherit;">
