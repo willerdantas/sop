@@ -891,8 +891,14 @@
                   <th>Ações</th>
                 </tr>
               </thead>
+              {# Procedimento da AIH (realizado; sem ele, o solicitado) para conferir a
+                 compatibilidade das OPMS (static/js/analise_c_medicas.js). #}
+              {% set aih_opms = comp.aih or {} %}
+              {% set tipo_proc_opms = 'realizado' if aih_opms.proc_realizado_codigo else 'solicitado' %}
               <tbody class="tbody-opms-competencia" data-competencia="{{ comp.chave }}"
-                     data-pode-editar="{{ 'sim' if prontuario.status_atual not in ('finalizado', 'nac') else 'nao' }}">
+                     data-pode-editar="{{ 'sim' if prontuario.status_atual not in ('finalizado', 'nac') else 'nao' }}"
+                     data-procedimento-aih="{{ aih_opms['proc_' ~ tipo_proc_opms ~ '_codigo'] or '' }}"
+                     data-procedimento-aih-rotulo="{{ aih_opms['proc_' ~ tipo_proc_opms ~ '_rotulo'] or '' }}">
                 {% for o in opms_bloco %}
                 <tr data-opms-id="{{ o.id }}" data-opms='{{ {"id": o.id, "data_utilizacao": o.data_utilizacao_iso, "lote": o.lote,
                       "produto": o.produto, "codigo": o.codigo, "validade": o.validade_iso, "cnpj": o.cnpj,
@@ -901,7 +907,7 @@
                   <td>{{ o.data_utilizacao_br }}</td>
                   <td>{{ o.lote }}</td>
                   <td>{{ o.produto }}</td>
-                  <td><strong>{{ o.codigo }}</strong></td>
+                  <td class="celula-codigo-opms"><strong>{{ o.codigo }}</strong></td>
                   <td>{{ o.validade_br }}</td>
                   <td>{{ o.cnpj }}</td>
                   <td>{{ o.fornecedor }}</td>

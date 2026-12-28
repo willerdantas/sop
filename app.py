@@ -3038,6 +3038,8 @@ ENDPOINT_PARA_PAGINAS = {
     "api_sigtap_procedimentos": ("procedimentos", "contas_medicas"),
     "api_sigtap_procedimento": ("procedimentos",),
     "api_sigtap_compatibilidades": ("procedimentos",),
+    # Analisar (Contas Medicas): OPMS x procedimento da AIH.
+    "api_sigtap_compatibilidade_opms": ("contas_medicas", "procedimentos"),
     "api_listar_palavras_chave_prescricao": ("prescricoes",),
     "api_criar_palavra_chave_prescricao": ("prescricoes",),
     "api_editar_palavra_chave_prescricao": ("prescricoes",),
@@ -4525,6 +4527,23 @@ def register_routes(app):
             print(f"[aviso] consulta de compatibilidades falhou: {(exc.pgerror or str(exc)).strip()[:300]}")
             return jsonify({"erro": "Não foi possível consultar as compatibilidades no banco de procedimentos "
                                     f"({compatibilidades.schema_configurado()}.tb_procedimento_compativel)."}), 503
+
+    @app.route("/api/sigtap/compatibilidade-opms", methods=["GET"])
+    @login_required
+    def api_sigtap_compatibilidade_opms():
+        """OPMS de uma AIH (Analisar, Contas Medicas): para o procedimento
+        da AIH e os codigos (separados por virgula, ate 100), se cada um e
+        compativel e a quantidade permitida (ver compatibilidades.py)."""
+        procedimento = re.sub(r"\D", "", request.args.get("procedimento") or "")[:10]
+        codigos = [c.strip()[:30] for c in (request.args.get("codigos") or "").split(",") if c.strip()][:100]
+        try:
+            return jsonify({"procedimento": procedimento,
+                            "codigos": compatibilidades.compatibilidade_opms(procedimento, codigos)})
+        except db.BancoIndisponivel as exc:
+            return jsonify({"erro": str(exc)}), 503
+        except psycopg2.Error as exc:
+            print(f"[aviso] compatibilidade das OPMS falhou: {(exc.pgerror or str(exc)).strip()[:300]}")
+            return jsonify({"erro": "Não foi possível conferir a compatibilidade das OPMS."}), 503
 
     @app.route("/prescricoes")
     @login_required

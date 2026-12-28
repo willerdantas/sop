@@ -1490,7 +1490,74 @@ function atualizarContadorOpms(tbody) {
     tbody.insertAdjacentHTML("beforeend",
       `<tr class="linha-sem-opms"><td colspan="11" class="vazio-estado">Nenhuma OPMS incluída neste período.</td></tr>`);
   }
+  verificarCompatibilidadeOpms(tbody);
 }
+
+/* Compatibilidade das OPMS com o procedimento da AIH (tabela de
+ * compatibilidades da SIGTAP, ver compatibilidades.py):
+ * - "!" vermelho: o codigo da OPMS nao e compativel com o procedimento;
+ * - "!" amarelo: compativel, mas ha mais OPMS desse codigo na AIH do que a
+ *   quantidade permitida (0/sem valor na tabela = sem limite).
+ * Respostas guardadas por procedimento+codigo; refeito a cada inclusao,
+ * edicao ou exclusao (atualizarContadorOpms). */
+const COMPAT_OPMS = { cache: {}, seq: new WeakMap() };
+
+/** Codigo da OPMS da linha, so os digitos ("07.02.05.034-2" = "0702050342"). */
+function codigoOpmsDaLinha(tr) {
+  try { return String(JSON.parse(tr.dataset.opms).codigo || "").replace(/\D/g, ""); } catch (e) { return ""; }
+}
+
+async function verificarCompatibilidadeOpms(tbody) {
+  const linhas = [...tbody.querySelectorAll("tr[data-opms-id]")];
+  linhas.forEach((tr) => tr.querySelectorAll(".alerta-compat-opms").forEach((el) => el.remove()));
+  const procedimento = (tbody.dataset.procedimentoAih || "").replace(/\D/g, "");
+  if (!procedimento || !linhas.length) return;
+  const seq = (COMPAT_OPMS.seq.get(tbody) || 0) + 1;
+  COMPAT_OPMS.seq.set(tbody, seq);
+  const chave = (codigo) => `${procedimento}|${codigo}`;
+  const codigos = [...new Set(linhas.map(codigoOpmsDaLinha).filter(Boolean))];
+  const faltando = codigos.filter((c) => !(chave(c) in COMPAT_OPMS.cache));
+  if (faltando.length) {
+    try {
+      const params = new URLSearchParams({ procedimento, codigos: faltando.join(",") });
+      const dados = await apiFetch(`/api/sigtap/compatibilidade-opms?${params}`);
+      Object.entries(dados.codigos || {}).forEach(([c, r]) => { COMPAT_OPMS.cache[chave(c)] = r; });
+    } catch (e) {
+      return;  // sem a tabela de compatibilidades: nao marca nada
+    }
+  }
+  if (COMPAT_OPMS.seq.get(tbody) !== seq) return;  // a tabela mudou enquanto consultava
+  const quantidade = {};
+  linhas.forEach((tr) => { const c = codigoOpmsDaLinha(tr); quantidade[c] = (quantidade[c] || 0) + 1; });
+  const rotulo = tbody.dataset.procedimentoAihRotulo || procedimento;
+  linhas.forEach((tr) => {
+    const codigo = codigoOpmsDaLinha(tr);
+    const r = COMPAT_OPMS.cache[chave(codigo)];
+    const celula = tr.querySelector(".celula-codigo-opms");
+    if (!r || !celula) return;
+    let classe = "", msg = "";
+    if (!r.compativel) {
+      classe = "alerta-vermelho";
+      msg = `OPMS ${codigo} não é compatível com o procedimento da AIH ${rotulo}`;
+    } else if (r.quantidade_permitida && quantidade[codigo] > r.quantidade_permitida) {
+      classe = "alerta-amarelo";
+      msg = `${quantidade[codigo]} OPMS ${codigo} nesta AIH: mais que a quantidade permitida (${r.quantidade_permitida}) `
+        + `para o procedimento ${rotulo}`;
+    }
+    if (classe) {
+      celula.insertAdjacentHTML("beforeend",
+        `<span class="${classe} alerta-compat-opms" role="img" aria-label="${esc(msg)}" title="${esc(msg)}">!</span>`);
+    }
+  });
+}
+
+// As AIHs (e as OPMS) chegam com a parte "competencias" (ou ja vem na
+// pagina, quando ela nao e carregada por partes).
+const verificarTodasOpms = () => document.querySelectorAll(".tbody-opms-competencia").forEach(verificarCompatibilidadeOpms);
+document.addEventListener("analise:parte-carregada", (ev) => {
+  if (ev.detail && ev.detail.parte === "competencias") verificarTodasOpms();
+});
+document.addEventListener("DOMContentLoaded", verificarTodasOpms);
 
 /** Valores da linha para o modal de edicao (AAAA-MM-DD nas datas). */
 function dadosLinhaOpms(o) {
@@ -1515,7 +1582,7 @@ function inserirLinhaOpms(o, competencia) {
       <td>${esc(o.data_utilizacao_br)}</td>
       <td>${esc(o.lote)}</td>
       <td>${esc(o.produto)}</td>
-      <td><strong>${esc(o.codigo)}</strong></td>
+      <td class="celula-codigo-opms"><strong>${esc(o.codigo)}</strong></td>
       <td>${esc(o.validade_br)}</td>
       <td>${esc(o.cnpj)}</td>
       <td>${esc(o.fornecedor)}</td>

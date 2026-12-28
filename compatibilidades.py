@@ -113,3 +113,31 @@ def buscar(termo, tipo="", pagina=1):
               "principal_nome": texto(l["principal_nome"]), "compativel_nome": texto(l["compativel_nome"])}
              for l in linhas]
     return {"itens": itens, "total": total, "pagina": pagina, "paginas": paginas, "aviso": ""}
+
+
+def compatibilidade_opms(procedimento, codigos):
+    """Para o procedimento da AIH (principal) e os codigos das OPMS:
+    {codigo: {"compativel": bool, "quantidade_permitida": int ou None}}.
+    Compativel: ha linha de tipo 1 (Compativel) com o procedimento como
+    principal e o codigo como compativel. quantidade_permitida: o maior
+    qt_permitida dessas linhas; 0 ou vazio = sem limite (None). Codigo que
+    nao tem 10 digitos nao e compativel."""
+    procedimento = re.sub(r"\D", "", procedimento or "")
+    normalizados = {c: re.sub(r"\D", "", c or "") for c in codigos}
+    resultado = {c: {"compativel": False, "quantidade_permitida": None} for c in normalizados}
+    validos = sorted({d for d in normalizados.values() if len(d) == 10})
+    if len(procedimento) != 10 or not validos:
+        return resultado
+    schema = schema_configurado()
+    with db.conexao_procedimentos() as conn:
+        linhas = _consultar(conn, _q(schema, """SELECT pc.co_procedimento AS codigo, MAX(c.qt_permitida) AS quantidade
+            FROM {comp} c
+            JOIN {proc} pp ON pp.sq_procedimento = c.sq_procedimento_principal
+            JOIN {proc} pc ON pc.sq_procedimento = c.sq_procedimento
+            WHERE pp.co_procedimento = %s AND pc.co_procedimento = ANY(%s) AND TRIM(c.tp_compatibilidade) = '1'
+            GROUP BY pc.co_procedimento"""), (procedimento, validos))
+    compativeis = {l["codigo"]: (l["quantidade"] or None) for l in linhas}
+    for original, digitos in normalizados.items():
+        if digitos in compativeis:
+            resultado[original] = {"compativel": True, "quantidade_permitida": compativeis[digitos]}
+    return resultado
