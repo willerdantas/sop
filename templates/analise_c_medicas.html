@@ -305,7 +305,7 @@
       <div class="campo campo-medico" data-tipo="{{ r.tipo }}">
         <label for="medico-{{ r.tipo }}">{{ r.tipo_label }}</label>
         <input type="text" id="medico-{{ r.tipo }}" class="input-busca-medico" autocomplete="off"
-               placeholder="Busque por nome ou CRM" value="{{ r.nome }}"
+               placeholder="Busque por nome, CRM ou CNS" value="{{ r.nome }}"
                data-isn="{{ r.isn_profissional or '' }}"{% if somente_leitura %} disabled{% endif %}>
         <div class="resultados-medico" hidden></div>
       </div>
@@ -1120,7 +1120,7 @@
         <div class="campo campo-medico" data-tipo="procedimento" data-busca="/api/profissionais/buscar" style="grid-column: 1 / -1;">
           <label for="profissional-procedimento" id="label-profissional-procedimento">Profissional *</label>
           <input type="text" id="profissional-procedimento" class="input-busca-medico" data-isn="" autocomplete="off"
-                 placeholder="Busque por nome ou número do conselho" required>
+                 placeholder="Busque por nome, conselho ou CNS" required>
           <div class="resultados-medico" hidden></div>
         </div>
         <div class="campo">
@@ -1136,7 +1136,7 @@
              style="grid-column: 1 / -1;" hidden>
           <label for="profissional-anestesista">Anestesista</label>
           <input type="text" id="profissional-anestesista" class="input-busca-medico" data-isn="" autocomplete="off"
-                 placeholder="Busque por nome ou número do conselho">
+                 placeholder="Busque por nome, conselho ou CNS">
           <div class="resultados-medico" hidden></div>
         </div>
         <div class="campo campo-anestesista" hidden>

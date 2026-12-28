@@ -328,9 +328,13 @@ def montar_blocos_aih(periodos, historico_leitos, **listas_por_campo):
     leitos = dividir_leitos_por_aih(historico_leitos, periodos)
     por_secao = {}
     for nome, (linhas, campo) in listas_por_campo.items():
+        # campo pode ser uma tupla: vale a primeira data preenchida (ex.:
+        # exames pela realizacao e, se ainda nao realizado, pela solicitacao).
+        campos = campo if isinstance(campo, tuple) else (campo,)
         indice = {}
         for linha in linhas:
-            indice.setdefault(chave_bloco_da_data(periodos, linha.get(campo)), []).append(linha)
+            data = next((linha.get(c) for c in campos if linha.get(c)), None)
+            indice.setdefault(chave_bloco_da_data(periodos, data), []).append(linha)
         por_secao[nome] = indice
 
     def bloco(chave, rotulo, aih):
@@ -609,15 +613,25 @@ _ACENTOS_BUSCA = ("ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇáàâãäéè�
 
 
 def buscar_profissionais(termo, consulta=SQL_PROFISSIONAIS):
-    """Ate 20 profissionais por nome, em qualquer ordem e sem acento, ou pelo
-    inicio do numero do conselho, com CNS e CBO (tela Profissionais).
+    """Ate 20 profissionais por nome, em qualquer ordem e sem acento, pelo
+    inicio do numero do conselho, da sigla do conselho (CRM, COREN...) ou do
+    CNS, com CNS e CBO (tela Profissionais). Cada palavra do termo precisa
+    bater em um desses (ex.: "CRM 1234", "MARIA COREN").
     "termo" ja com os curingas escapados; consulta=SQL_MEDICOS_CRM limita
     aos medicos."""
     sem_acento = termo.translate(str.maketrans(*_ACENTOS_BUSCA))
     filtros, params = [], []
     for parte in sem_acento.split():
-        filtros.append("(translate(p.dsc_usuario, %s, %s) ILIKE %s OR TRIM(p.num_conselho::text) ILIKE %s)")
-        params += [*_ACENTOS_BUSCA, f"%{parte}%", f"{parte}%"]
+        # CNS fica no SOP (profissionais_complemento): parte so de numeros
+        # (3+) busca pelo inicio do CNS e traz os profissionais achados.
+        isns_cns = []
+        if re.fullmatch(r"[0-9]{3,15}", parte):
+            isns_cns = [int(r["isn_profissional"]) for r in db.query(
+                "SELECT isn_profissional FROM profissionais_complemento WHERE cns LIKE %s LIMIT 200",
+                (f"{parte}%",))]
+        filtros.append("(translate(p.dsc_usuario, %s, %s) ILIKE %s OR TRIM(p.num_conselho::text) ILIKE %s"
+                       " OR TRIM(c.cod_conselho::text) ILIKE %s OR p.isn_usuario::bigint = ANY(%s::bigint[]))")
+        params += [*_ACENTOS_BUSCA, f"%{parte}%", f"{parte}%", f"{parte}%", isns_cns]
     achados = db.query_integra(
         consulta + " AND " + " AND ".join(filtros) + " ORDER BY 2 LIMIT 20", tuple(params))
     extras = {r["isn_profissional"]: r for r in db.query(
@@ -3821,7 +3835,7 @@ def register_routes(app):
             prontuario = db.query("SELECT * FROM prontuarios WHERE id = %s", (prontuario_id,), fetchone=True)
         competencias = montar_blocos_aih(
             periodos_aih_prontuario(prontuario), historico_leitos,
-            exames=(exames, "dat_solicitacao"),
+            exames=(exames, ("dat_realizacao", "dat_solicitacao")),
             prescricoes=(prescricoes, "dat_prescricao"),
             evolucoes=(evolucoes, "dat_cadastro"),
             procedimentos=(procedimentos, "data"),

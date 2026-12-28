@@ -47,7 +47,7 @@
   /* Altura so do cabecalho de conteudo (topo-pagina): separada da barra do
      topo da sidebar porque a logo das paginas e maior e precisa de mais
      espaco vertical sem esticar a sidebar tambem. */
-  --altura-topo-pagina: 188px;
+  --altura-topo-pagina: 171px;
 
   --transicao-padrao: 0.22s ease;
 }
@@ -567,8 +567,8 @@ ul { list-style: none; margin: 0; padding: 0; }
 }
 
 .topo-logo {
-  height: 168px;
-  max-width: 360px;
+  height: 151px;
+  max-width: 324px;
   object-fit: contain;
 }
 
