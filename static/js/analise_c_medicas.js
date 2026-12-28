@@ -1568,8 +1568,14 @@ function dadosLinhaOpms(o) {
   };
 }
 
-/** Coloca a OPMS no topo da tabela da AIH em que ela entra (o.bloco, pela
- * data de utilizacao). Sem essa AIH na tela, recarrega a pagina. */
+/** Ordem das OPMS na tabela: pelo codigo (so os digitos), depois pela data
+ * de utilizacao (AAAA-MM-DD) - a mesma da consulta no servidor. */
+function chaveOrdemOpms(dados) {
+  return `${String(dados.codigo || "").replace(/\D/g, "").padEnd(30, " ")}|${dados.data_utilizacao || ""}`;
+}
+
+/** Coloca a OPMS na tabela da AIH em que ela entra (o.bloco, pela data de
+ * utilizacao), na posicao do codigo. Sem essa AIH na tela, recarrega a pagina. */
 function inserirLinhaOpms(o, competencia) {
   const tbody = tbodyOpms(o.bloco || competencia);
   if (!tbody) {
@@ -1577,7 +1583,11 @@ function inserirLinhaOpms(o, competencia) {
     return;
   }
   const podeEditar = tbody.dataset.podeEditar === "sim";
-  tbody.insertAdjacentHTML("afterbegin", `
+  const chave = chaveOrdemOpms(dadosLinhaOpms(o));
+  const depois = [...tbody.querySelectorAll("tr[data-opms-id]")]
+    .find((tr) => { try { return chaveOrdemOpms(JSON.parse(tr.dataset.opms)) > chave; } catch (e) { return false; } });
+  const molde = document.createElement("tbody");
+  molde.innerHTML = `
     <tr data-opms-id="${esc(o.id)}" data-opms="${esc(JSON.stringify(dadosLinhaOpms(o)))}">
       <td>${esc(o.data_utilizacao_br)}</td>
       <td>${esc(o.lote)}</td>
@@ -1593,7 +1603,8 @@ function inserirLinhaOpms(o, competencia) {
         ? `<button type="button" class="acao-edicao btn btn-outline btn-sm btn-editar-opms" data-item-id="${esc(o.id)}">Editar</button>
            <button type="button" class="acao-edicao btn btn-perigo btn-sm btn-excluir-opms" data-item-id="${esc(o.id)}">Excluir</button>`
         : "-"}</td>
-    </tr>`);
+    </tr>`;
+  tbody.insertBefore(molde.querySelector("tr"), depois || null);
   atualizarContadorOpms(tbody);
   const secao = tbody.closest("details");
   if (secao) secao.open = true;

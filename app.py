@@ -6913,7 +6913,7 @@ def register_routes(app):
                FROM prontuario_opms o
                LEFT JOIN usuarios u ON u.id = o.usuario_id
                WHERE o.prontuario_id = %s""" + filtro + """
-               ORDER BY o.data_utilizacao DESC, o.criado_em DESC""",
+               ORDER BY regexp_replace(o.codigo, '[^0-9]', '', 'g'), o.data_utilizacao, o.id""",
             (prontuario_id, item_id) if item_id else (prontuario_id,)
         )
         for r in rows:
