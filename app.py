@@ -56,6 +56,7 @@ from flask import (
 )
 from werkzeug.security import generate_password_hash, check_password_hash
 
+import compatibilidades
 import configuracao_inicial
 import db
 import materiais
@@ -520,6 +521,7 @@ def create_app():
     app.jinja_env.globals["endereco_do_prontuario"] = endereco_do_prontuario
     app.jinja_env.globals["contato_internacao"] = contato_internacao
     app.jinja_env.globals["formatar_cep"] = formatar_cep
+    app.jinja_env.globals["tipos_compatibilidade"] = compatibilidades.TIPOS_COMPATIBILIDADE
     register_routes(app)
     return app
 
@@ -3035,6 +3037,7 @@ ENDPOINT_PARA_PAGINAS = {
     # Contas Medicas busca na SIGTAP ao incluir procedimento no prontuario.
     "api_sigtap_procedimentos": ("procedimentos", "contas_medicas"),
     "api_sigtap_procedimento": ("procedimentos",),
+    "api_sigtap_compatibilidades": ("procedimentos",),
     "api_listar_palavras_chave_prescricao": ("prescricoes",),
     "api_criar_palavra_chave_prescricao": ("prescricoes",),
     "api_editar_palavra_chave_prescricao": ("prescricoes",),
@@ -4497,6 +4500,30 @@ def register_routes(app):
         if resposta.get_json().get("nao_encontrado"):
             return jsonify({"erro": "procedimento nao encontrado nesta competencia"}), 404
         return resposta
+
+    @app.route("/api/sigtap/compatibilidades", methods=["GET"])
+    @login_required
+    def api_sigtap_compatibilidades():
+        """Aba Compatibilidades: tb_procedimento_compativel do sistema
+        hospitalar (ver compatibilidades.py) pelo codigo ou nome do
+        procedimento, com filtro de tipo e paginada."""
+        args = request.args
+        try:
+            pagina = max(1, int(args.get("pagina", 1)))
+        except ValueError:
+            pagina = 1
+        tipo = (args.get("tipo") or "").strip()
+        tipo = tipo if re.fullmatch(r"\d{1,2}", tipo) else ""
+        try:
+            return jsonify(compatibilidades.buscar((args.get("q") or "").strip()[:100], tipo, pagina))
+        except db.BancoIndisponivel as exc:
+            return jsonify({"erro": str(exc)}), 503
+        except psycopg2.errors.QueryCanceled:
+            return jsonify({"erro": "A consulta de compatibilidades demorou demais. Use o código do procedimento."}), 503
+        except psycopg2.Error as exc:
+            print(f"[aviso] consulta de compatibilidades falhou: {(exc.pgerror or str(exc)).strip()[:300]}")
+            return jsonify({"erro": "Não foi possível consultar as compatibilidades no sistema hospitalar "
+                                    "(tb_procedimento_compativel)."}), 503
 
     @app.route("/prescricoes")
     @login_required

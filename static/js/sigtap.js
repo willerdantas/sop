@@ -107,9 +107,127 @@ function configurarAbaFlutuante() {
 
 document.addEventListener("DOMContentLoaded", () => {
   configurarAbaFlutuante();
+  configurarAbasSigtap();
   // Pagina Procedimentos: a consulta ja aparece aberta.
   if (!document.getElementById("sigtap-flutuante")) iniciarConsultaSigtap();
 });
+
+/* ---------------------------------------------------------------
+ * Abas Procedimentos | Compatibilidades
+ * --------------------------------------------------------------- */
+const COMPAT = { pagina: 1, iniciado: false, seq: 0 };
+
+/** Troca entre as abas (clique e setas esquerda/direita). A aba
+ * Compatibilidades so liga os filtros na primeira vez que abre. */
+function configurarAbasSigtap() {
+  const abas = [...document.querySelectorAll("[data-aba-sigtap]")];
+  if (!abas.length) return;
+  const mostrar = (nome) => {
+    abas.forEach((aba) => {
+      const ativa = aba.dataset.abaSigtap === nome;
+      aba.classList.toggle("ativa", ativa);
+      aba.setAttribute("aria-selected", String(ativa));
+      aba.tabIndex = ativa ? 0 : -1;
+      const painel = document.getElementById(aba.getAttribute("aria-controls"));
+      if (painel) painel.hidden = !ativa;
+    });
+    if (nome === "compatibilidades") {
+      iniciarCompatibilidades();
+      document.getElementById("compat-busca").focus();
+    }
+  };
+  abas.forEach((aba, i) => {
+    aba.addEventListener("click", () => mostrar(aba.dataset.abaSigtap));
+    aba.addEventListener("keydown", (ev) => {
+      if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+      const proxima = abas[(i + (ev.key === "ArrowRight" ? 1 : abas.length - 1)) % abas.length];
+      proxima.focus();
+      mostrar(proxima.dataset.abaSigtap);
+    });
+  });
+}
+
+function iniciarCompatibilidades() {
+  if (COMPAT.iniciado || !document.getElementById("painel-compatibilidades")) return;
+  COMPAT.iniciado = true;
+  let timer;
+  const busca = document.getElementById("compat-busca");
+  busca.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => buscarCompatibilidades(1), 350);
+  });
+  busca.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") { clearTimeout(timer); buscarCompatibilidades(1); }
+  });
+  document.getElementById("compat-tipo").addEventListener("change", () => buscarCompatibilidades(1));
+  document.getElementById("btn-compat-limpar").addEventListener("click", () => {
+    clearTimeout(timer);
+    busca.value = "";
+    document.getElementById("compat-tipo").value = "";
+    buscarCompatibilidades(1);
+    busca.focus();
+  });
+  document.getElementById("btn-compat-anterior").addEventListener("click", () => buscarCompatibilidades(COMPAT.pagina - 1));
+  document.getElementById("btn-compat-proxima").addEventListener("click", () => buscarCompatibilidades(COMPAT.pagina + 1));
+}
+
+/** "Rotulo: 0303010037 - NOME" de um dos lados da compatibilidade. */
+function linhaProcedimentoCompat(rotulo, codigo, nome) {
+  const valor = [codigo, nome].filter(Boolean).join(" - ") || "-";
+  return `<div><span class="compat-rotulo">${esc(rotulo)}:</span> <span class="compat-valor">${esc(valor)}</span></div>`;
+}
+
+function cartaoCompatibilidade(c) {
+  const quantidade = c.quantidade === null || c.quantidade === undefined ? "-" : c.quantidade;
+  return `
+    <div class="compat-item">
+      ${linhaProcedimentoCompat(c.principal_registro || "Procedimento Principal", c.principal_codigo, c.principal_nome)}
+      ${linhaProcedimentoCompat(c.compativel_registro || "Procedimento Compatível", c.compativel_codigo, c.compativel_nome)}
+      <div><span class="compat-rotulo">Tipo:</span> <span class="compat-valor">${esc(c.tipo_rotulo || "-")}</span>
+        - <span class="compat-rotulo">Quantidade:</span> <span class="compat-valor">${esc(quantidade)}</span></div>
+    </div>`;
+}
+
+async function buscarCompatibilidades(pagina) {
+  const lista = document.getElementById("lista-compatibilidades");
+  const contador = document.getElementById("compat-contador");
+  const aviso = document.getElementById("compat-indisponivel");
+  const termo = document.getElementById("compat-busca").value.trim();
+  const params = new URLSearchParams({ q: termo, tipo: document.getElementById("compat-tipo").value, pagina: String(pagina || 1) });
+  // So a busca mais recente atualiza a tela (digitacao rapida, Limpar).
+  const seq = ++COMPAT.seq;
+  if (!termo) {
+    lista.innerHTML = "";
+    contador.textContent = "Digite o código ou o nome do procedimento.";
+    atualizarControlesPaginacao("compat", 1, 1);
+    aviso.style.display = "none";
+    return;
+  }
+  contador.textContent = "Consultando...";
+  try {
+    const dados = await apiFetch(`/api/sigtap/compatibilidades?${params}`);
+    if (seq !== COMPAT.seq) return;
+    aviso.style.display = "none";
+    COMPAT.pagina = dados.pagina;
+    atualizarControlesPaginacao("compat", dados.pagina, dados.paginas);
+    if (dados.aviso) {
+      contador.textContent = dados.aviso;
+      lista.innerHTML = "";
+      return;
+    }
+    contador.textContent = `${dados.total} compatibilidade(s)`;
+    lista.innerHTML = dados.itens.length
+      ? dados.itens.map(cartaoCompatibilidade).join("")
+      : `<p class="vazio-estado">Nenhuma compatibilidade encontrada.</p>`;
+  } catch (e) {
+    if (seq !== COMPAT.seq) return;
+    lista.innerHTML = "";
+    contador.textContent = "-";
+    aviso.textContent = `Consulta de compatibilidades indisponível: ${e.message}`;
+    aviso.style.display = "";
+    atualizarControlesPaginacao("compat", 1, 1);
+  }
+}
 
 function mostrarIndisponivel(mensagem) {
   const aviso = document.getElementById("sigtap-indisponivel");

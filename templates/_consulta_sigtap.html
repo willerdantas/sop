@@ -1,8 +1,16 @@
 {# Consulta da Tabela Unificada SIGTAP (static/js/sigtap.js): usada na pagina
    Procedimentos (Cadastros) e na aba flutuante do canto inferior direito
    (base.html). Os procedimentos incluidos nos prontuarios (Analisar em
-   Contas Medicas) sao buscados direto nesta tabela. #}
-<div id="painel-sigtap">
+   Contas Medicas) sao buscados direto nesta tabela.
+   Aba Compatibilidades: tb_procedimento_compativel do sistema hospitalar
+   (compatibilidades.py; static/js/sigtap.js). #}
+<div class="abas-navegacao abas-sigtap" role="tablist" aria-label="Consulta SIGTAP">
+  <button type="button" class="aba-botao ativa" role="tab" id="aba-sigtap-procedimentos" data-aba-sigtap="procedimentos"
+          aria-selected="true" aria-controls="painel-sigtap">Procedimentos</button>
+  <button type="button" class="aba-botao" role="tab" id="aba-sigtap-compatibilidades" data-aba-sigtap="compatibilidades"
+          aria-selected="false" aria-controls="painel-compatibilidades" tabindex="-1">Compatibilidades</button>
+</div>
+<div id="painel-sigtap" class="painel-aba-sigtap" role="tabpanel" aria-labelledby="aba-sigtap-procedimentos">
   <div class="painel-filtros painel-filtros-sigtap">
     <div class="campo">
       <label for="sigtap-competencia">Competência</label>
@@ -60,4 +68,38 @@
   </div>
 
   <div class="card-branco" id="sigtap-detalhe" style="display:none; margin-top:20px;"></div>
+</div>
+
+<div id="painel-compatibilidades" class="painel-aba-sigtap" role="tabpanel" aria-labelledby="aba-sigtap-compatibilidades" hidden>
+  <div class="painel-filtros painel-filtros-sigtap">
+    <div class="campo">
+      <label for="compat-tipo">Compatibilidade</label>
+      <select id="compat-tipo">
+        <option value="">Todos</option>
+        {% for codigo, rotulo in tipos_compatibilidade.items() %}<option value="{{ codigo }}">{{ rotulo }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="campo" style="flex:2; min-width:240px;">
+      <label for="compat-busca">Código ou nome do procedimento</label>
+      <input type="search" id="compat-busca" placeholder="Ex: 07.02.05.034-2 ou introdutor" autocomplete="off" maxlength="100">
+    </div>
+    <div class="campo" style="flex:0 0 auto; justify-content:flex-end;">
+      <button type="button" class="btn btn-laranja btn-sm" id="btn-compat-limpar" style="width:auto;">Limpar</button>
+    </div>
+  </div>
+
+  <div class="aviso-exames-relatorio" id="compat-indisponivel" style="display:none;"></div>
+
+  <div class="card-branco">
+    <div class="flex-entre">
+      <h3>Compatibilidades</h3>
+      <span class="texto-suave" id="compat-contador" aria-live="polite">Digite o código ou o nome do procedimento.</span>
+    </div>
+    <div id="lista-compatibilidades" class="lista-compatibilidades"></div>
+    <div class="flex-entre mt-16" id="paginacao-compat" style="display:none;">
+      <button class="btn btn-outline btn-sm" id="btn-compat-anterior" type="button">Anterior</button>
+      <span class="texto-suave" id="compat-pagina-info">Página 1 de 1</span>
+      <button class="btn btn-outline btn-sm" id="btn-compat-proxima" type="button">Próxima</button>
+    </div>
+  </div>
 </div>

@@ -1306,6 +1306,17 @@ body.somente-leitura .acao-edicao { display: none !important; }
 .sigtap-flutuante-cabecalho .btn { width: auto; margin: 0; }
 .sigtap-flutuante-cabecalho svg { width: 18px; height: 18px; }
 .sigtap-flutuante-corpo { overflow: auto; padding: 14px; }
+/* Consulta SIGTAP: abas Procedimentos | Compatibilidades. */
+.abas-sigtap { margin-bottom: 14px; }
+.painel-aba-sigtap[hidden] { display: none; }
+/* Compatibilidades: um bloco por linha de tb_procedimento_compativel. */
+.lista-compatibilidades { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.compat-item {
+  background: var(--cor-fundo-claro); border: 1px solid var(--cor-borda); border-left: 4px solid var(--cor-teal);
+  border-radius: 6px; padding: 8px 12px; font-size: 13px; line-height: 1.55;
+}
+.compat-rotulo { color: var(--cor-cinza-escuro); }
+.compat-valor { color: var(--cor-teal-escuro); font-weight: 600; }
 @media (max-width: 640px) {
   .sigtap-flutuante { right: 8px; left: 8px; width: auto; bottom: 72px; max-height: calc(100vh - 90px); }
   .sigtap-flutuante-botao { right: 12px; bottom: 12px; }
