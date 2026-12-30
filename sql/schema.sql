@@ -658,6 +658,17 @@ ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_nome V
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_conselho VARCHAR(30);
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_num_conselho VARCHAR(30);
 
+-- Varios CBOs por profissional (a coluna profissionais_complemento.cbo
+-- ficou sem uso). O procedimento guarda o CBO escolhido.
+CREATE TABLE IF NOT EXISTS profissionais_cbo (
+    isn_profissional BIGINT NOT NULL,
+    cbo              VARCHAR(6) NOT NULL CHECK (cbo ~ '^[0-9A-Z]{6}$'),
+    criado_em        TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (isn_profissional, cbo)
+);
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_cbo VARCHAR(6);
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_cbo VARCHAR(6);
+
 -- OPMS utilizadas no prontuario (Analisar de Contas Medicas, abaixo de
 -- Procedimentos). Dados buscados pelo lote no banco de materiais e
 -- conferidos/editados antes de incluir. A data de utilizacao define a AIH.

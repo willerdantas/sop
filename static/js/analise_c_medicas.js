@@ -576,6 +576,10 @@ document.addEventListener("DOMContentLoaded", () => {
           data: document.getElementById("input-data-procedimento").value,
           tipo,
           isn_anestesista: tipo === "cirurgico" && inputAnest ? (inputAnest.dataset.isn || null) : null,
+          // CBO da linha escolhida na busca (o profissional pode ter varios).
+          profissional_cbo: (document.getElementById("cbo-procedimento") || {}).value || null,
+          anestesista_cbo: tipo === "cirurgico" && inputAnest && inputAnest.dataset.isn
+            ? ((document.getElementById("cbo-anestesista") || {}).value || null) : null,
         }),
       });
       if (idEdicao) {

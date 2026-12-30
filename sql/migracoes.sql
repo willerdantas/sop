@@ -659,3 +659,22 @@ ALTER TABLE prontuario_opms ADD COLUMN IF NOT EXISTS tipo_movimentacao VARCHAR(1
 ALTER TABLE profissionais_complemento DROP CONSTRAINT IF EXISTS profissionais_complemento_cbo_check;
 ALTER TABLE profissionais_complemento ADD CONSTRAINT profissionais_complemento_cbo_check
     CHECK (cbo ~ '^[0-9A-Z]{6}$');
+
+-- Varios CBOs por profissional (o CNS continua um so, em
+-- profissionais_complemento). O CBO antigo da coluna unica e copiado para
+-- ca e a coluna fica vazia (sem uso).
+CREATE TABLE IF NOT EXISTS profissionais_cbo (
+    isn_profissional BIGINT NOT NULL,
+    cbo              VARCHAR(6) NOT NULL CHECK (cbo ~ '^[0-9A-Z]{6}$'),
+    criado_em        TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (isn_profissional, cbo)
+);
+INSERT INTO profissionais_cbo (isn_profissional, cbo)
+    SELECT isn_profissional, cbo FROM profissionais_complemento WHERE cbo IS NOT NULL
+    ON CONFLICT DO NOTHING;
+UPDATE profissionais_complemento SET cbo = NULL WHERE cbo IS NOT NULL;
+
+-- CBO escolhido para o profissional/anestesista do procedimento (itens
+-- antigos ficam sem: mostram o CBO do cadastro quando ele tem um so).
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_cbo VARCHAR(6);
+ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_cbo VARCHAR(6);

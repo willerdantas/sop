@@ -613,13 +613,27 @@ _ACENTOS_BUSCA = ("ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇáàâãäéè�
                   "AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc")
 
 
-def buscar_profissionais(termo, consulta=SQL_PROFISSIONAIS):
+def cbos_dos_profissionais(isns=None):
+    """{isn_profissional: [CBOs em ordem]} da tela Profissionais (um
+    profissional pode ter varios); isns=None traz todos."""
+    if isns is not None and not isns:
+        return {}
+    filtro, params = (" WHERE isn_profissional = ANY(%s)", ([int(i) for i in isns],)) if isns is not None else ("", ())
+    cbos = {}
+    for r in db.query("SELECT isn_profissional, cbo FROM profissionais_cbo" + filtro
+                      + " ORDER BY isn_profissional, cbo", params):
+        cbos.setdefault(r["isn_profissional"], []).append(r["cbo"])
+    return cbos
+
+
+def buscar_profissionais(termo, consulta=SQL_PROFISSIONAIS, por_cbo=False):
     """Ate 20 profissionais por nome, em qualquer ordem e sem acento, pelo
     inicio do numero do conselho, da sigla do conselho (CRM, COREN...) ou do
     CNS, com CNS e CBO (tela Profissionais). Cada palavra do termo precisa
     bater em um desses (ex.: "CRM 1234", "MARIA COREN").
     "termo" ja com os curingas escapados; consulta=SQL_MEDICOS_CRM limita
-    aos medicos."""
+    aos medicos. por_cbo=True: uma linha por CBO do profissional (o rotulo
+    leva o CBO; sem CBO, uma linha so); senao "cbo" e o primeiro."""
     sem_acento = termo.translate(str.maketrans(*_ACENTOS_BUSCA))
     filtros, params = [], []
     for parte in sem_acento.split():
@@ -635,12 +649,19 @@ def buscar_profissionais(termo, consulta=SQL_PROFISSIONAIS):
         params += [*_ACENTOS_BUSCA, f"%{parte}%", f"{parte}%", f"{parte}%", isns_cns]
     achados = db.query_integra(
         consulta + " AND " + " AND ".join(filtros) + " ORDER BY 2 LIMIT 20", tuple(params))
-    extras = {r["isn_profissional"]: r for r in db.query(
-        "SELECT isn_profissional, cns, cbo FROM profissionais_complemento WHERE isn_profissional = ANY(%s)",
-        ([int(r["isn_profissional"]) for r in achados],))}
-    return [{**r, "rotulo": profissional_br(r["nome"], r["conselho"], r["numero_conselho"]),
-             "cns": extras.get(r["isn_profissional"], {}).get("cns"),
-             "cbo": extras.get(r["isn_profissional"], {}).get("cbo")} for r in achados]
+    isns = [int(r["isn_profissional"]) for r in achados]
+    cns = {r["isn_profissional"]: r["cns"] for r in db.query(
+        "SELECT isn_profissional, cns FROM profissionais_complemento WHERE isn_profissional = ANY(%s)", (isns,))}
+    cbos = cbos_dos_profissionais(isns)
+    resposta = []
+    for r in achados:
+        isn = int(r["isn_profissional"])
+        rotulo = profissional_br(r["nome"], r["conselho"], r["numero_conselho"])
+        lista = cbos.get(isn) or [None]
+        for cbo in (lista if por_cbo else lista[:1]):
+            resposta.append({**r, "rotulo": f"{rotulo} · CBO {cbo}" if por_cbo and cbo else rotulo,
+                             "cns": cns.get(isn), "cbo": cbo})
+    return resposta
 
 
 # Medico preenchido por padrao em cada tipo enquanto o prontuario nao tiver
@@ -5680,12 +5701,13 @@ def register_routes(app):
     @app.route("/api/profissionais/buscar", methods=["GET"])
     @login_required
     def api_buscar_profissionais():
-        """Busca de profissionais (qualquer conselho) para Incluir Procedimento."""
+        """Busca de profissionais (qualquer conselho) para Incluir
+        Procedimento: uma linha por CBO do profissional."""
         termo = v.termo_busca(request.args.get("q"))
         if not termo or len(termo) < 2:
             return jsonify([])
         try:
-            return jsonify(buscar_profissionais(termo))
+            return jsonify(buscar_profissionais(termo, por_cbo=True))
         except ERROS_TABELA_OPCIONAL as exc:
             return resposta_tabela_indisponivel("Profissionais", exc)
         except ERROS_INTEGRA_LENTO as exc:
@@ -6565,22 +6587,33 @@ def register_routes(app):
             lista = listar_profissionais_integra()
         except ERROS_TABELA_OPCIONAL as exc:
             return resposta_tabela_indisponivel("Profissionais", exc)
-        extras = {r["isn_profissional"]: r for r in db.query(
-            "SELECT isn_profissional, cns, cbo FROM profissionais_complemento")}
-        return jsonify([{**p, "cns": extras.get(p["isn_profissional"], {}).get("cns"),
-                         "cbo": extras.get(p["isn_profissional"], {}).get("cbo")} for p in lista])
+        cns = {r["isn_profissional"]: r["cns"] for r in db.query(
+            "SELECT isn_profissional, cns FROM profissionais_complemento")}
+        cbos = cbos_dos_profissionais()
+        return jsonify([{**p, "cns": cns.get(p["isn_profissional"]),
+                         "cbos": cbos.get(p["isn_profissional"], [])} for p in lista])
 
     @app.route("/api/profissionais/<int:isn_profissional>", methods=["PUT"])
     @login_required
     def api_editar_profissional(isn_profissional):
-        """CNS e CBO do profissional (vazio = sem informacao)."""
+        """CNS (um so) e os CBOs do profissional ("cbos": lista; a lista
+        enviada substitui a salva; vazio = sem informacao)."""
         data = v.corpo_json()
         cns = v.texto(data.get("cns"), "CNS", 15)
-        cbo = (v.texto(data.get("cbo"), "CBO", 6) or "").upper() or None
         if cns and not re.fullmatch(r"[0-9]{15}", cns):
             return jsonify({"erro": "o CNS deve ter 15 numeros"}), 400
-        if cbo and not re.fullmatch(r"[0-9A-Z]{6}", cbo):
-            return jsonify({"erro": "o CBO deve ter 6 caracteres (letras e numeros)"}), 400
+        enviados = data.get("cbos")
+        if enviados is None:
+            enviados = [data.get("cbo")] if data.get("cbo") else []
+        if not isinstance(enviados, list) or len(enviados) > 20:
+            return jsonify({"erro": "informe ate 20 CBOs"}), 400
+        cbos = []
+        for item in enviados:
+            cbo = re.sub(r"\s", "", str(item or "")).upper()
+            if not re.fullmatch(r"[0-9A-Z]{6}", cbo):
+                return jsonify({"erro": "cada CBO deve ter 6 caracteres (letras e numeros)"}), 400
+            if cbo not in cbos:
+                cbos.append(cbo)
         try:
             existe = db.query_integra("SELECT 1 FROM t_profissional WHERE isn_usuario = %s LIMIT 1",
                                       (isn_profissional,), fetchone=True)
@@ -6590,13 +6623,19 @@ def register_routes(app):
             return resposta_consulta_lenta("Profissionais", exc)
         if not existe:
             return jsonify({"erro": "profissional nao encontrado no sistema hospitalar"}), 404
-        return jsonify(db.execute(
-            """INSERT INTO profissionais_complemento (isn_profissional, cns, cbo) VALUES (%s,%s,%s)
-               ON CONFLICT (isn_profissional) DO UPDATE SET
-                   cns = EXCLUDED.cns, cbo = EXCLUDED.cbo, atualizado_em = NOW()
-               RETURNING isn_profissional, cns, cbo""",
-            (isn_profissional, cns, cbo)
-        ))
+        # Mesma transacao: o execute final faz o commit dos dois.
+        salvo = db.query(
+            """INSERT INTO profissionais_complemento (isn_profissional, cns) VALUES (%s,%s)
+               ON CONFLICT (isn_profissional) DO UPDATE SET cns = EXCLUDED.cns, atualizado_em = NOW()
+               RETURNING isn_profissional, cns""",
+            (isn_profissional, cns), fetchone=True)
+        db.execute(
+            """WITH apagados AS (
+                   DELETE FROM profissionais_cbo WHERE isn_profissional = %s AND NOT (cbo = ANY(%s::text[])))
+               INSERT INTO profissionais_cbo (isn_profissional, cbo)
+               SELECT %s, unnest(%s::text[]) ON CONFLICT DO NOTHING""",
+            (isn_profissional, cbos, isn_profissional, cbos))
+        return jsonify({**salvo, "cbos": sorted(cbos)})
 
     @app.route("/api/profissionais/nomes", methods=["GET"])
     @login_required
@@ -6788,10 +6827,14 @@ def register_routes(app):
                       pp.codigo_sigtap AS codigo, pp.descricao_sigtap AS descricao,
                       pp.isn_profissional,
                       pp.profissional_nome, pp.profissional_conselho, pp.profissional_num_conselho,
-                      pc.cns AS profissional_cns, pc.cbo AS profissional_cbo,
+                      pc.cns AS profissional_cns,
+                      COALESCE(pp.profissional_cbo, (SELECT MIN(x.cbo) FROM profissionais_cbo x
+                          WHERE x.isn_profissional = pp.isn_profissional HAVING COUNT(*) = 1)) AS profissional_cbo,
                       pp.isn_anestesista,
                       pp.anestesista_nome, pp.anestesista_conselho, pp.anestesista_num_conselho,
-                      pa.cns AS anestesista_cns, pa.cbo AS anestesista_cbo,
+                      pa.cns AS anestesista_cns,
+                      COALESCE(pp.anestesista_cbo, (SELECT MIN(x.cbo) FROM profissionais_cbo x
+                          WHERE x.isn_profissional = pp.isn_anestesista HAVING COUNT(*) = 1)) AS anestesista_cbo,
                       u.nome AS usuario_nome
                FROM prontuario_procedimentos pp
                LEFT JOIN usuarios u ON u.id = pp.usuario_id
@@ -6860,6 +6903,17 @@ def register_routes(app):
                 return None, (jsonify({"erro": f"{rotulo} nao encontrado no sistema hospitalar"}), 400)
         profissional = encontrados[rotulo_prof]
         anestesista = encontrados.get("anestesista") or {}
+        # CBO escolhido na busca (um dos cadastrados na tela Profissionais);
+        # sem escolha, o unico cadastrado (com varios ou nenhum, fica vazio).
+        cadastrados = cbos_dos_profissionais([i for i in (isn_profissional, isn_anestesista) if i])
+        cbos_escolhidos = {}
+        for isn, campo, rotulo in ((isn_profissional, "profissional_cbo", rotulo_prof),
+                                   (isn_anestesista, "anestesista_cbo", "anestesista")):
+            lista = cadastrados.get(isn, []) if isn else []
+            enviado = re.sub(r"\s", "", str(data.get(campo) or "")).upper() if isn else ""
+            if enviado and enviado not in lista:
+                return None, (jsonify({"erro": f"CBO {enviado} nao cadastrado para o {rotulo}"}), 400)
+            cbos_escolhidos[campo] = enviado or (lista[0] if len(lista) == 1 else None)
         # Valida na SIGTAP da competencia da data (AAAA-MM -> AAAAMM; se ela
         # nao estiver carregada no banco de procedimentos, na mais recente).
         resposta = _resposta_sigtap(lambda: sigtap.procedimento(codigo, competencia.replace("-", "")) or {})
@@ -6874,7 +6928,7 @@ def register_routes(app):
                 "profissional_num_conselho": profissional["numero_conselho"], "data": data_proc,
                 "isn_anestesista": isn_anestesista, "anestesista_nome": anestesista.get("nome"),
                 "anestesista_conselho": anestesista.get("conselho"),
-                "anestesista_num_conselho": anestesista.get("numero_conselho")}, None
+                "anestesista_num_conselho": anestesista.get("numero_conselho"), **cbos_escolhidos}, None
 
     @app.route("/api/prontuarios/<int:prontuario_id>/procedimentos/<int:item_id>", methods=["PUT"])
     @login_required
@@ -6896,13 +6950,14 @@ def register_routes(app):
                    isn_profissional = %s, profissional_nome = %s, profissional_conselho = %s,
                    profissional_num_conselho = %s, data = %s,
                    isn_anestesista = %s, anestesista_nome = %s, anestesista_conselho = %s,
-                   anestesista_num_conselho = %s
+                   anestesista_num_conselho = %s, profissional_cbo = %s, anestesista_cbo = %s
                WHERE id = %s AND prontuario_id = %s""",
             (campos["codigo"], campos["descricao"], campos["quantidade"], campos["competencia"], campos["tipo"],
              campos["isn_profissional"], campos["profissional_nome"], campos["profissional_conselho"],
              campos["profissional_num_conselho"], campos["data"],
              campos["isn_anestesista"], campos["anestesista_nome"], campos["anestesista_conselho"],
-             campos["anestesista_num_conselho"], item_id, prontuario_id))
+             campos["anestesista_num_conselho"], campos["profissional_cbo"], campos["anestesista_cbo"],
+             item_id, prontuario_id))
         item = procedimentos_do_prontuario(prontuario_id, item_id)[0]
         item["bloco"] = chave_bloco_da_data(periodos_aih_prontuario(atual), campos["data"])
         return jsonify({"ok": True, "procedimento": item})
@@ -6920,13 +6975,14 @@ def register_routes(app):
             """INSERT INTO prontuario_procedimentos
                    (prontuario_id, codigo_sigtap, descricao_sigtap, quantidade, usuario_id, competencia, tipo,
                     isn_profissional, profissional_nome, profissional_conselho, profissional_num_conselho, data,
-                    isn_anestesista, anestesista_nome, anestesista_conselho, anestesista_num_conselho)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                    isn_anestesista, anestesista_nome, anestesista_conselho, anestesista_num_conselho,
+                    profissional_cbo, anestesista_cbo)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (prontuario_id, campos["codigo"], campos["descricao"], campos["quantidade"], session["usuario_id"],
              campos["competencia"], campos["tipo"], campos["isn_profissional"], campos["profissional_nome"],
              campos["profissional_conselho"], campos["profissional_num_conselho"], campos["data"],
              campos["isn_anestesista"], campos["anestesista_nome"], campos["anestesista_conselho"],
-             campos["anestesista_num_conselho"])
+             campos["anestesista_num_conselho"], campos["profissional_cbo"], campos["anestesista_cbo"])
         )
         data_proc = campos["data"]
         # Devolve o item como a lista o mostra, com a AIH (bloco) em que ele

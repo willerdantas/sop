@@ -8,7 +8,8 @@
 <div class="flex-entre mb-16">
   <p class="texto-suave">
     Lista lida diretamente do sistema hospitalar: para incluir ou corrigir um profissional,
-    faça o ajuste lá. Somente o CNS e o CBO são informados aqui.
+    faça o ajuste lá. Somente o CNS e os CBOs são informados aqui (um profissional
+    pode ter vários CBOs, cada um aparece em uma linha).
   </p>
 </div>
 
@@ -49,11 +50,18 @@
           <input type="text" id="profissional-cns" name="cns" inputmode="numeric" maxlength="15"
                  pattern="[0-9]{15}" title="15 números" placeholder="15 números" autocomplete="off">
         </div>
-        <div class="campo">
-          <label for="profissional-cbo">CBO</label>
-          <input type="text" id="profissional-cbo" name="cbo" maxlength="6"
-                 pattern="[0-9A-Za-z]{6}" title="6 letras ou números" placeholder="6 letras ou números"
-                 autocomplete="off" style="text-transform:uppercase;">
+        {# Um profissional pode ter varios CBOs (mesmo CNS): cada um vira uma
+           linha na consulta e na busca de Incluir Procedimento. #}
+        <div class="campo" style="grid-column: 1 / -1;">
+          <label for="profissional-cbo">CBOs</label>
+          <ul id="lista-cbos-profissional" class="lista-cbos-profissional"
+              style="list-style:none;margin:0 0 8px;padding:0;display:flex;flex-wrap:wrap;gap:6px;"></ul>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" id="profissional-cbo" maxlength="6"
+                   pattern="[0-9A-Za-z]{6}" title="6 letras ou números" placeholder="6 letras ou números"
+                   autocomplete="off" style="text-transform:uppercase;max-width:180px;">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-adicionar-cbo">Adicionar CBO</button>
+          </div>
         </div>
       </div>
       <div class="form-acoes">
