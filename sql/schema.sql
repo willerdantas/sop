@@ -640,7 +640,7 @@ ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS profissionais_complemento (
     isn_profissional BIGINT PRIMARY KEY,
     cns              VARCHAR(15) CHECK (cns ~ '^[0-9]{15}$'),
-    cbo              VARCHAR(6) CHECK (cbo ~ '^[0-9]{6}$'),
+    cbo              VARCHAR(6) CHECK (cbo ~ '^[0-9A-Z]{6}$'),
     atualizado_em    TIMESTAMP NOT NULL DEFAULT NOW()
 );
 

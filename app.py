@@ -6576,11 +6576,11 @@ def register_routes(app):
         """CNS e CBO do profissional (vazio = sem informacao)."""
         data = v.corpo_json()
         cns = v.texto(data.get("cns"), "CNS", 15)
-        cbo = v.texto(data.get("cbo"), "CBO", 6)
+        cbo = (v.texto(data.get("cbo"), "CBO", 6) or "").upper() or None
         if cns and not re.fullmatch(r"[0-9]{15}", cns):
             return jsonify({"erro": "o CNS deve ter 15 numeros"}), 400
-        if cbo and not re.fullmatch(r"[0-9]{6}", cbo):
-            return jsonify({"erro": "o CBO deve ter 6 numeros"}), 400
+        if cbo and not re.fullmatch(r"[0-9A-Z]{6}", cbo):
+            return jsonify({"erro": "o CBO deve ter 6 caracteres (letras e numeros)"}), 400
         try:
             existe = db.query_integra("SELECT 1 FROM t_profissional WHERE isn_usuario = %s LIMIT 1",
                                       (isn_profissional,), fetchone=True)

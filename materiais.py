@@ -17,6 +17,13 @@ Campos e origem (tela Analisar de Contas Medicas, "Incluir OPMS"):
                                      recente; se a notaitem tiver o lote ou a nota
                                      tiver o fornecedor, as do mesmo lote/fornecedor
                                      vem antes)
+- notas associadas   itens que entraram antes da nota (vale, pedido...): a
+                     nota que chegou depois, ligada a entrada do lote por
+                     notadestaque (pelo pedidodestaque ou pelo proprio
+                     entradaitem -> notaitem -> notacabecalho); contam
+                     como notas do proprio lote, com o tipo de
+                     movimentacao da entrada. Cada ligacao so e usada se o
+                     banco tem as colunas.
 - tipo_movimentacao  tipomovimentacao.descricao da entrada do lote
                      (entradacabecalho.tipomovimentacao -> tipomovimentacao),
                      quando o banco tem a tabela; vazio nas notas da notaitem
@@ -55,7 +62,7 @@ COLUNAS_OBRIGATORIAS = {
 # Entrada do lote no estoque (opcional): lote <- estoque.lote <-
 # entradaitem.estoque -> entradacabecalho (nota da entrada). E a ligacao
 # exata do lote com a sua nota; sem essas tabelas, so a busca pelo produto.
-TABELAS_ENTRADA = ("estoque", "entradaitem", "entradacabecalho", "tipomovimentacao")
+TABELAS_ENTRADA = ("estoque", "entradaitem", "entradacabecalho", "tipomovimentacao", "notadestaque")
 COLUNAS_ENTRADA = {
     "estoque": ("lote",),
     "entradaitem": ("estoque", "entradacabecalho"),
@@ -152,6 +159,50 @@ def _ligacao_tipo_movimentacao(est):
         return None
 
 
+def _candidatas_associadas(est, pk_estoque, pk_entrada, pk_lote, item_nota, pk_nota, tipo_col, tipo_join):
+    """Notas que chegaram depois da entrada do lote (ver docstring do modulo):
+    lista de SELECTs no formato das candidatas (vazia se o banco nao tem as
+    tabelas/colunas de nenhuma das ligacoes)."""
+    I = psql.Identifier
+    cols = est["colunas"]
+    base = psql.SQL("""
+                    SELECT nc.notafiscal::text AS notafiscal, nc.serienota::text AS serienota,
+                           nc.emissaonota::date AS emissaonota, TRUE AS mesmo_lote,
+                           NULL::boolean AS mesmo_fornecedor, {tipo_col} AS tipo_movimentacao
+                      FROM estoque es
+                      JOIN entradaitem ei ON ei.estoque = es.{pk_estoque}
+                      JOIN entradacabecalho ec ON ec.{pk_entrada} = ei.entradacabecalho
+                      {tipo_join}
+                      {ligacao}
+                     WHERE es.lote = l.{pk_lote}""")
+    selects = []
+
+    def montar(ligacao):
+        return base.format(tipo_col=tipo_col, tipo_join=tipo_join, ligacao=ligacao, pk_estoque=I(pk_estoque),
+                           pk_entrada=I(pk_entrada), pk_lote=I(pk_lote))
+
+    nd = cols.get("notadestaque", set())
+    if "notaitem" in nd and "notaitem" in cols.get("notaitem", set()):
+        condicoes = []
+        if "pedidodestaque" in nd and "pedidodestaque" in cols.get("entradaitem", set()):
+            condicoes.append(psql.SQL("nd.pedidodestaque = ei.pedidodestaque"))
+        if "entradaitem" in nd:
+            try:
+                pk_item = _chave_primaria(est, "entradaitem", ("notadestaque", "entradaitem"))
+                condicoes.append(psql.SQL("nd.entradaitem = ei.{}").format(I(pk_item)))
+            except MateriaisIndisponivel:
+                pass
+        if condicoes:
+            pk_notaitem = _chave_primaria(est, "notaitem", ("notadestaque", "notaitem"))
+            selects.append(montar(psql.SQL("""
+                      JOIN notadestaque nd ON ({condicoes})
+                      JOIN notaitem nia ON nia.{pk_notaitem} = nd.notaitem
+                      JOIN notacabecalho nc ON nc.{pk_nota} = nia.{item_nota}""").format(
+                condicoes=psql.SQL(" OR ").join(condicoes), pk_notaitem=I(pk_notaitem),
+                pk_nota=I(pk_nota), item_nota=I(item_nota))))
+    return selects
+
+
 def _ligacao_nota(est):
     """(coluna da notaitem, coluna da notacabecalho) que ligam item e nota."""
     for (tabela, coluna), (destino, coluna_destino) in est["fks"].items():
@@ -236,6 +287,8 @@ def buscar_por_lote(lote):
                      WHERE es.lote = l.{pk_lote}""").format(
                 pk_estoque=I(pk_estoque), pk_entrada=I(pk_entrada), pk_lote=I(pk_lote),
                 tipo_col=tipo_col, tipo_join=tipo_join))
+            candidatas[1:1] = _candidatas_associadas(est, pk_estoque, pk_entrada, pk_lote, item_nota, pk_nota,
+                                                     tipo_col, tipo_join)
         ordem = psql.SQL("c.mesmo_lote DESC NULLS LAST, c.mesmo_fornecedor DESC NULLS LAST, "
                          "c.emissaonota DESC NULLS LAST")
         # Uma linha por (lote, nota candidata), na ordem de preferencia

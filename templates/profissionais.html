@@ -51,8 +51,9 @@
         </div>
         <div class="campo">
           <label for="profissional-cbo">CBO</label>
-          <input type="text" id="profissional-cbo" name="cbo" inputmode="numeric" maxlength="6"
-                 pattern="[0-9]{6}" title="6 números" placeholder="6 números" autocomplete="off">
+          <input type="text" id="profissional-cbo" name="cbo" maxlength="6"
+                 pattern="[0-9A-Za-z]{6}" title="6 letras ou números" placeholder="6 letras ou números"
+                 autocomplete="off" style="text-transform:uppercase;">
         </div>
       </div>
       <div class="form-acoes">

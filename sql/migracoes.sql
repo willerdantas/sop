@@ -654,3 +654,8 @@ CREATE INDEX IF NOT EXISTS idx_prontuario_item_datado_prontuario ON prontuario_i
 -- OPMS: tipo de movimentacao da entrada do lote (tipomovimentacao.descricao
 -- do banco de materiais, pela entradacabecalho); opcional e editavel.
 ALTER TABLE prontuario_opms ADD COLUMN IF NOT EXISTS tipo_movimentacao VARCHAR(100);
+
+-- CBO aceita letras e numeros (ex.: 2231F9), sempre 6 caracteres maiusculos.
+ALTER TABLE profissionais_complemento DROP CONSTRAINT IF EXISTS profissionais_complemento_cbo_check;
+ALTER TABLE profissionais_complemento ADD CONSTRAINT profissionais_complemento_cbo_check
+    CHECK (cbo ~ '^[0-9A-Z]{6}$');
