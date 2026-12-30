@@ -15,7 +15,13 @@ document.addEventListener("DOMContentLoaded", () => {
     if (botao) editarProfissional(botao.dataset.isn);
   });
   const form = document.getElementById("form-profissional");
-  form.addEventListener("input", (ev) => { ev.target.value = ev.target.value.replace(/\D/g, ""); });
+  // CNS: so numeros; CBO: letras e numeros, em maiusculas.
+  form.addEventListener("input", (ev) => {
+    const alvo = ev.target;
+    alvo.value = alvo.id === "profissional-cbo"
+      ? alvo.value.replace(/[^0-9a-z]/gi, "").toUpperCase()
+      : alvo.value.replace(/\D/g, "");
+  });
   form.addEventListener("submit", salvarProfissional);
 });
 
