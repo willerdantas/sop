@@ -17,7 +17,7 @@ let timerCbo = null;
 
 document.addEventListener("DOMContentLoaded", () => {
   carregar();
-  document.getElementById("busca-profissional").addEventListener("input", renderizar);
+  document.querySelectorAll(".filtro-profissional").forEach((campo) => campo.addEventListener("input", renderizar));
   document.getElementById("tbody-profissionais").addEventListener("click", (ev) => {
     const botao = ev.target.closest(".btn-editar-profissional");
     if (botao) editarProfissional(botao.dataset.isn);
@@ -197,13 +197,36 @@ function linhasDaConsulta() {
   return PROFISSIONAIS.flatMap((p) => ((p.cbos && p.cbos.length) ? p.cbos : [null]).map((cbo) => ({ p, cbo })));
 }
 
+/** Texto de cada filtro (data-campo) da linha: nome, conselho, numero, cns
+ * e cbo (codigo e nome da ocupacao). */
+const TEXTO_FILTRO = {
+  nome: ({ p }) => p.nome,
+  conselho: ({ p }) => p.conselho,
+  numero: ({ p }) => p.numero_conselho,
+  cns: ({ p }) => p.cns,
+  cbo: ({ cbo }) => (cbo ? `${cbo} ${NOMES_CBO[cbo] || ""}` : ""),
+};
+
+/** Os filtros preenchidos valem juntos; o nome aceita as palavras em
+ * qualquer ordem, os outros sao "contem". */
+function filtrosAtivos() {
+  return [...document.querySelectorAll(".filtro-profissional")]
+    .map((campo) => ({ campo: campo.dataset.campo, termo: normalizar(campo.value.trim()) }))
+    .filter((f) => f.termo && TEXTO_FILTRO[f.campo]);
+}
+
+function linhaPassa(linha, filtros) {
+  return filtros.every(({ campo, termo }) => {
+    const texto = normalizar(TEXTO_FILTRO[campo](linha));
+    return campo === "nome" ? termo.split(/\s+/).every((palavra) => texto.includes(palavra)) : texto.includes(termo);
+  });
+}
+
 function renderizar() {
   const tbody = document.getElementById("tbody-profissionais");
-  const termo = normalizar(document.getElementById("busca-profissional").value.trim());
+  const filtros = filtrosAtivos();
   const todas = linhasDaConsulta();
-  const filtradas = termo
-    ? todas.filter(({ p, cbo }) => normalizar(`${p.nome} ${p.conselho || ""} ${p.numero_conselho || ""} ${p.cns || ""} ${cbo || ""} ${(cbo && NOMES_CBO[cbo]) || ""}`).includes(termo))
-    : todas;
+  const filtradas = filtros.length ? todas.filter((linha) => linhaPassa(linha, filtros)) : todas;
   document.getElementById("total-profissionais").textContent = new Set(filtradas.map(({ p }) => p.isn_profissional)).size;
 
   if (!filtradas.length) {
