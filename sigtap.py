@@ -673,6 +673,67 @@ def cbos_permitidos(codigo, competencia=None):
     return cbos or None
 
 
+def _tabela_ocupacao(est):
+    """(codigo, nome, tem competencia) da tb_ocupacao (CBO), ou None se ela
+    nao existir no banco de procedimentos."""
+    colunas = est["tabelas"].get("tb_ocupacao")
+    if not colunas:
+        return None
+    codigo = "co_ocupacao" if "co_ocupacao" in colunas else next((c for c in colunas if c.startswith("co_")), None)
+    nome = (est["apoio"].get("tb_ocupacao") or {}).get("nome") or \
+        next((c for c in colunas if c.startswith(("no_", "ds_"))), None)
+    if not codigo or not nome:
+        return None
+    return codigo, nome, "dt_competencia" in colunas
+
+
+def _consultar_ocupacoes(condicao, params, limite):
+    """[{codigo, nome}] da tb_ocupacao (nome da competencia mais recente)."""
+    with db.conexao_procedimentos() as conn:
+        est = estrutura(conn)
+        tabela = _tabela_ocupacao(est)
+        if not tabela:
+            return []
+        codigo, nome, tem_comp = tabela
+        ordem = psql.SQL(", dt_competencia DESC") if tem_comp else psql.SQL("")
+        consulta = psql.SQL(
+            "SELECT * FROM (SELECT DISTINCT ON (upper(trim({c}::text))) upper(trim({c}::text)) AS codigo, "
+            "trim({n}::text) AS nome FROM tb_ocupacao WHERE {cond} ORDER BY upper(trim({c}::text)){ordem}) x "
+            "ORDER BY codigo LIMIT %s").format(
+            c=psql.Identifier(codigo), n=psql.Identifier(nome), ordem=ordem,
+            cond=psql.SQL(condicao).format(c=psql.Identifier(codigo), n=psql.Identifier(nome)))
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(consulta, list(params) + [limite])
+            return [{"codigo": r["codigo"], "nome": _texto(r["nome"]) or ""} for r in cur.fetchall()]
+
+
+def nomes_ocupacoes(codigos):
+    """{CBO: nome} da tb_ocupacao para os CBOs pedidos (os que nao
+    existirem ficam de fora; {} se a tabela nao existir)."""
+    codigos = sorted({re.sub(r"[^0-9A-Z]", "", str(c or "").upper()) for c in codigos} - {""})
+    if not codigos:
+        return {}
+    return {r["codigo"]: r["nome"] for r in _consultar_ocupacoes(
+        "upper(trim({c}::text)) = ANY(%s)", (codigos,), len(codigos))}
+
+
+def buscar_ocupacoes(termo, limite=20):
+    """Ate 'limite' CBOs da tb_ocupacao pelo inicio do codigo ou por parte
+    do nome (sem acento). Usado ao incluir CBO na tela Profissionais."""
+    termo = (termo or "").strip()
+    if len(termo) < 2:
+        return []
+    codigo = re.sub(r"[^0-9A-Za-z]", "", termo).upper()
+    palavras = sem_acento(termo).split()
+    cond = ["translate({n}::text, %s, %s) ILIKE %s"] * len(palavras)
+    params = [p for palavra in palavras for p in (*_ACENTOS_SQL, f"%{palavra}%")]
+    condicao = "(" + " AND ".join(cond) + ")"
+    if codigo:
+        condicao = "(upper(trim({c}::text)) LIKE %s OR " + condicao + ")"
+        params = [f"{codigo}%"] + params
+    return _consultar_ocupacoes(condicao, params, limite)
+
+
 def detalhe(codigo, competencia=None):
     """Tudo da Tabela Unificada sobre um procedimento: atributos, valores,
     descricao, grupo/subgrupo/forma e as secoes das tabelas rl_procedimento_*.

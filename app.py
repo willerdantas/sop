@@ -626,6 +626,16 @@ def cbos_dos_profissionais(isns=None):
     return cbos
 
 
+def nomes_cbos(cbos):
+    """{CBO: nome da ocupacao} da SIGTAP (tb_ocupacao); {} se o banco de
+    procedimentos estiver indisponivel (o nome e so informativo)."""
+    try:
+        return sigtap.nomes_ocupacoes(cbos)
+    except (db.BancoIndisponivel, sigtap.SigtapIndisponivel, psycopg2.Error) as exc:
+        print(f"[aviso] nomes dos CBOs indisponiveis: {exc}")
+        return {}
+
+
 def buscar_profissionais(termo, consulta=SQL_PROFISSIONAIS, por_cbo=False, exigir_cns_cbo=False,
                          cbos_aceitos=None):
     """Ate 20 profissionais por nome, em qualquer ordem e sem acento, pelo
@@ -674,6 +684,7 @@ def buscar_profissionais(termo, consulta=SQL_PROFISSIONAIS, por_cbo=False, exigi
     cns = {r["isn_profissional"]: r["cns"] for r in db.query(
         "SELECT isn_profissional, cns FROM profissionais_complemento WHERE isn_profissional = ANY(%s)", (isns,))}
     cbos = cbos_dos_profissionais(isns)
+    nomes = nomes_cbos([c for lista in cbos.values() for c in lista]) if por_cbo and cbos else {}
     resposta = []
     for r in achados:
         isn = int(r["isn_profissional"])
@@ -687,8 +698,9 @@ def buscar_profissionais(termo, consulta=SQL_PROFISSIONAIS, por_cbo=False, exigi
         lista = lista or [None]
         for cbo in (lista if por_cbo else lista[:1]):
             partes = [rotulo] + ([f"CNS {cns[isn]}"] if por_cbo and cns.get(isn) else []) \
-                + ([f"CBO {cbo}"] if por_cbo and cbo else [])
-            resposta.append({**r, "rotulo": " · ".join(partes), "cns": cns.get(isn), "cbo": cbo})
+                + ([f"CBO {cbo}" + (f" - {nomes[cbo]}" if nomes.get(cbo) else "")] if por_cbo and cbo else [])
+            resposta.append({**r, "rotulo": " · ".join(partes), "cns": cns.get(isn), "cbo": cbo,
+                             "cbo_nome": nomes.get(cbo) if cbo else None})
     return resposta
 
 
@@ -3121,6 +3133,7 @@ ENDPOINT_PARA_PAGINAS = {
     "api_painel_monitoramento_contas_medicas": ("painel_monitoramento_contas_medicas",),
     "api_listar_profissionais": ("profissionais",),
     "api_editar_profissional": ("profissionais",),
+    "api_buscar_cbos_sigtap": ("profissionais",),
     "api_sigtap_filtros": ("procedimentos",),
     # Contas Medicas busca na SIGTAP ao incluir procedimento no prontuario.
     "api_sigtap_procedimentos": ("procedimentos", "contas_medicas"),
@@ -6630,8 +6643,22 @@ def register_routes(app):
         cns = {r["isn_profissional"]: r["cns"] for r in db.query(
             "SELECT isn_profissional, cns FROM profissionais_complemento")}
         cbos = cbos_dos_profissionais()
+        # Nome de cada CBO (SIGTAP, tb_ocupacao): {CBO: nome}, para a tela.
+        nomes = nomes_cbos([c for l in cbos.values() for c in l])
         return jsonify([{**p, "cns": cns.get(p["isn_profissional"]),
-                         "cbos": cbos.get(p["isn_profissional"], [])} for p in lista])
+                         "cbos": cbos.get(p["isn_profissional"], []),
+                         "cbos_nomes": {c: nomes[c] for c in cbos.get(p["isn_profissional"], []) if c in nomes}}
+                        for p in lista])
+
+    @app.route("/api/profissionais/cbos", methods=["GET"])
+    @login_required
+    def api_buscar_cbos_sigtap():
+        """CBOs da SIGTAP (tb_ocupacao) pelo codigo ou nome, para incluir no
+        cadastro do profissional: [{codigo, nome}]."""
+        termo = v.termo_busca(request.args.get("q"))
+        if not termo or len(termo) < 2:
+            return jsonify([])
+        return _resposta_sigtap(lambda: sigtap.buscar_ocupacoes(termo))
 
     @app.route("/api/profissionais/<int:isn_profissional>", methods=["PUT"])
     @login_required
@@ -6675,7 +6702,8 @@ def register_routes(app):
                INSERT INTO profissionais_cbo (isn_profissional, cbo)
                SELECT %s, unnest(%s::text[]) ON CONFLICT DO NOTHING""",
             (isn_profissional, cbos, isn_profissional, cbos))
-        return jsonify({**salvo, "cbos": sorted(cbos)})
+        nomes = nomes_cbos(cbos)
+        return jsonify({**salvo, "cbos": sorted(cbos), "cbos_nomes": {c: nomes[c] for c in cbos if c in nomes}})
 
     @app.route("/api/profissionais/nomes", methods=["GET"])
     @login_required

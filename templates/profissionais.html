@@ -9,14 +9,37 @@
   <p class="texto-suave">
     Lista lida diretamente do sistema hospitalar: para incluir ou corrigir um profissional,
     faça o ajuste lá. Somente o CNS e os CBOs são informados aqui (um profissional
-    pode ter vários CBOs, cada um aparece em uma linha).
+    pode ter vários CBOs, cada um aparece em uma linha; o nome do CBO vem da SIGTAP).
   </p>
 </div>
 
 <div class="card-branco">
   <div class="flex-entre mb-16">
     <h3>Profissionais (<span id="total-profissionais">0</span>)</h3>
-    <input type="search" id="busca-profissional" placeholder="Buscar por nome, conselho, CNS ou CBO" autocomplete="off" style="max-width:320px;">
+  </div>
+  {# Filtros separados (valem juntos); sem acento e sem diferenciar maiusculas. #}
+  <div id="filtros-profissionais" class="mb-16"
+       style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;">
+    <div class="campo">
+      <label for="filtro-prof-nome">Nome</label>
+      <input type="search" id="filtro-prof-nome" class="filtro-profissional" data-campo="nome" autocomplete="off">
+    </div>
+    <div class="campo">
+      <label for="filtro-prof-conselho">Conselho</label>
+      <input type="search" id="filtro-prof-conselho" class="filtro-profissional" data-campo="conselho" placeholder="Ex.: CRM" autocomplete="off">
+    </div>
+    <div class="campo">
+      <label for="filtro-prof-numero">Número do Conselho</label>
+      <input type="search" id="filtro-prof-numero" class="filtro-profissional" data-campo="numero" autocomplete="off">
+    </div>
+    <div class="campo">
+      <label for="filtro-prof-cns">CNS</label>
+      <input type="search" id="filtro-prof-cns" class="filtro-profissional" data-campo="cns" inputmode="numeric" autocomplete="off">
+    </div>
+    <div class="campo">
+      <label for="filtro-prof-cbo">CBO</label>
+      <input type="search" id="filtro-prof-cbo" class="filtro-profissional" data-campo="cbo" placeholder="Código ou nome" autocomplete="off">
+    </div>
   </div>
   <div class="tabela-wrap">
     <table class="tabela-padrao">
@@ -52,16 +75,20 @@
         </div>
         {# Um profissional pode ter varios CBOs (mesmo CNS): cada um vira uma
            linha na consulta e na busca de Incluir Procedimento. #}
-        <div class="campo" style="grid-column: 1 / -1;">
+        <div class="campo" style="grid-column: 1 / -1; position: relative;">
           <label for="profissional-cbo">CBOs</label>
           <ul id="lista-cbos-profissional" class="lista-cbos-profissional"
               style="list-style:none;margin:0 0 8px;padding:0;display:flex;flex-wrap:wrap;gap:6px;"></ul>
+          {# Busca o CBO na SIGTAP (tb_ocupacao) pelo codigo ou nome; um codigo
+             de 6 caracteres digitado tambem pode ser adicionado direto. #}
           <div style="display:flex;gap:8px;align-items:center;">
-            <input type="text" id="profissional-cbo" maxlength="6"
-                   pattern="[0-9A-Za-z]{6}" title="6 letras ou números" placeholder="6 letras ou números"
-                   autocomplete="off" style="text-transform:uppercase;max-width:180px;">
+            <input type="text" id="profissional-cbo" maxlength="100"
+                   title="Código (6 letras ou números) ou nome do CBO" placeholder="Código ou nome do CBO"
+                   autocomplete="off" style="flex:1;">
             <button type="button" class="btn btn-outline btn-sm" id="btn-adicionar-cbo">Adicionar CBO</button>
           </div>
+          <div id="sugestoes-cbo" class="resultados-medico" hidden
+               style="max-height:180px;overflow-y:auto;margin-top:4px;"></div>
         </div>
       </div>
       <div class="form-acoes">
