@@ -673,34 +673,42 @@ def cbos_permitidos(codigo, competencia=None):
     return cbos or None
 
 
+TABELAS_OCUPACAO = ("tb_ocupacao", "tb_cbo", "tb_cbo_ocupacao")
+
+
 def _tabela_ocupacao(est):
-    """(codigo, nome, tem competencia) da tb_ocupacao (CBO), ou None se ela
-    nao existir no banco de procedimentos."""
-    colunas = est["tabelas"].get("tb_ocupacao")
-    if not colunas:
-        return None
-    codigo = "co_ocupacao" if "co_ocupacao" in colunas else next((c for c in colunas if c.startswith("co_")), None)
-    nome = (est["apoio"].get("tb_ocupacao") or {}).get("nome") or \
-        next((c for c in colunas if c.startswith(("no_", "ds_"))), None)
-    if not codigo or not nome:
-        return None
-    return codigo, nome, "dt_competencia" in colunas
+    """(tabela, codigo, nome, tem competencia) da tabela de CBOs (tb_ocupacao
+    da Tabela Unificada; tb_cbo/tb_cbo_ocupacao em outros layouts), ou None
+    se nao houver uma no banco de procedimentos."""
+    for tabela in TABELAS_OCUPACAO:
+        colunas = est["tabelas"].get(tabela)
+        if not colunas:
+            continue
+        codigo = next((c for c in ("co_ocupacao", "co_cbo", "co_cbo_ocupacao") if c in colunas), None) or \
+            next((c for c in colunas if c.startswith("co_")), None)
+        nome = next((c for c in ("no_ocupacao", "no_cbo", "no_cbo_ocupacao") if c in colunas), None) or \
+            (est["apoio"].get(tabela) or {}).get("nome") or \
+            next((c for c in colunas if c.startswith(("no_", "ds_"))), None)
+        if codigo and nome:
+            return tabela, codigo, nome, "dt_competencia" in colunas
+    return None
 
 
 def _consultar_ocupacoes(condicao, params, limite):
-    """[{codigo, nome}] da tb_ocupacao (nome da competencia mais recente)."""
+    """[{codigo, nome}] da tabela de CBOs (nome da competencia mais recente)."""
     with db.conexao_procedimentos() as conn:
         est = estrutura(conn)
-        tabela = _tabela_ocupacao(est)
-        if not tabela:
+        achada = _tabela_ocupacao(est)
+        if not achada:
+            print(f'[aviso] SIGTAP sem tabela de CBOs ({", ".join(TABELAS_OCUPACAO)}) no schema "{est["schema"]}"')
             return []
-        codigo, nome, tem_comp = tabela
+        tabela, codigo, nome, tem_comp = achada
         ordem = psql.SQL(", dt_competencia DESC") if tem_comp else psql.SQL("")
         consulta = psql.SQL(
             "SELECT * FROM (SELECT DISTINCT ON (upper(trim({c}::text))) upper(trim({c}::text)) AS codigo, "
-            "trim({n}::text) AS nome FROM tb_ocupacao WHERE {cond} ORDER BY upper(trim({c}::text)){ordem}) x "
+            "trim({n}::text) AS nome FROM {t} WHERE {cond} ORDER BY upper(trim({c}::text)){ordem}) x "
             "ORDER BY codigo LIMIT %s").format(
-            c=psql.Identifier(codigo), n=psql.Identifier(nome), ordem=ordem,
+            c=psql.Identifier(codigo), n=psql.Identifier(nome), ordem=ordem, t=psql.Identifier(tabela),
             cond=psql.SQL(condicao).format(c=psql.Identifier(codigo), n=psql.Identifier(nome)))
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(consulta, list(params) + [limite])

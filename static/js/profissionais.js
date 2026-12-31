@@ -65,7 +65,7 @@ async function carregar() {
     PROFISSIONAIS.forEach((p) => Object.assign(NOMES_CBO, p.cbos_nomes || {}));
     renderizar();
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -230,7 +230,7 @@ function renderizar() {
   document.getElementById("total-profissionais").textContent = new Set(filtradas.map(({ p }) => p.isn_profissional)).size;
 
   if (!filtradas.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Nenhum profissional encontrado.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="vazio-estado">Nenhum profissional encontrado.</td></tr>`;
     return;
   }
   const linhas = filtradas.slice(0, LIMITE_LINHAS).map(({ p, cbo }) => `
@@ -240,12 +240,13 @@ function renderizar() {
       <td>${esc(p.conselho || "-")}</td>
       <td>${esc(p.numero_conselho || "-")}</td>
       <td>${esc(p.cns || "-")}</td>
-      <td>${cbo ? `${esc(cbo)}${NOMES_CBO[cbo] ? `<br><span class="texto-suave nome-cbo">${esc(NOMES_CBO[cbo])}</span>` : ""}` : "-"}</td>
+      <td>${esc(cbo || "-")}</td>
+      <td class="nome-cbo">${esc((cbo && NOMES_CBO[cbo]) || "-")}</td>
       <td class="acao-edicao"><button type="button" class="btn btn-outline btn-sm btn-editar-profissional" data-isn="${esc(p.isn_profissional)}">Editar</button></td>
     </tr>
   `).join("");
   const aviso = filtradas.length > LIMITE_LINHAS
-    ? `<tr><td colspan="7" class="vazio-estado">Mostrando ${LIMITE_LINHAS} de ${filtradas.length}. Use a busca para refinar.</td></tr>`
+    ? `<tr><td colspan="8" class="vazio-estado">Mostrando ${LIMITE_LINHAS} de ${filtradas.length}. Use a busca para refinar.</td></tr>`
     : "";
   tbody.innerHTML = linhas + aviso;
 }

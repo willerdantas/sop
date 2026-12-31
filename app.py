@@ -630,7 +630,12 @@ def nomes_cbos(cbos):
     """{CBO: nome da ocupacao} da SIGTAP (tb_ocupacao); {} se o banco de
     procedimentos estiver indisponivel (o nome e so informativo)."""
     try:
-        return sigtap.nomes_ocupacoes(cbos)
+        nomes = sigtap.nomes_ocupacoes(cbos)
+        faltando = sorted(set(cbos) - set(nomes))
+        if faltando:
+            print(f"[aviso] CBOs sem nome na SIGTAP: {', '.join(faltando[:10])}"
+                  + (f" (+{len(faltando) - 10})" if len(faltando) > 10 else ""))
+        return nomes
     except (db.BancoIndisponivel, sigtap.SigtapIndisponivel, psycopg2.Error) as exc:
         print(f"[aviso] nomes dos CBOs indisponiveis: {exc}")
         return {}
