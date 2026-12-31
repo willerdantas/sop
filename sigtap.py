@@ -651,6 +651,28 @@ def cids_permitidos(pedidos):
     return resultado
 
 
+def cbos_permitidos(codigo, competencia=None):
+    """CBOs (ocupacoes, 6 caracteres em maiusculas) da relacao
+    rl_procedimento_ocupacao do procedimento na competencia AAAAMM (nao
+    carregada = a mais recente). None = sem restricao: o procedimento nao
+    tem CBO na relacao ou a relacao nao existe no banco de procedimentos.
+    Usado na busca de profissional de Incluir Procedimento (Contas Medicas)."""
+    codigo = re.sub(r"\D", "", codigo or "")
+    if len(codigo) != 10:
+        return None
+    with db.conexao_procedimentos() as conn:
+        est = estrutura(conn)
+        if "rl_procedimento_ocupacao" not in est["relacoes"]:
+            return None
+        s = _secao(conn, est, "rl_procedimento_ocupacao", codigo,
+                   _competencia_valida(_competencias(conn, est), competencia), limite=1_000_000)
+    coluna = next((c["chave"] for c in s["colunas"]
+                   if c["chave"].startswith(("co_ocupacao", "sq_ocupacao", "co_cbo"))), None) if s else None
+    cbos = {re.sub(r"[^0-9A-Z]", "", str(linha[coluna]).upper())
+            for linha in s["linhas"] if linha.get(coluna)} if coluna else set()
+    return cbos or None
+
+
 def detalhe(codigo, competencia=None):
     """Tudo da Tabela Unificada sobre um procedimento: atributos, valores,
     descricao, grupo/subgrupo/forma e as secoes das tabelas rl_procedimento_*.

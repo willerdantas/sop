@@ -763,7 +763,7 @@ function prepararCamposCirurgico(tipo, p) {
   const label = document.getElementById("label-profissional-procedimento");
   if (label) label.textContent = cirurgico ? "Cirurgião *" : "Profissional *";
   const inputProf = document.getElementById("profissional-procedimento");
-  if (inputProf) inputProf.placeholder = `Busque ${cirurgico ? "o cirurgião " : ""}por nome ou número do conselho`;
+  if (inputProf) inputProf.placeholder = `Busque ${cirurgico ? "o cirurgião " : ""}por nome, CRM, CBO ou CNS`;
   document.querySelectorAll(".campo-anestesista").forEach((el) => { el.hidden = !cirurgico; });
   const inputAnest = document.getElementById("profissional-anestesista");
   if (!inputAnest) return;
@@ -1316,13 +1316,25 @@ function configurarResponsaveis() {
       const div = lista(input);
       const rota = input.closest(".campo-medico").dataset.busca || "/api/medicos/buscar";
       const mostrar = (html) => { div.innerHTML = html; div.hidden = false; };
+      // Profissional do procedimento: so os com CBO compativel com o
+      // procedimento escolhido (na competencia da data).
+      let filtro = "";
+      if (tipo === "procedimento") {
+        if (!procedimentoSelecionadoCodigo) {
+          mostrar("<div>Selecione o procedimento antes do profissional.</div>");
+          return;
+        }
+        const data = (document.getElementById("input-data-procedimento") || {}).value || "";
+        filtro = `&procedimento=${encodeURIComponent(procedimentoSelecionadoCodigo)}&data=${encodeURIComponent(data)}`;
+      }
       try {
-        const medicos = await apiFetchMaisRecente(`medico-${tipo}`, `${rota}?q=${encodeURIComponent(termo)}`);
+        const medicos = await apiFetchMaisRecente(`medico-${tipo}`, `${rota}?q=${encodeURIComponent(termo)}${filtro}`);
         // Descarta a resposta se o campo mudou (ou um medico foi escolhido) enquanto ela vinha.
         if (!medicos || input.value.trim() !== termo || input.dataset.isn) return;
         mostrar(medicos.length
           ? medicos.map((m) => `<div class="item-resultado-medico" tabindex="0" data-isn="${esc(m.isn_profissional)}" data-cns="${esc(m.cns || "")}" data-cbo="${esc(m.cbo || "")}">${esc(m.rotulo)}</div>`).join("")
-          : `<div>${["procedimento", "anestesista"].includes(tipo) ? "Nenhum profissional encontrado." : "Nenhum médico com CRM encontrado."}</div>`);
+          : `<div>${tipo === "procedimento" ? "Nenhum profissional com CNS e CBO compatível com o procedimento encontrado."
+            : tipo === "anestesista" ? "Nenhum profissional com CNS e CBO encontrado." : "Nenhum médico com CRM encontrado."}</div>`);
       } catch (e) {
         mostrar(`<div>Erro: ${esc(e.message)}</div>`);
       }

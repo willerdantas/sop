@@ -626,27 +626,48 @@ def cbos_dos_profissionais(isns=None):
     return cbos
 
 
-def buscar_profissionais(termo, consulta=SQL_PROFISSIONAIS, por_cbo=False):
+def buscar_profissionais(termo, consulta=SQL_PROFISSIONAIS, por_cbo=False, exigir_cns_cbo=False,
+                         cbos_aceitos=None):
     """Ate 20 profissionais por nome, em qualquer ordem e sem acento, pelo
-    inicio do numero do conselho, da sigla do conselho (CRM, COREN...) ou do
-    CNS, com CNS e CBO (tela Profissionais). Cada palavra do termo precisa
-    bater em um desses (ex.: "CRM 1234", "MARIA COREN").
+    inicio do numero do conselho, da sigla do conselho (CRM, COREN...), do
+    CNS ou do CBO (tela Profissionais). Cada palavra do termo precisa
+    bater em um desses (ex.: "CRM 1234", "MARIA COREN", "MARIA 225125").
     "termo" ja com os curingas escapados; consulta=SQL_MEDICOS_CRM limita
     aos medicos. por_cbo=True: uma linha por CBO do profissional (o rotulo
-    leva o CBO; sem CBO, uma linha so); senao "cbo" e o primeiro."""
+    leva CNS e CBO; sem CBO, uma linha so; palavra que bate em um CBO deixa
+    so as linhas desse CBO); senao "cbo" e o primeiro.
+    exigir_cns_cbo=True: so quem tem CNS e CBO; cbos_aceitos (conjunto)
+    deixa so os CBOs dele (ex.: os compativeis com o procedimento)."""
     sem_acento = termo.translate(str.maketrans(*_ACENTOS_BUSCA))
     filtros, params = [], []
+    if exigir_cns_cbo:
+        # Candidatos vem do SOP (CNS e CBO sao daqui): filtra antes do LIMIT.
+        cond, extra = (" AND b.cbo = ANY(%s)", (sorted(cbos_aceitos),)) if cbos_aceitos is not None else ("", ())
+        candidatos = [int(r["isn_profissional"]) for r in db.query(
+            """SELECT DISTINCT c.isn_profissional FROM profissionais_complemento c
+               JOIN profissionais_cbo b ON b.isn_profissional = c.isn_profissional
+               WHERE c.cns IS NOT NULL""" + cond, extra)]
+        if not candidatos:
+            return []
+        filtros.append("p.isn_usuario::bigint = ANY(%s::bigint[])")
+        params.append(candidatos)
+    termos_cbo = []
     for parte in sem_acento.split():
-        # CNS fica no SOP (profissionais_complemento): parte so de numeros
-        # (3+) busca pelo inicio do CNS e traz os profissionais achados.
-        isns_cns = []
+        # CNS e CBO ficam no SOP: parte so de numeros (3+) busca pelo inicio
+        # do CNS; letras/numeros (3 a 6) pelo inicio do CBO.
+        isns_sop = []
         if re.fullmatch(r"[0-9]{3,15}", parte):
-            isns_cns = [int(r["isn_profissional"]) for r in db.query(
+            isns_sop += [int(r["isn_profissional"]) for r in db.query(
                 "SELECT isn_profissional FROM profissionais_complemento WHERE cns LIKE %s LIMIT 200",
                 (f"{parte}%",))]
+        if re.fullmatch(r"[0-9A-Za-z]{3,6}", parte):
+            termos_cbo.append(parte.upper())
+            isns_sop += [int(r["isn_profissional"]) for r in db.query(
+                "SELECT DISTINCT isn_profissional FROM profissionais_cbo WHERE cbo LIKE %s LIMIT 200",
+                (f"{parte.upper()}%",))]
         filtros.append("(translate(p.dsc_usuario, %s, %s) ILIKE %s OR TRIM(p.num_conselho::text) ILIKE %s"
                        " OR TRIM(c.cod_conselho::text) ILIKE %s OR p.isn_usuario::bigint = ANY(%s::bigint[]))")
-        params += [*_ACENTOS_BUSCA, f"%{parte}%", f"{parte}%", f"{parte}%", isns_cns]
+        params += [*_ACENTOS_BUSCA, f"%{parte}%", f"{parte}%", f"{parte}%", isns_sop]
     achados = db.query_integra(
         consulta + " AND " + " AND ".join(filtros) + " ORDER BY 2 LIMIT 20", tuple(params))
     isns = [int(r["isn_profissional"]) for r in achados]
@@ -657,10 +678,17 @@ def buscar_profissionais(termo, consulta=SQL_PROFISSIONAIS, por_cbo=False):
     for r in achados:
         isn = int(r["isn_profissional"])
         rotulo = profissional_br(r["nome"], r["conselho"], r["numero_conselho"])
-        lista = cbos.get(isn) or [None]
+        lista = [c for c in cbos.get(isn, []) if cbos_aceitos is None or c in cbos_aceitos]
+        if exigir_cns_cbo and (not cns.get(isn) or not lista):
+            continue
+        if por_cbo:
+            # Buscou pelo CBO: so as linhas dele.
+            lista = [c for c in lista if any(c.startswith(t) for t in termos_cbo)] or lista
+        lista = lista or [None]
         for cbo in (lista if por_cbo else lista[:1]):
-            resposta.append({**r, "rotulo": f"{rotulo} · CBO {cbo}" if por_cbo and cbo else rotulo,
-                             "cns": cns.get(isn), "cbo": cbo})
+            partes = [rotulo] + ([f"CNS {cns[isn]}"] if por_cbo and cns.get(isn) else []) \
+                + ([f"CBO {cbo}"] if por_cbo and cbo else [])
+            resposta.append({**r, "rotulo": " · ".join(partes), "cns": cns.get(isn), "cbo": cbo})
     return resposta
 
 
@@ -5702,12 +5730,24 @@ def register_routes(app):
     @login_required
     def api_buscar_profissionais():
         """Busca de profissionais (qualquer conselho) para Incluir
-        Procedimento: uma linha por CBO do profissional."""
+        Procedimento: uma linha por CBO, so quem tem CNS e CBO. Com
+        ?procedimento=<codigo SIGTAP>&data=<AAAA-MM-DD>, so os CBOs
+        compativeis com o procedimento na competencia da data (SIGTAP,
+        rl_procedimento_ocupacao; sem CBO na relacao = sem restricao)."""
         termo = v.termo_busca(request.args.get("q"))
         if not termo or len(termo) < 2:
             return jsonify([])
+        cbos_aceitos = None
+        codigo = re.sub(r"\D", "", request.args.get("procedimento") or "")
+        if codigo:
+            competencia = re.sub(r"\D", "", request.args.get("data") or "")[:6] or None
+            resposta = _resposta_sigtap(lambda: sorted(sigtap.cbos_permitidos(codigo, competencia) or []))
+            if isinstance(resposta, tuple):
+                return resposta
+            cbos_aceitos = set(resposta.get_json()) or None
         try:
-            return jsonify(buscar_profissionais(termo, por_cbo=True))
+            return jsonify(buscar_profissionais(termo, por_cbo=True, exigir_cns_cbo=True,
+                                                cbos_aceitos=cbos_aceitos))
         except ERROS_TABELA_OPCIONAL as exc:
             return resposta_tabela_indisponivel("Profissionais", exc)
         except ERROS_INTEGRA_LENTO as exc:
@@ -6922,6 +6962,16 @@ def register_routes(app):
         proc = resposta.get_json()
         if not proc:
             return None, (jsonify({"erro": "procedimento nao encontrado na tabela SIGTAP"}), 404)
+        # CBO do profissional compativel com o procedimento (SIGTAP,
+        # rl_procedimento_ocupacao; procedimento sem CBO la = sem restricao).
+        resposta = _resposta_sigtap(lambda: sorted(sigtap.cbos_permitidos(codigo, competencia.replace("-", "")) or []))
+        if isinstance(resposta, tuple):
+            return None, resposta
+        permitidos = set(resposta.get_json())
+        if permitidos and cbos_escolhidos["profissional_cbo"] not in permitidos:
+            cbo = cbos_escolhidos["profissional_cbo"]
+            return None, (jsonify({"erro": f"o CBO {cbo} do {rotulo_prof} nao e compativel com o procedimento" if cbo
+                                   else f"escolha o {rotulo_prof} com um CBO compativel com o procedimento"}), 400)
         return {"codigo": proc["codigo"], "descricao": (proc["nome"] or "")[:255], "quantidade": quantidade,
                 "competencia": competencia, "tipo": tipo, "isn_profissional": isn_profissional,
                 "profissional_nome": profissional["nome"], "profissional_conselho": profissional["conselho"],
