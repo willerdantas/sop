@@ -72,6 +72,7 @@
           <th>Cód. 60+</th>
           <th>Nome</th>
           <th>Acompanhante</th>
+          <th title="Marcado: sai uma linha por mês (competência) dentro da AIH">Quebra por Competência</th>
           <th>Ações</th>
         </tr>
       </thead>
@@ -82,19 +83,21 @@
           <td>{{ t.codigo_60 or "-" }}</td>
           <td>{{ t.nome }}</td>
           <td>{{ "Sim" if t.acompanhante else "Não" }}</td>
+          <td>{{ "Sim" if t.quebra_competencia else "Não" }}</td>
           <td class="acoes-linha">
             <button class="acao-edicao btn btn-outline btn-sm" onclick='editarTipoDiaria({{ t | tojson }})'>Editar</button>
             <button class="acao-edicao btn btn-perigo btn-sm" onclick='excluirTipoDiaria({{ t.id }})'>Excluir</button>
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="5" class="vazio-estado">Nenhum tipo de diária cadastrado.</td></tr>
+        <tr><td colspan="6" class="vazio-estado">Nenhum tipo de diária cadastrado.</td></tr>
         {% endfor %}
         <tr id="linha-diaria-acompanhante">
           <td>{{ diaria_acompanhante.codigo or "-" }}</td>
           <td>{{ diaria_acompanhante.codigo_60 or "-" }}</td>
           <td><strong>Diária de Acompanhante</strong></td>
           <td>-</td>
+          <td>{{ "Sim" if diaria_acompanhante.quebra_competencia else "Não" }}</td>
           <td class="acoes-linha">
             <button class="acao-edicao btn btn-outline btn-sm" onclick='editarDiariaAcompanhante({{ diaria_acompanhante | tojson }})'>Editar</button>
           </td>
@@ -104,6 +107,7 @@
           <td>{{ permanencia_maior.codigo_60 or "-" }}</td>
           <td><strong>Permanência Maior</strong></td>
           <td>-</td>
+          <td title="Calculada sobre a AIH inteira">-</td>
           <td class="acoes-linha">
             <button class="acao-edicao btn btn-outline btn-sm" onclick='editarPermanenciaMaior({{ permanencia_maior | tojson }})'>Editar</button>
           </td>
@@ -217,6 +221,10 @@
         <div class="campo" style="grid-column: 1 / -1;">
           <label><input type="checkbox" name="acompanhante"> Conta diária de acompanhante</label>
         </div>
+        <div class="campo" style="grid-column: 1 / -1;">
+          <label><input type="checkbox" name="quebra_competencia"> Quebra por competência</label>
+          <small class="texto-suave">Marcado: na análise e nos relatórios sai uma linha por mês (competência) dentro da AIH.</small>
+        </div>
       </div>
       <div class="form-acoes">
         <button type="button" class="btn btn-ghost" data-fechar-modal="modal-tipo-diaria">Cancelar</button>
@@ -245,6 +253,10 @@
           O Cód. 60+ substitui o código quando o paciente completa 60 anos até a data da alta.
           Em branco, vale o código normal.
         </small>
+        <div class="campo" style="grid-column: 1 / -1;">
+          <label><input type="checkbox" name="quebra_competencia"> Quebra por competência</label>
+          <small class="texto-suave">Marcado: na análise e nos relatórios sai uma linha por mês (competência) dentro da AIH.</small>
+        </div>
       </div>
       <div class="form-acoes">
         <button type="button" class="btn btn-ghost" data-fechar-modal="modal-diaria-acompanhante">Cancelar</button>

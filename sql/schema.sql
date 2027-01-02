@@ -669,6 +669,18 @@ CREATE TABLE IF NOT EXISTS profissionais_cbo (
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_cbo VARCHAR(6);
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_cbo VARCHAR(6);
 
+-- Quebra por competencia (caixa nos cadastros, desmarcada por padrao): o
+-- item marcado sai em uma linha por mes dentro da AIH. Ajustes de cada mes
+-- nas tabelas prontuario_competencia_*, com a chave "<bloco>@AAAA-MM".
+ALTER TABLE tipos_diaria_clinica ADD COLUMN IF NOT EXISTS quebra_competencia BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE diaria_acompanhante_config ADD COLUMN IF NOT EXISTS quebra_competencia BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE palavras_chave_prescricao ADD COLUMN IF NOT EXISTS quebra_competencia BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE palavras_chave_evolucao ADD COLUMN IF NOT EXISTS quebra_competencia BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE exame_relatorio ADD COLUMN IF NOT EXISTS quebra_competencia BOOLEAN NOT NULL DEFAULT FALSE;
+-- Resumo de Prescricao: palavra-chave incluida manualmente (botao "Incluir").
+ALTER TABLE prontuario_competencia_prescricao_quantidade ADD COLUMN IF NOT EXISTS inserido BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE prontuario_competencia_prescricao_quantidade ADD COLUMN IF NOT EXISTS inserido_por INTEGER;
+
 -- OPMS utilizadas no prontuario (Analisar de Contas Medicas, abaixo de
 -- Procedimentos). Dados buscados pelo lote no banco de materiais e
 -- conferidos/editados antes de incluir. A data de utilizacao define a AIH.

@@ -353,6 +353,165 @@ def montar_blocos_aih(periodos, historico_leitos, **listas_por_campo):
     return blocos
 
 
+# Quebra por competencia: tipos de diaria (e a diaria de acompanhante),
+# palavras-chave de prescricao e de evolucao e exames marcados com a caixa
+# "Quebra por competência" nos cadastros saem, dentro de cada AIH, em uma
+# linha por mes (competencia). O ajuste salvo de cada mes usa a chave
+# "<bloco>@AAAA-MM" na coluna "competencia" das tabelas prontuario_competencia_*.
+SEPARADOR_MES = "@"
+MES_VALIDO = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+
+
+def chave_mes(bloco, mes):
+    """Chave do ajuste salvo de um mes dentro do bloco (ex.: AIH12@2026-10)."""
+    return f"{bloco}{SEPARADOR_MES}{mes}"
+
+
+def separar_chave_mes(chave):
+    """"123@2026-10" -> ("123", "2026-10"); sem mes -> ("123", None). Mes
+    em formato invalido -> ValueError."""
+    texto = str(chave)
+    if SEPARADOR_MES not in texto:
+        return texto, None
+    item, mes = texto.split(SEPARADOR_MES, 1)
+    if not MES_VALIDO.match(mes):
+        raise ValueError(f"competencia invalida: {mes}")
+    return item, mes
+
+
+def chave_do_ajuste(bloco, chave_item, rotulo):
+    """(id, competencia gravada) de uma chave enviada pela analise: "id" (o
+    bloco inteiro) ou "id@AAAA-MM" (o mes, quebra por competencia)."""
+    try:
+        item, mes = separar_chave_mes(chave_item)
+    except ValueError:
+        raise v.EntradaInvalida(f"{rotulo}: competencia invalida")
+    return v.inteiro(item, rotulo, obrigatorio=True), (chave_mes(bloco, mes) if mes else bloco)
+
+
+def rotulo_mes(mes):
+    """"2026-10" -> "10/2026"."""
+    ano, mm = mes.split("-")
+    return f"{mm}/{ano}"
+
+
+def competencia_br(valor):
+    """Competencia (MM/AAAA) de uma data/datetime/string ISO; vazio: "-"."""
+    mes = chave_competencia(valor)
+    return rotulo_mes(mes) if mes else "-"
+
+
+def info_mes(mes, inicio=None, fim=None):
+    """Campos de uma linha quebrada por competencia: "mes" (AAAA-MM),
+    "competencia_mes" (MM/AAAA) e o periodo do mes dentro do bloco
+    ("mes_inicio"/"mes_fim": o mes inteiro cortado pelo inicio/fim do
+    bloco). Sem mes: {}."""
+    if not mes:
+        return {}
+    ano, mm = map(int, mes.split("-"))
+    primeiro = date(ano, mm, 1)
+    ultimo = date(ano, mm, calendar.monthrange(ano, mm)[1])
+    return {"mes": mes, "competencia_mes": rotulo_mes(mes),
+            "mes_inicio": max(primeiro, inicio) if inicio else primeiro,
+            "mes_fim": min(ultimo, fim) if fim else ultimo}
+
+
+def meses_do_periodo(inicio, fim):
+    """["AAAA-MM", ...] de inicio ate fim (inclusive); sem inicio: []."""
+    inicio, fim = _so_data(inicio), _so_data(fim)
+    if not inicio:
+        return []
+    fim = fim or inicio
+    meses, ano, mm = [], inicio.year, inicio.month
+    while (ano, mm) <= (fim.year, fim.month):
+        meses.append(f"{ano:04d}-{mm:02d}")
+        ano, mm = (ano + 1, 1) if mm == 12 else (ano, mm + 1)
+    return meses
+
+
+def periodo_do_bloco(comp, prontuario):
+    """(inicio, fim) do bloco da analise: o da AIH; sem AIH, a internacao do
+    paciente; fora do periodo das AIH: (None, None)."""
+    if comp.get("aih"):
+        return comp["aih"]["inicio"], comp["aih"]["fim"]
+    if comp.get("chave") == "INTERNACAO":
+        return limites_internacao_prontuario(prontuario or {})
+    return None, None
+
+
+def mes_da_linha(linha, campos):
+    """AAAA-MM da primeira data preenchida entre os campos da linha."""
+    return chave_competencia(next((linha.get(c) for c in campos if linha.get(c)), None))
+
+
+def dividir_leitos_por_competencia(historico_leitos):
+    """Quebra cada segmento de leito do bloco (ver dividir_leitos_por_aih:
+    "dat_internacao" = primeiro dia contado e "dias_clinica" dias seguidos)
+    em um segmento por competencia, repartindo exatamente os dias ja
+    contados (a soma dos meses e igual ao total do bloco). Ex.: 29/10 com
+    34 dias (29/10 a 01/12) -> 3 em outubro, 30 em novembro e 1 em
+    dezembro. Cada segmento ganha "mes" (AAAA-MM)."""
+    resultado = []
+    for h in historico_leitos:
+        inicio = _so_data(h.get("dat_internacao"))
+        dias = int(h.get("dias_clinica") or 0)
+        if not inicio or dias <= 0:
+            resultado.append({**h, "mes": chave_competencia(inicio)})
+            continue
+        ultimo_dia = inicio + timedelta(days=dias - 1)
+        atual = inicio
+        while atual <= ultimo_dia:
+            virada = date(atual.year + (atual.month == 12), atual.month % 12 + 1, 1)
+            fim_seg = min(virada - timedelta(days=1), ultimo_dia)
+            resultado.append({**h, "dat_internacao": atual,
+                              "dat_alta": h.get("dat_alta") if fim_seg == ultimo_dia else fim_seg,
+                              "dias_clinica": (fim_seg - atual).days + 1, "mes": chave_competencia(atual)})
+            atual = virada
+    return resultado
+
+
+def itens_com_quebra_competencia():
+    """Itens marcados com "Quebra por competência" nos cadastros, numa
+    consulta so: {"tipo_diaria": {id}, "acompanhante": bool,
+    "prescricao": {id}, "evolucao": {id}, "exame": {isn_exame}}."""
+    linhas = db.query(
+        """SELECT 'tipo_diaria' AS grupo, id::bigint AS chave FROM tipos_diaria_clinica WHERE quebra_competencia
+           UNION ALL SELECT 'prescricao', id::bigint FROM palavras_chave_prescricao WHERE quebra_competencia
+           UNION ALL SELECT 'evolucao', id::bigint FROM palavras_chave_evolucao WHERE quebra_competencia
+           UNION ALL SELECT 'exame', isn_exame::bigint FROM exame_relatorio WHERE quebra_competencia
+           UNION ALL SELECT 'acompanhante', 0 FROM diaria_acompanhante_config WHERE quebra_competencia""")
+    quebra = {"tipo_diaria": set(), "prescricao": set(), "evolucao": set(), "exame": set(), "acompanhante": False}
+    for l in linhas:
+        if l["grupo"] == "acompanhante":
+            quebra["acompanhante"] = True
+        else:
+            quebra[l["grupo"]].add(int(l["chave"]))
+    return quebra
+
+
+def quebrar_resumo_por_mes(resumo, itens, campos_data, resumir, quebra, salvos_mes, info, chave="palavra_chave_id"):
+    """Resumo de Prescricao/Evolucao com as palavras-chave de "quebra" em uma
+    linha por mes: as demais linhas ficam como estao; as quebradas sao
+    recontadas mes a mes (resumir sobre os itens de cada mes) e ganham os
+    campos de info(mes), com o ajuste salvo do mes (salvos_mes(mes): {id:
+    quantidade}). Itens sem data ficam na linha sem mes."""
+    if not quebra or not any(l[chave] in quebra for l in resumo):
+        return resumo
+    por_mes = {}
+    for item in itens:
+        por_mes.setdefault(mes_da_linha(item, campos_data), []).append(item)
+    novas = [l for l in resumo if l[chave] not in quebra]
+    for mes in sorted(por_mes, key=lambda m: m or ""):
+        salvos = salvos_mes(mes) if mes else {}
+        for linha in resumir(por_mes[mes]):
+            if linha[chave] not in quebra:
+                continue
+            if mes and linha[chave] in salvos:
+                linha["quantidade"] = salvos[linha[chave]]
+            novas.append({**linha, **info(mes)})
+    return novas
+
+
 def primeiras_entradas_internacao(isns_internacao_leito):
     """{isn_internacao_leito: data do primeiro leito da internacao}. A data
     gravada no prontuario e a do ultimo leito; o tempo total de internacao
@@ -504,6 +663,7 @@ def create_app():
     configuracao_inicial.init_app(app, ao_conectar=_seed_admin)
 
     app.add_template_filter(data_br, "data_br")
+    app.add_template_filter(competencia_br, "competencia_br")
     app.add_template_filter(profissional_br, "profissional_br")
     @app.url_defaults
     def _versao_arquivo_estatico(endpoint, values):
@@ -2354,32 +2514,48 @@ def anexar_quantidade_maxima_exames(competencias, prontuario):
     return competencias
 
 
-def resumir_exames_por_classificacao(exames, overrides=None):
+CAMPOS_DATA_EXAME = ("dat_realizacao", "dat_solicitacao")
+
+
+def resumir_exames_por_classificacao(exames, overrides=None, quebra=(), salvos_mes=None, info=None):
     """Agrupa a lista de exames (ja com 'classificacao' anexada por quem
     chamou, ver mapa_classificacao_exames) pela classificacao. Dentro de
     cada classificacao, resume por exame (chave isn_exame), contando quantas
     vezes cada um aparece no historico (sem trazer datas individuais).
     'overrides' (opcional) e um dict isn_exame -> quantidade, usado na
-    analise de Contas Medicas para permitir ajuste manual da contagem."""
+    analise de Contas Medicas para permitir ajuste manual da contagem.
+    Exames de "quebra" (isn_exame com Quebra por competencia na tela Exames)
+    saem em uma linha por mes (da realizacao; sem ela, da solicitacao), com
+    os campos de info(mes) e o ajuste salvo do mes (salvos_mes(mes)); os
+    inseridos manualmente ficam numa linha so."""
     overrides = overrides or {}
     grupos = {}
     for ex in exames:
         classificacao = ex.get("classificacao") or "Sem classificação"
         nome_exame = ex["dsc_exame"] or "Sem nome"
         isn_exame = ex.get("isn_exame")
-        chave = isn_exame if isn_exame is not None else nome_exame
+        mes = None
+        if quebra and isn_exame is not None and int(isn_exame) in quebra and not ex.get("inserido"):
+            mes = mes_da_linha(ex, CAMPOS_DATA_EXAME)
+        chave = (isn_exame if isn_exame is not None else nome_exame, mes)
         contagem_exames = grupos.setdefault(classificacao, {})
         linha = contagem_exames.setdefault(chave, {"isn_exame": isn_exame, "nome": nome_exame, "quantidade": 0,
-                                                   "inserido": bool(ex.get("inserido"))})
+                                                   "inserido": bool(ex.get("inserido")), "_mes": mes})
         linha["quantidade"] += 1
 
     resultado = []
     for classificacao, contagem_exames in grupos.items():
         exames_resumidos = list(contagem_exames.values())
         for r in exames_resumidos:
-            if r["isn_exame"] is not None and r["isn_exame"] in overrides:
+            mes = r.pop("_mes")
+            if mes:
+                salvos = salvos_mes(mes) if salvos_mes else {}
+                if r["isn_exame"] is not None and r["isn_exame"] in salvos:
+                    r["quantidade"] = salvos[r["isn_exame"]]
+                r.update(info(mes) if info else info_mes(mes))
+            elif r["isn_exame"] is not None and r["isn_exame"] in overrides:
                 r["quantidade"] = overrides[r["isn_exame"]]
-        exames_resumidos.sort(key=lambda r: r["nome"])
+        exames_resumidos.sort(key=lambda r: (r["nome"], r.get("mes") or ""))
         resultado.append({
             "nome": classificacao,
             "quantidade": sum(r["quantidade"] for r in exames_resumidos),
@@ -2440,9 +2616,10 @@ def codigo_da_diaria(codigos, idoso):
 
 
 def codigos_diaria_acompanhante():
-    """Codigos {codigo, codigo_60} da diaria de acompanhante (tela Clinicas)."""
-    return db.query("SELECT codigo, codigo_60 FROM diaria_acompanhante_config WHERE id = 1",
-                    fetchone=True) or {"codigo": None, "codigo_60": None}
+    """Codigos {codigo, codigo_60} da diaria de acompanhante (tela Clinicas)
+    e a caixa quebra_competencia."""
+    return db.query("SELECT codigo, codigo_60, quebra_competencia FROM diaria_acompanhante_config WHERE id = 1",
+                    fetchone=True) or {"codigo": None, "codigo_60": None, "quebra_competencia": False}
 
 
 # Permanencia Maior (tela Clinicas, Tipos de Diaria): entra nas diarias de
@@ -2588,7 +2765,9 @@ def valores_salvos_competencias(prontuario_id):
     consulta so (as tabelas tem chave primaria comecando por prontuario_id):
     (dias por tipo de diaria, quantidade por exame, quantidade por
     palavra-chave de prescricao, linhas dos exames inseridos, diaria de
-    acompanhante ajustada {competencia: dias})."""
+    acompanhante ajustada {competencia: dias}, palavras-chave de prescricao
+    incluidas manualmente [{competencia, palavra_chave_id}]). As chaves
+    "<bloco>@AAAA-MM" sao os ajustes de um mes (quebra por competencia)."""
     linhas = db.query(
         """SELECT 'dias' AS tipo, competencia, tipo_diaria_id::bigint AS chave, dias AS valor, FALSE AS inserido
            FROM prontuario_competencia_dias_tipo WHERE prontuario_id = %(p)s
@@ -2596,7 +2775,7 @@ def valores_salvos_competencias(prontuario_id):
            SELECT 'exame', competencia, isn_exame, quantidade, inserido
            FROM prontuario_competencia_exame_quantidade WHERE prontuario_id = %(p)s
            UNION ALL
-           SELECT 'prescricao', competencia, palavra_chave_id::bigint, quantidade, FALSE
+           SELECT 'prescricao', competencia, palavra_chave_id::bigint, quantidade, inserido
            FROM prontuario_competencia_prescricao_quantidade WHERE prontuario_id = %(p)s
            UNION ALL
            SELECT 'acompanhante', competencia, 0, diaria_acompanhante, FALSE
@@ -2604,7 +2783,7 @@ def valores_salvos_competencias(prontuario_id):
            WHERE prontuario_id = %(p)s AND diaria_acompanhante IS NOT NULL""",
         {"p": prontuario_id}
     )
-    dias, exames, prescricao, inseridos, acompanhante = {}, {}, {}, [], {}
+    dias, exames, prescricao, inseridos, acompanhante, inseridos_prescricao = {}, {}, {}, [], {}, []
     destino = {"dias": dias, "exame": exames, "prescricao": prescricao}
     for l in linhas:
         if l["tipo"] == "acompanhante":
@@ -2613,7 +2792,9 @@ def valores_salvos_competencias(prontuario_id):
         destino[l["tipo"]].setdefault(l["competencia"], {})[int(l["chave"])] = l["valor"]
         if l["tipo"] == "exame" and l["inserido"]:
             inseridos.append({"competencia": l["competencia"], "isn_exame": int(l["chave"])})
-    return dias, exames, prescricao, inseridos, acompanhante
+        if l["tipo"] == "prescricao" and l["inserido"]:
+            inseridos_prescricao.append({"competencia": l["competencia"], "palavra_chave_id": int(l["chave"])})
+    return dias, exames, prescricao, inseridos, acompanhante, inseridos_prescricao
 
 
 def somar_dias_por_tipo_diaria(historico_leitos, mapa_tipos=None, idoso=False):
@@ -3056,6 +3237,7 @@ ENDPOINT_PARA_PAGINAS = {
     "localizacao_prontuario": ("localizacao_prontuario",),
     "exames": ("exames",),
     "api_listar_exames": ("exames",),
+    "api_quebra_competencia_exames": ("exames",),
     "api_marcar_exames_relatorio": ("exames",),
     "nac": ("nac",),
     "pendencias": ("pendencias",),
@@ -3109,6 +3291,8 @@ ENDPOINT_PARA_PAGINAS = {
     "api_listar_exames_marcados": ("contas_medicas", "exames"),
     "api_inserir_exame_resumo": ("contas_medicas",),
     "api_remover_exame_inserido_resumo": ("contas_medicas",),
+    "api_incluir_prescricao_resumo": ("contas_medicas",),
+    "api_remover_prescricao_inserida_resumo": ("contas_medicas",),
     "api_editar_quantidade_prescricao_resumo": ("contas_medicas",),
     "api_editar_quantidade_evolucao_resumo": ("contas_medicas",),
     "api_buscar_cid10": ("contas_medicas",),
@@ -3147,6 +3331,7 @@ ENDPOINT_PARA_PAGINAS = {
     # Analisar (Contas Medicas): OPMS x procedimento da AIH.
     "api_sigtap_compatibilidade_opms": ("contas_medicas", "procedimentos"),
     "api_listar_palavras_chave_prescricao": ("prescricoes",),
+    "api_listar_palavras_chave_prescricao_ativas": ("contas_medicas", "prescricoes"),
     "api_criar_palavra_chave_prescricao": ("prescricoes",),
     "api_editar_palavra_chave_prescricao": ("prescricoes",),
     "api_excluir_palavra_chave_prescricao": ("prescricoes",),
@@ -3915,7 +4100,11 @@ def register_routes(app):
         com esse nome (cada item e um bloco/AIH)."""
         (mapa_dias_tipo_salvos, mapa_quantidade_exames_salvos,
          mapa_quantidade_prescricao_salvos, linhas_inseridas,
-         mapa_acompanhante_salvo) = valores_salvos_competencias(prontuario_id)
+         mapa_acompanhante_salvo, prescricao_inseridas) = valores_salvos_competencias(prontuario_id)
+        quebra = itens_com_quebra_competencia()
+        nomes_prescricao_inseridas = {r["id"]: r for r in db.query(
+            "SELECT id, palavra, codigo FROM palavras_chave_prescricao WHERE id = ANY(%s)",
+            (sorted({l["palavra_chave_id"] for l in prescricao_inseridas}),))} if prescricao_inseridas else {}
         mapa_tipos = mapa_tipos_diaria_clinica(h.get("isn_clinica") for h in historico_leitos)
         mapa_quantidade_evolucao_salvos = quantidades_evolucao_salvas(prontuario_id)
         dias_desmarcados, faturamento_salvo = ajustes_dias_internacao(prontuario_id)
@@ -3950,45 +4139,132 @@ def register_routes(app):
                          for comp in competencias}
         inseridos = exames_inseridos_resumo(prontuario_id, exames_resumo, exames_marcados, linhas_inseridas)
         for comp in competencias:
+            chave_bloco = comp["chave"]
+            # Quebra por competencia: periodo de cada mes dentro do bloco e
+            # os ajustes salvos do mes (chave "<bloco>@AAAA-MM").
+            inicio_bloco, fim_bloco = periodo_do_bloco(comp, prontuario)
+            info = lambda mes, i=inicio_bloco, f=fim_bloco: info_mes(mes, i, f)  # noqa: E731
+            comp["meses_bloco"] = [info_mes(mes, inicio_bloco, fim_bloco)
+                                   for mes in meses_do_periodo(*(
+                                       (inicio_bloco, fim_bloco) if inicio_bloco
+                                       else limites_internacao_prontuario(prontuario or {})))]
+
+            def salvos_do_mes(mapa, mes, chave_bloco=chave_bloco):
+                return mapa.get(chave_mes(chave_bloco, mes), {})
+
             comp["resumo_exames"] = resumir_exames_por_classificacao(
-                exames_resumo[comp["chave"]] + inseridos.get(comp["chave"], []),
-                mapa_quantidade_exames_salvos.get(comp["chave"], {})
+                exames_resumo[chave_bloco] + inseridos.get(chave_bloco, []),
+                mapa_quantidade_exames_salvos.get(chave_bloco, {}),
+                quebra=quebra["exame"], info=info,
+                salvos_mes=lambda mes: salvos_do_mes(mapa_quantidade_exames_salvos, mes),
             )
             resumo_prescricao = resumir_prescricao_por_palavra_chave(comp["prescricoes"])
-            salvos_prescricao = mapa_quantidade_prescricao_salvos.get(comp["chave"], {})
+            salvos_prescricao = mapa_quantidade_prescricao_salvos.get(chave_bloco, {})
             for linha in resumo_prescricao:
                 if linha["palavra_chave_id"] in salvos_prescricao:
                     linha["quantidade"] = salvos_prescricao[linha["palavra_chave_id"]]
-            comp["resumo_prescricao"] = resumo_prescricao
+            resumo_prescricao = quebrar_resumo_por_mes(
+                resumo_prescricao, comp["prescricoes"], ("dat_prescricao",), resumir_prescricao_por_palavra_chave,
+                quebra["prescricao"], lambda mes: salvos_do_mes(mapa_quantidade_prescricao_salvos, mes), info)
+            # Palavras-chave incluidas manualmente (botao "Incluir"): entram
+            # se nao foram encontradas nas prescricoes daquele bloco/mes.
+            for ins in prescricao_inseridas:
+                try:
+                    bloco_ins, mes_ins = separar_chave_mes(ins["competencia"])
+                except ValueError:
+                    continue
+                pc = nomes_prescricao_inseridas.get(ins["palavra_chave_id"])
+                if bloco_ins != chave_bloco or not pc:
+                    continue
+                if any(l["palavra_chave_id"] == pc["id"] and l.get("mes") == mes_ins for l in resumo_prescricao):
+                    continue
+                salvos_ins = (mapa_quantidade_prescricao_salvos.get(ins["competencia"]) or {})
+                resumo_prescricao.append({"palavra_chave_id": pc["id"], "palavra": pc["palavra"], "codigo": pc["codigo"],
+                                          "quantidade": salvos_ins.get(pc["id"], 0), "inserido": True, **info(mes_ins)})
+            comp["resumo_prescricao"] = sorted(resumo_prescricao, key=lambda r: (r["palavra"], r.get("mes") or ""))
             resumo_evolucao = resumir_evolucao_por_palavra_chave(comp["evolucoes"])
-            salvos_evolucao = mapa_quantidade_evolucao_salvos.get(comp["chave"], {})
+            salvos_evolucao = mapa_quantidade_evolucao_salvos.get(chave_bloco, {})
             for linha in resumo_evolucao:
                 if linha["palavra_chave_id"] in salvos_evolucao:
                     linha["quantidade"] = salvos_evolucao[linha["palavra_chave_id"]]
-            comp["resumo_evolucao"] = resumo_evolucao
+            resumo_evolucao = quebrar_resumo_por_mes(
+                resumo_evolucao, comp["evolucoes"], ("dat_cadastro",), resumir_evolucao_por_palavra_chave,
+                quebra["evolucao"], lambda mes: salvos_do_mes(mapa_quantidade_evolucao_salvos, mes), info)
+            comp["resumo_evolucao"] = sorted(resumo_evolucao,
+                                             key=lambda r: (r["conselho"], r["palavra"], r.get("mes") or ""))
             # Hemocomponentes, Cateter, Estomaterapia e Hemodialise (abaixo das OPMS).
-            comp["grupos_contador"] = hemocomponentes.contadores_do_bloco(quantidades_itens.get(comp["chave"]))
+            comp["grupos_contador"] = hemocomponentes.contadores_do_bloco(quantidades_itens.get(chave_bloco))
             comp["grupos_datados"] = hemocomponentes.datados_do_bloco(comp.pop("itens_datados"))
             dias_por_tipo = somar_dias_por_tipo_diaria(comp["historico_leitos"], mapa_tipos, idoso)
-            salvos = mapa_dias_tipo_salvos.get(comp["chave"], {})
-            desmarcados = dias_desmarcados.get(comp["chave"], set())
-            fat = faturamento_salvo.get(comp["chave"]) or {}
+            salvos = mapa_dias_tipo_salvos.get(chave_bloco, {})
+            desmarcados = dias_desmarcados.get(chave_bloco, set())
+            fat = faturamento_salvo.get(chave_bloco) or {}
             for linha in dias_por_tipo:
                 if linha["tipo_diaria_id"] in salvos:
                     linha["dias"] = salvos[linha["tipo_diaria_id"]]
                 # Caixa de confirmacao: desmarcada = deduzida dos relatorios.
                 linha["confirmado"] = linha["tipo_diaria_id"] not in desmarcados
+            # Tipos com quebra por competencia: uma linha por mes (dias do
+            # leito em cada mes; o dia da virada fica no mes seguinte).
+            tipos_quebra = {l["tipo_diaria_id"] for l in dias_por_tipo
+                            if l["tipo_diaria_id"] is not None and l["tipo_diaria_id"] in quebra["tipo_diaria"]}
+            dias_mes = {}
+            if tipos_quebra or quebra["acompanhante"]:
+                leitos_mes = {}
+                for seg in dividir_leitos_por_competencia(comp["historico_leitos"]):
+                    if seg.get("mes"):
+                        leitos_mes.setdefault(seg["mes"], []).append(seg)
+                dias_mes = {mes: somar_dias_por_tipo_diaria(segs, mapa_tipos, idoso)
+                            for mes, segs in sorted(leitos_mes.items())}
+            linhas_mes = {}
+            if tipos_quebra:
+                novas = [l for l in dias_por_tipo if l["tipo_diaria_id"] not in tipos_quebra]
+                for mes, linhas in dias_mes.items():
+                    salvos_m = salvos_do_mes(mapa_dias_tipo_salvos, mes)
+                    desmarcados_m = dias_desmarcados.get(chave_mes(chave_bloco, mes), set())
+                    for l in linhas:
+                        tid = l["tipo_diaria_id"]
+                        if tid not in tipos_quebra or not (l["dias"] or tid in salvos_m):
+                            continue
+                        nova = {**l, "dias": salvos_m.get(tid, l["dias"]), "confirmado": tid not in desmarcados_m,
+                                **info(mes)}
+                        linhas_mes[(mes, tid)] = nova
+                        novas.append(nova)
+                dias_por_tipo = sorted(novas, key=lambda r: (r["tipo_diaria_id"] is None, r["nome"],
+                                                             r.get("mes") or ""))
             comp["dias_por_tipo"] = dias_por_tipo
             # Diaria de acompanhante: soma dos tipos marcados com acompanhante,
             # a menos que tenha sido ajustada e salva na analise.
             calculada = sum(l["dias"] for l in dias_por_tipo if l["acompanhante"])
-            ajustada = mapa_acompanhante_salvo.get(comp["chave"])
+            ajustada = mapa_acompanhante_salvo.get(chave_bloco)
             comp["diaria_acompanhante_codigo"] = codigo_acompanhante["codigo"]
             comp["diaria_acompanhante_codigo_e_60"] = codigo_acompanhante["codigo_e_60"]
             comp["diaria_acompanhante_calculada"] = calculada
             comp["diaria_acompanhante_ajustada"] = ajustada is not None
             comp["diaria_acompanhante"] = ajustada if ajustada is not None else calculada
             comp["diaria_acompanhante_confirmado"] = fat.get("acompanhante_confirmado", True)
+            comp["diaria_acompanhante_meses"] = None
+            if quebra["acompanhante"]:
+                # Uma linha por mes: soma dos tipos com acompanhante naquele mes
+                # (os quebrados com o ajuste do mes; base = os nao quebrados,
+                # que o navegador nao ve por mes), ou o ajuste salvo do mes.
+                meses_acomp = []
+                for mes, linhas in dias_mes.items():
+                    base = sum(l["dias"] for l in linhas if l["acompanhante"] and l["tipo_diaria_id"] not in tipos_quebra)
+                    quebrados = sum(n["dias"] for (m_, _), n in linhas_mes.items() if m_ == mes and n["acompanhante"])
+                    fat_m = faturamento_salvo.get(chave_mes(chave_bloco, mes)) or {}
+                    ajustada_m = mapa_acompanhante_salvo.get(chave_mes(chave_bloco, mes))
+                    if not (base + quebrados) and ajustada_m is None:
+                        continue
+                    meses_acomp.append({**info(mes), "base": base, "calculada": base + quebrados,
+                                        "ajustada": ajustada_m is not None,
+                                        "dias": ajustada_m if ajustada_m is not None else base + quebrados,
+                                        "confirmado": fat_m.get("acompanhante_confirmado", True)})
+                comp["diaria_acompanhante_meses"] = meses_acomp
+                # Totais para quem soma o bloco inteiro: so os meses confirmados.
+                comp["diaria_acompanhante"] = sum(x["dias"] for x in meses_acomp if x["confirmado"])
+                comp["diaria_acompanhante_ajustada"] = False
+                comp["diaria_acompanhante_confirmado"] = True
             # Permanencia Maior: diarias com acompanhante acima de 2x a media
             # de permanencia do procedimento da AIH (so blocos de AIH com
             # procedimento e media na SIGTAP).
@@ -4260,15 +4536,25 @@ def register_routes(app):
         de uma (com os ajustes salvos na analise), assim como os resumos de
         exames e de prescricao; linhas zeradas nao saem. competencia: rotulo da AIH
         quando o relatorio e de uma AIH so (None = internacao inteira)."""
+        # Linhas com quebra por competencia somam por mes (coluna Competência).
+        mes_de = lambda linha: {k: linha[k] for k in ("mes", "competencia_mes") if linha.get(k)}  # noqa: E731
         dias_por_tipo = {}
         for comp in competencias:
             for linha in comp["dias_por_tipo"]:
                 if not linha.get("confirmado", True):
                     continue  # desmarcado em Dias de Internacao: deduzido
-                chave_soma = "permanencia_maior" if linha.get("permanencia_maior") else linha["tipo_diaria_id"]
+                chave_soma = ("permanencia_maior" if linha.get("permanencia_maior") else linha["tipo_diaria_id"],
+                              linha.get("mes"))
                 total = dias_por_tipo.setdefault(chave_soma, {
-                    "nome": linha["nome"], "codigo": linha["codigo"], "dias": 0})
+                    "nome": linha["nome"], "codigo": linha["codigo"], "dias": 0, **mes_de(linha)})
                 total["dias"] += linha["dias"] or 0
+        # Diaria de acompanhante com quebra: uma linha por mes (so os confirmados).
+        acompanhante_meses = {}
+        for comp in competencias:
+            for linha in comp.get("diaria_acompanhante_meses") or []:
+                if linha["confirmado"]:
+                    total = acompanhante_meses.setdefault(linha["mes"], {"dias": 0, **mes_de(linha)})
+                    total["dias"] += linha["dias"] or 0
         # Mesmo procedimento lancado mais de uma vez: uma linha com o total.
         procedimentos = {}
         for comp in competencias:
@@ -4283,11 +4569,12 @@ def register_routes(app):
             for grupo in comp["resumo_exames"]:
                 for ex in grupo["exames"]:
                     linha = resumo_exames.setdefault(
-                        ex["nome"], {"nome": ex["nome"], "quantidade": 0})
+                        (ex["nome"], ex.get("mes") or ""), {"nome": ex["nome"], "quantidade": 0, **mes_de(ex)})
                     linha["quantidade"] += ex["quantidade"] or 0
             for r in comp["resumo_prescricao"]:
                 linha = resumo_prescricao.setdefault(
-                    r["palavra_chave_id"], {"palavra": r["palavra"], "codigo": r["codigo"], "quantidade": 0})
+                    (r["palavra_chave_id"], r.get("mes") or ""),
+                    {"palavra": r["palavra"], "codigo": r["codigo"], "quantidade": 0, **mes_de(r)})
                 linha["quantidade"] += r["quantidade"] or 0
 
         def sem_zerados(linhas, campo="quantidade"):
@@ -4309,11 +4596,16 @@ def register_routes(app):
             dat_nascimento=contexto["dat_nascimento"], idade=contexto["idade"],
             dsc_mae=contexto["dsc_mae"], num_cpf=contexto["num_cpf"], num_cns=contexto["num_cns"],
             procedimentos=sem_zerados(procedimentos.values()),
-            dias_por_tipo=sem_zerados(dias_por_tipo.values(), "dias"),
+            dias_por_tipo=sorted(sem_zerados(dias_por_tipo.values(), "dias"),
+                                 key=lambda r: (r["nome"], r.get("mes") or "")),
+            diaria_acompanhante_meses=[acompanhante_meses[m] for m in sorted(acompanhante_meses)
+                                       if acompanhante_meses[m]["dias"] > 0],
             resumo_exames=sem_zerados(resumo_exames[chave] for chave in sorted(resumo_exames)),
-            resumo_prescricao=sorted(sem_zerados(resumo_prescricao.values()), key=lambda r: r["palavra"]),
+            resumo_prescricao=sorted(sem_zerados(resumo_prescricao.values()),
+                                     key=lambda r: (r["palavra"], r.get("mes") or "")),
             diaria_acompanhante=sum(comp["diaria_acompanhante"] or 0 for comp in competencias
-                                    if comp.get("diaria_acompanhante_confirmado", True)),
+                                    if comp.get("diaria_acompanhante_confirmado", True)
+                                    and not comp.get("diaria_acompanhante_meses")),
             # O codigo e o mesmo em todas as competencias (idade ate a alta).
             diaria_acompanhante_codigo=competencias[0]["diaria_acompanhante_codigo"] if competencias else None,
             # O relatorio sai so com os confirmados; a pagina de edicao lista todos.
@@ -4695,7 +4987,7 @@ def register_routes(app):
             return resposta_consulta_lenta("exames", exc)
         marcados = {
             int(r["isn_exame"]): r for r in db.query(
-                """SELECT er.isn_exame, er.marcado_em, u.nome AS marcado_por_nome
+                """SELECT er.isn_exame, er.marcado_em, er.quebra_competencia, u.nome AS marcado_por_nome
                    FROM exame_relatorio er LEFT JOIN usuarios u ON u.id = er.marcado_por""")
         }
         classificacoes = mapa_classificacao_exames(ex["isn_exame"] for ex in exames_integra)
@@ -4715,8 +5007,30 @@ def register_routes(app):
                 "no_relatorio": marca is not None,
                 "marcado_em": marca["marcado_em"] if marca else None,
                 "marcado_por_nome": marca["marcado_por_nome"] if marca else None,
+                # Quebra por competencia: so vale para exame marcado.
+                "quebra_competencia": bool(marca and marca["quebra_competencia"]),
             })
         return jsonify(resultado)
+
+    @app.route("/api/exames/quebra-competencia", methods=["POST"])
+    @login_required
+    def api_quebra_competencia_exames():
+        """Liga/desliga a quebra por competencia de exames marcados para o
+        relatorio: {"isn_exames": [..], "quebra_competencia": true|false}.
+        Exame nao marcado -> 400 (a caixa so existe para os marcados)."""
+        data = v.corpo_json()
+        isns = v.lista_inteiros(data.get("isn_exames"), "isn_exames", maximo_itens=20000)
+        quebra = v.booleano(data.get("quebra_competencia"), "quebra_competencia", None)
+        if not isns or quebra is None:
+            return jsonify({"erro": "informe isn_exames e quebra_competencia"}), 400
+        marcados = {int(r["isn_exame"]) for r in db.query(
+            "SELECT isn_exame FROM exame_relatorio WHERE isn_exame = ANY(%s::bigint[])", (isns,))}
+        nao_marcados = sorted(set(isns) - marcados)
+        if nao_marcados:
+            return jsonify({"erro": f"marque o exame para o relatorio antes: {nao_marcados[:10]}"}), 400
+        db.execute("UPDATE exame_relatorio SET quebra_competencia = %s WHERE isn_exame = ANY(%s::bigint[])",
+                   (quebra, isns))
+        return jsonify({"ok": True, "alterados": len(marcados)})
 
     @app.route("/api/exames/relatorio", methods=["POST"])
     @login_required
@@ -4818,6 +5132,78 @@ def register_routes(app):
             """DELETE FROM prontuario_competencia_exame_quantidade
                WHERE prontuario_id = %s AND competencia = %s AND isn_exame = %s AND inserido = TRUE""",
             (prontuario_id, competencia, isn_exame)
+        )
+        return jsonify({"ok": True})
+
+    def _competencia_inserida(prontuario, competencia, mes, quebra, rotulo):
+        """Competencia gravada de um item incluido manualmente no bloco: o
+        bloco, ou "<bloco>@AAAA-MM" quando o item tem quebra por competencia
+        (o mes e obrigatorio e tem de estar no periodo do bloco)."""
+        if not quebra:
+            return competencia
+        if not mes or not MES_VALIDO.match(mes):
+            raise v.EntradaInvalida(f"escolha a competência ({rotulo} com quebra por competência)")
+        if competencia.startswith("AIH"):
+            aih = db.query("SELECT data_internacao, data_alta FROM prontuario_aihs WHERE id = %s",
+                           (int(competencia[3:]),), fetchone=True)
+            meses = meses_do_periodo(aih["data_internacao"], aih["data_alta"] or fim_padrao_aih(prontuario))
+        else:
+            meses = meses_do_periodo(*limites_internacao_prontuario(prontuario))
+        if mes not in meses:
+            raise v.EntradaInvalida("competência fora do período da AIH")
+        return chave_mes(competencia, mes)
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/prescricao-inseridas/<competencia>", methods=["POST"])
+    @login_required
+    def api_incluir_prescricao_resumo(prontuario_id, competencia):
+        """Inclui manualmente uma palavra-chave de prescricao (so as
+        cadastradas e ativas na tela Prescricoes) no Resumo de Prescricao do
+        bloco: {"palavra_chave_id": int, "quantidade": int, "mes": "AAAA-MM"}
+        (mes so para palavra-chave com quebra por competencia). Se ja havia
+        ajuste de quantidade, ele e substituido."""
+        if not chave_bloco_valida(prontuario_id, competencia):
+            return jsonify({"erro": "AIH invalida"}), 400
+        data = v.corpo_json()
+        palavra_chave_id = v.inteiro(data.get("palavra_chave_id"), "palavra-chave", obrigatorio=True, minimo=1)
+        quantidade = v.inteiro(data.get("quantidade"), "quantidade", minimo=1, maximo=3650, padrao=1)
+        prontuario, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        pc = db.query("SELECT id, quebra_competencia FROM palavras_chave_prescricao WHERE id = %s AND ativo = TRUE",
+                      (palavra_chave_id,), fetchone=True)
+        if not pc:
+            return jsonify({"erro": "escolha uma palavra-chave cadastrada (Cadastros > Prescrições)"}), 400
+        gravada = _competencia_inserida(prontuario, competencia, str(data.get("mes") or "").strip(),
+                                        pc["quebra_competencia"], "palavra-chave")
+        db.execute(
+            """INSERT INTO prontuario_competencia_prescricao_quantidade
+                   (prontuario_id, competencia, palavra_chave_id, quantidade, inserido, inserido_por)
+               VALUES (%s,%s,%s,%s,TRUE,%s)
+               ON CONFLICT (prontuario_id, competencia, palavra_chave_id) DO UPDATE SET
+                   quantidade = EXCLUDED.quantidade, inserido = TRUE,
+                   inserido_por = EXCLUDED.inserido_por, atualizado_em = NOW()""",
+            (prontuario_id, gravada, palavra_chave_id, quantidade, session["usuario_id"])
+        )
+        return jsonify({"ok": True, "competencia": gravada}), 201
+
+    @app.route("/api/prontuarios/<int:prontuario_id>/prescricao-inseridas/<competencia>/<int:palavra_chave_id>",
+               methods=["DELETE"])
+    @login_required
+    def api_remover_prescricao_inserida_resumo(prontuario_id, competencia, palavra_chave_id):
+        """Remove uma palavra-chave incluida manualmente no Resumo de
+        Prescricao (so as incluidas). ?mes=AAAA-MM para a de um mes."""
+        if not chave_bloco_valida(prontuario_id, competencia):
+            return jsonify({"erro": "AIH invalida"}), 400
+        mes = (request.args.get("mes") or "").strip()
+        if mes and not MES_VALIDO.match(mes):
+            return jsonify({"erro": "competencia invalida"}), 400
+        _, erro = obter_prontuario_autorizado(prontuario_id)
+        if erro:
+            return erro
+        db.execute(
+            """DELETE FROM prontuario_competencia_prescricao_quantidade
+               WHERE prontuario_id = %s AND competencia = %s AND palavra_chave_id = %s AND inserido = TRUE""",
+            (prontuario_id, chave_mes(competencia, mes) if mes else competencia, palavra_chave_id)
         )
         return jsonify({"ok": True})
 
@@ -5337,11 +5723,28 @@ def register_routes(app):
                 if not isinstance(data[chave], bool):
                     return jsonify({"erro": f"{chave} invalido"}), 400
                 faturamento[campo] = data[chave]
-        if not dias_por_tipo and not faturamento:
+        # Diaria de acompanhante com quebra por competencia: um valor e uma
+        # caixa por mes {"AAAA-MM": dias|null} e {"AAAA-MM": bool}.
+        faturamento_meses = {}
+        for chave, campo, booleano in (("diaria_acompanhante_meses", "diaria_acompanhante", False),
+                                       ("diaria_acompanhante_confirmado_meses", "acompanhante_confirmado", True)):
+            valores = data.get(chave) or {}
+            if not isinstance(valores, dict) or any(not MES_VALIDO.match(str(m)) for m in valores):
+                return jsonify({"erro": f"{chave} invalido"}), 400
+            for mes, valor in valores.items():
+                if booleano:
+                    if not isinstance(valor, bool):
+                        return jsonify({"erro": f"{chave} invalido"}), 400
+                else:
+                    valor = None if valor in (None, "") else v.inteiro(
+                        valor, "diaria de acompanhante", obrigatorio=True, minimo=0, maximo=3650)
+                faturamento_meses.setdefault(mes, {})[campo] = valor
+        if not dias_por_tipo and not faturamento and not faturamento_meses:
             return jsonify({"erro": "dias_por_tipo ou diaria_acompanhante e obrigatorio"}), 400
 
-        for tipo_diaria_id, dias in dias_por_tipo.items():
-            confirmado = confirmados.get(str(tipo_diaria_id))
+        for chave_tipo, dias in dias_por_tipo.items():
+            tipo_diaria_id, competencia_ajuste = chave_do_ajuste(competencia, chave_tipo, "tipo_diaria_id")
+            confirmado = confirmados.get(str(chave_tipo))
             db.execute(
                 """INSERT INTO prontuario_competencia_dias_tipo
                        (prontuario_id, competencia, tipo_diaria_id, dias, confirmado)
@@ -5350,23 +5753,27 @@ def register_routes(app):
                        dias = EXCLUDED.dias,
                        confirmado = COALESCE(%s, prontuario_competencia_dias_tipo.confirmado),
                        atualizado_em = NOW()""",
-                (prontuario_id, competencia,
-                 v.inteiro(tipo_diaria_id, "tipo_diaria_id", obrigatorio=True),
+                (prontuario_id, competencia_ajuste, tipo_diaria_id,
                  v.inteiro(dias, "dias", obrigatorio=True, minimo=0, maximo=3650),
                  confirmado, confirmado)
             )
 
-        if faturamento:
-            # Nomes de coluna vem da lista fixa acima, nunca do corpo da requisicao.
-            colunas = list(faturamento)
+        def gravar_faturamento(chave_competencia_ajuste, valores):
+            # Nomes de coluna vem das listas fixas acima, nunca do corpo da requisicao.
+            colunas = list(valores)
             db.execute(
                 f"""INSERT INTO prontuario_competencia_faturamento
                         (prontuario_id, competencia, {", ".join(colunas)})
                     VALUES (%s,%s,{", ".join(["%s"] * len(colunas))})
                     ON CONFLICT (prontuario_id, competencia) DO UPDATE SET
                         {", ".join(f"{c} = EXCLUDED.{c}" for c in colunas)}, atualizado_em = NOW()""",
-                (prontuario_id, competencia, *faturamento.values())
+                (prontuario_id, chave_competencia_ajuste, *valores.values())
             )
+
+        if faturamento:
+            gravar_faturamento(competencia, faturamento)
+        for mes, valores in faturamento_meses.items():
+            gravar_faturamento(chave_mes(competencia, mes), valores)
 
         salvo = db.query(
             """SELECT pcdt.tipo_diaria_id, pcdt.dias, td.nome, td.acompanhante
@@ -5405,15 +5812,16 @@ def register_routes(app):
         if not isinstance(quantidade_exames, dict) or not quantidade_exames:
             return jsonify({"erro": "quantidade_exames e obrigatorio"}), 400
 
-        for isn_exame, quantidade in quantidade_exames.items():
+        # Chave "isn_exame" ou "isn_exame@AAAA-MM" (mes, quebra por competencia).
+        for chave_exame, quantidade in quantidade_exames.items():
+            isn_exame, competencia_ajuste = chave_do_ajuste(competencia, chave_exame, "isn_exame")
             db.execute(
                 """INSERT INTO prontuario_competencia_exame_quantidade
                        (prontuario_id, competencia, isn_exame, quantidade)
                    VALUES (%s,%s,%s,%s)
                    ON CONFLICT (prontuario_id, competencia, isn_exame) DO UPDATE SET
                        quantidade = EXCLUDED.quantidade, atualizado_em = NOW()""",
-                (prontuario_id, competencia,
-                 v.inteiro(isn_exame, "isn_exame", obrigatorio=True),
+                (prontuario_id, competencia_ajuste, isn_exame,
                  v.inteiro(quantidade, "quantidade", obrigatorio=True, minimo=0, maximo=3650))
             )
 
@@ -5440,17 +5848,23 @@ def register_routes(app):
         if not isinstance(quantidade_prescricao, dict) or not quantidade_prescricao:
             return jsonify({"erro": "quantidade_prescricao e obrigatorio"}), 400
 
-        for palavra_chave_id, quantidade in quantidade_prescricao.items():
-            db.execute(
-                """INSERT INTO prontuario_competencia_prescricao_quantidade
-                       (prontuario_id, competencia, palavra_chave_id, quantidade)
-                   VALUES (%s,%s,%s,%s)
-                   ON CONFLICT (prontuario_id, competencia, palavra_chave_id) DO UPDATE SET
-                       quantidade = EXCLUDED.quantidade, atualizado_em = NOW()""",
-                (prontuario_id, competencia,
-                 v.inteiro(palavra_chave_id, "palavra_chave_id", obrigatorio=True),
-                 v.inteiro(quantidade, "quantidade", obrigatorio=True, minimo=0, maximo=3650))
-            )
+        # Chave "palavra_chave_id" ou "palavra_chave_id@AAAA-MM" (mes).
+        valores = [(*chave_do_ajuste(competencia, chave_pc, "palavra_chave_id"),
+                    v.inteiro(qtd, "quantidade", obrigatorio=True, minimo=0, maximo=3650))
+                   for chave_pc, qtd in quantidade_prescricao.items()]
+        try:
+            for palavra_chave_id, competencia_ajuste, quantidade in valores:
+                db.execute(
+                    """INSERT INTO prontuario_competencia_prescricao_quantidade
+                           (prontuario_id, competencia, palavra_chave_id, quantidade)
+                       VALUES (%s,%s,%s,%s)
+                       ON CONFLICT (prontuario_id, competencia, palavra_chave_id) DO UPDATE SET
+                           quantidade = EXCLUDED.quantidade, atualizado_em = NOW()""",
+                    (prontuario_id, competencia_ajuste, palavra_chave_id, quantidade)
+                )
+        except psycopg2.errors.ForeignKeyViolation:
+            db.get_conn().rollback()
+            return jsonify({"erro": "palavra-chave de prescricao nao encontrada"}), 400
 
         salvo = db.query(
             """SELECT pcpq.palavra_chave_id, pcpq.quantidade, pc.palavra, pc.codigo
@@ -5477,18 +5891,19 @@ def register_routes(app):
         quantidade_evolucao = data.get("quantidade_evolucao")
         if not isinstance(quantidade_evolucao, dict) or not quantidade_evolucao:
             return jsonify({"erro": "quantidade_evolucao e obrigatorio"}), 400
-        valores = [(v.inteiro(pid, "palavra_chave_id", obrigatorio=True),
+        # Chave "palavra_chave_id" ou "palavra_chave_id@AAAA-MM" (mes).
+        valores = [(*chave_do_ajuste(competencia, pid, "palavra_chave_id"),
                     v.inteiro(qtd, "quantidade", obrigatorio=True, minimo=0, maximo=3650))
                    for pid, qtd in quantidade_evolucao.items()]
         try:
-            for palavra_chave_id, quantidade in valores:
+            for palavra_chave_id, competencia_ajuste, quantidade in valores:
                 db.execute(
                     """INSERT INTO prontuario_competencia_evolucao_quantidade
                            (prontuario_id, competencia, palavra_chave_id, quantidade)
                        VALUES (%s,%s,%s,%s)
                        ON CONFLICT (prontuario_id, competencia, palavra_chave_id) DO UPDATE SET
                            quantidade = EXCLUDED.quantidade, atualizado_em = NOW()""",
-                    (prontuario_id, competencia, palavra_chave_id, quantidade)
+                    (prontuario_id, competencia_ajuste, palavra_chave_id, quantidade)
                 )
         except psycopg2.errors.ForeignKeyViolation:
             db.get_conn().rollback()
@@ -5725,8 +6140,9 @@ def register_routes(app):
         for tabela in ("prontuario_competencia_dias_tipo", "prontuario_competencia_exame_quantidade",
                        "prontuario_competencia_prescricao_quantidade", "prontuario_competencia_evolucao_quantidade",
                        "prontuario_competencia_faturamento", "prontuario_competencia_item_quantidade"):
-            db.execute(psql.SQL("DELETE FROM {} WHERE prontuario_id = %s AND competencia = %s").format(
-                psql.Identifier(tabela)), (prontuario_id, chave))
+            # A AIH e os meses dela (quebra por competencia: "AIH<id>@AAAA-MM").
+            db.execute(psql.SQL("DELETE FROM {} WHERE prontuario_id = %s AND (competencia = %s OR competencia LIKE %s)").format(
+                psql.Identifier(tabela)), (prontuario_id, chave, chave + SEPARADOR_MES + "%"))
         db.execute("DELETE FROM prontuario_aihs WHERE id = %s AND prontuario_id = %s", (aih_id, prontuario_id))
         return jsonify({"ok": True})
 
@@ -6549,11 +6965,12 @@ def register_routes(app):
     def api_criar_tipo_diaria_clinica():
         data = v.corpo_json()
         novo = db.execute(
-            """INSERT INTO tipos_diaria_clinica (nome, acompanhante, codigo, codigo_60)
-               VALUES (%s,%s,%s,%s) RETURNING *""",
+            """INSERT INTO tipos_diaria_clinica (nome, acompanhante, codigo, codigo_60, quebra_competencia)
+               VALUES (%s,%s,%s,%s,%s) RETURNING *""",
             (v.texto(data.get("nome"), "nome", 80, obrigatorio=True),
              v.booleano(data.get("acompanhante"), "acompanhante", False),
-             v.texto(data.get("codigo"), "codigo", 20), v.texto(data.get("codigo_60"), "codigo 60+", 20))
+             v.texto(data.get("codigo"), "codigo", 20), v.texto(data.get("codigo_60"), "codigo 60+", 20),
+             v.booleano(data.get("quebra_competencia"), "quebra por competencia", False))
         )
         return jsonify(novo), 201
 
@@ -6564,12 +6981,13 @@ def register_routes(app):
         data = v.corpo_json()
         atualizado = db.execute(
             """UPDATE tipos_diaria_clinica
-               SET nome=%s, acompanhante=%s, ativo=%s, codigo=%s, codigo_60=%s
+               SET nome=%s, acompanhante=%s, ativo=%s, codigo=%s, codigo_60=%s, quebra_competencia=%s
                WHERE id=%s RETURNING *""",
             (v.texto(data.get("nome"), "nome", 80, obrigatorio=True),
              v.booleano(data.get("acompanhante"), "acompanhante", False),
              v.booleano(data.get("ativo"), "ativo", True),
-             v.texto(data.get("codigo"), "codigo", 20), v.texto(data.get("codigo_60"), "codigo 60+", 20), tipo_id)
+             v.texto(data.get("codigo"), "codigo", 20), v.texto(data.get("codigo_60"), "codigo 60+", 20),
+             v.booleano(data.get("quebra_competencia"), "quebra por competencia", False), tipo_id)
         )
         if not atualizado:
             return jsonify({"erro": "tipo de diaria nao encontrado"}), 404
@@ -6586,14 +7004,17 @@ def register_routes(app):
     @login_required
     @perfil_required("admin")
     def api_editar_diaria_acompanhante():
-        """Codigos (normal e 60+) da diaria de acompanhante."""
+        """Codigos (normal e 60+) da diaria de acompanhante e a caixa de
+        quebra por competencia."""
         data = v.corpo_json()
         return jsonify(db.execute(
-            """INSERT INTO diaria_acompanhante_config (id, codigo, codigo_60) VALUES (1, %s, %s)
+            """INSERT INTO diaria_acompanhante_config (id, codigo, codigo_60, quebra_competencia) VALUES (1, %s, %s, %s)
                ON CONFLICT (id) DO UPDATE SET
-                   codigo = EXCLUDED.codigo, codigo_60 = EXCLUDED.codigo_60, atualizado_em = NOW()
-               RETURNING codigo, codigo_60""",
-            (v.texto(data.get("codigo"), "codigo", 20), v.texto(data.get("codigo_60"), "codigo 60+", 20))
+                   codigo = EXCLUDED.codigo, codigo_60 = EXCLUDED.codigo_60,
+                   quebra_competencia = EXCLUDED.quebra_competencia, atualizado_em = NOW()
+               RETURNING codigo, codigo_60, quebra_competencia""",
+            (v.texto(data.get("codigo"), "codigo", 20), v.texto(data.get("codigo_60"), "codigo 60+", 20),
+             v.booleano(data.get("quebra_competencia"), "quebra por competencia", False))
         ))
 
     @app.route("/api/permanencia-maior", methods=["PUT"])
@@ -6730,6 +7151,15 @@ def register_routes(app):
     def api_listar_palavras_chave_prescricao():
         return jsonify(db.query("SELECT * FROM palavras_chave_prescricao ORDER BY ativo DESC, palavra LIMIT 500"))
 
+    @app.route("/api/palavras-chave-prescricao/ativas", methods=["GET"])
+    @login_required
+    def api_listar_palavras_chave_prescricao_ativas():
+        """Palavras-chave de prescricao ativas, para o botao "Incluir" do
+        Resumo de Prescricao (Analisar, Contas Medicas)."""
+        return jsonify(db.query(
+            """SELECT id, palavra, codigo, quebra_competencia FROM palavras_chave_prescricao
+               WHERE ativo = TRUE ORDER BY palavra LIMIT 500"""))
+
     @app.route("/api/palavras-chave-prescricao", methods=["POST"])
     @login_required
     @perfil_required("admin")
@@ -6737,10 +7167,11 @@ def register_routes(app):
         data = v.corpo_json()
         palavra = v.texto(data.get("palavra"), "palavra", 200, obrigatorio=True)
         codigo = v.texto(data.get("codigo"), "codigo", 30)
+        quebra = v.booleano(data.get("quebra_competencia"), "quebra por competencia", False)
         try:
             novo = db.execute(
-                "INSERT INTO palavras_chave_prescricao (palavra, codigo) VALUES (%s,%s) RETURNING *",
-                (palavra, codigo)
+                "INSERT INTO palavras_chave_prescricao (palavra, codigo, quebra_competencia) VALUES (%s,%s,%s) RETURNING *",
+                (palavra, codigo, quebra)
             )
         except psycopg2.errors.UniqueViolation:
             db.get_conn().rollback()
@@ -6754,11 +7185,12 @@ def register_routes(app):
         data = v.corpo_json()
         try:
             atualizado = db.execute(
-                """UPDATE palavras_chave_prescricao SET palavra=%s, codigo=%s, ativo=%s
+                """UPDATE palavras_chave_prescricao SET palavra=%s, codigo=%s, ativo=%s, quebra_competencia=%s
                    WHERE id=%s RETURNING *""",
                 (v.texto(data.get("palavra"), "palavra", 200, obrigatorio=True),
                  v.texto(data.get("codigo"), "codigo", 30),
-                 v.booleano(data.get("ativo"), "ativo", True), palavra_id)
+                 v.booleano(data.get("ativo"), "ativo", True),
+                 v.booleano(data.get("quebra_competencia"), "quebra por competencia", False), palavra_id)
             )
         except psycopg2.errors.UniqueViolation:
             db.get_conn().rollback()
@@ -6789,7 +7221,8 @@ def register_routes(app):
         palavra = v.texto(data.get("palavra"), "palavra", 200, obrigatorio=True)
         conselho = v.texto(data.get("conselho"), "conselho", 30, obrigatorio=True).upper()
         codigo = v.texto(data.get("codigo"), "codigo", 30)
-        return palavra, conselho, codigo
+        quebra = v.booleano(data.get("quebra_competencia"), "quebra por competencia", False)
+        return palavra, conselho, codigo, quebra
 
     @app.route("/api/palavras-chave-evolucao", methods=["GET"])
     @login_required
@@ -6801,11 +7234,12 @@ def register_routes(app):
     @login_required
     @perfil_required("admin")
     def api_criar_palavra_chave_evolucao():
-        palavra, conselho, codigo = _dados_palavra_chave_evolucao(v.corpo_json())
+        palavra, conselho, codigo, quebra = _dados_palavra_chave_evolucao(v.corpo_json())
         try:
             novo = db.execute(
-                "INSERT INTO palavras_chave_evolucao (palavra, conselho, codigo) VALUES (%s,%s,%s) RETURNING *",
-                (palavra, conselho, codigo)
+                """INSERT INTO palavras_chave_evolucao (palavra, conselho, codigo, quebra_competencia)
+                   VALUES (%s,%s,%s,%s) RETURNING *""",
+                (palavra, conselho, codigo, quebra)
             )
         except psycopg2.errors.UniqueViolation:
             db.get_conn().rollback()
@@ -6817,12 +7251,12 @@ def register_routes(app):
     @perfil_required("admin")
     def api_editar_palavra_chave_evolucao(palavra_id):
         data = v.corpo_json()
-        palavra, conselho, codigo = _dados_palavra_chave_evolucao(data)
+        palavra, conselho, codigo, quebra = _dados_palavra_chave_evolucao(data)
         try:
             atualizado = db.execute(
-                """UPDATE palavras_chave_evolucao SET palavra=%s, conselho=%s, codigo=%s, ativo=%s
+                """UPDATE palavras_chave_evolucao SET palavra=%s, conselho=%s, codigo=%s, ativo=%s, quebra_competencia=%s
                    WHERE id=%s RETURNING *""",
-                (palavra, conselho, codigo, v.booleano(data.get("ativo"), "ativo", True), palavra_id)
+                (palavra, conselho, codigo, v.booleano(data.get("ativo"), "ativo", True), quebra, palavra_id)
             )
         except psycopg2.errors.UniqueViolation:
             db.get_conn().rollback()

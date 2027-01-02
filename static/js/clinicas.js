@@ -65,6 +65,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const id = dados.id;
     delete dados.id;
     dados.acompanhante = form.querySelector('[name="acompanhante"]').checked;
+    dados.quebra_competencia = form.querySelector('[name="quebra_competencia"]').checked;
 
     try {
       if (id) {
@@ -82,6 +83,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("form-diaria-acompanhante").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const dados = Object.fromEntries(new FormData(ev.target).entries());
+    dados.quebra_competencia = ev.target.querySelector('[name="quebra_competencia"]').checked;
     try {
       await apiFetch("/api/diaria-acompanhante", { method: "PUT", body: JSON.stringify(dados) });
       fecharModal("modal-diaria-acompanhante");
@@ -139,6 +141,7 @@ function editarTipoDiaria(tipo) {
   form.querySelector('[name="codigo"]').value = tipo.codigo || "";
   form.querySelector('[name="codigo_60"]').value = tipo.codigo_60 || "";
   form.querySelector('[name="acompanhante"]').checked = !!tipo.acompanhante;
+  form.querySelector('[name="quebra_competencia"]').checked = !!tipo.quebra_competencia;
   document.getElementById("titulo-modal-tipo-diaria").textContent = "Editar Tipo de Diária";
   abrirModal("modal-tipo-diaria");
 }
@@ -147,6 +150,7 @@ function editarDiariaAcompanhante(codigos) {
   const form = document.getElementById("form-diaria-acompanhante");
   form.querySelector('[name="codigo"]').value = codigos.codigo || "";
   form.querySelector('[name="codigo_60"]').value = codigos.codigo_60 || "";
+  form.querySelector('[name="quebra_competencia"]').checked = !!codigos.quebra_competencia;
   abrirModal("modal-diaria-acompanhante");
 }
 

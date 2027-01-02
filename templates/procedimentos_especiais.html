@@ -95,10 +95,11 @@
   <div class="grade-tres mt-16" style="grid-template-columns:1fr 1fr;">
     <div class="tabela-wrap">
       <table class="tabela-padrao">
-        <thead><tr><th>Exame</th><th>Quantidade</th></tr></thead>
+        {% set mes_exames = resumo_exames | selectattr("competencia_mes") | list %}
+        <thead><tr>{% if mes_exames %}<th>Competência</th>{% endif %}<th>Exame</th><th>Quantidade</th></tr></thead>
         <tbody>
           {% for r in resumo_exames %}
-          <tr><td>{{ r.nome }}</td><td>{{ r.quantidade }}</td></tr>
+          <tr>{% if mes_exames %}<td>{{ r.competencia_mes or "-" }}</td>{% endif %}<td>{{ r.nome }}</td><td>{{ r.quantidade }}</td></tr>
           {% else %}
           <tr><td colspan="2" class="vazio-estado">Nenhum exame para o resumo.</td></tr>
           {% endfor %}
@@ -107,10 +108,11 @@
     </div>
     <div class="tabela-wrap">
       <table class="tabela-padrao">
-        <thead><tr><th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr></thead>
+        {% set mes_prescricao = resumo_prescricao | selectattr("competencia_mes") | list %}
+        <thead><tr>{% if mes_prescricao %}<th>Competência</th>{% endif %}<th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr></thead>
         <tbody>
           {% for r in resumo_prescricao %}
-          <tr><td>{{ r.palavra }}</td><td>{{ r.codigo or "-" }}</td><td>{{ r.quantidade }}</td></tr>
+          <tr>{% if mes_prescricao %}<td>{{ r.competencia_mes or "-" }}</td>{% endif %}<td>{{ r.palavra }}</td><td>{{ r.codigo or "-" }}</td><td>{{ r.quantidade }}</td></tr>
           {% else %}
           <tr><td colspan="3" class="vazio-estado">Nenhum item com palavra-chave.</td></tr>
           {% endfor %}

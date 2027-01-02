@@ -136,13 +136,13 @@
 <h2>Procedimento Cirúrgico</h2>
 <table>
   <thead>
-    <tr><th>Data</th><th>Cód. SIGTAP</th><th>Descrição</th><th>Cirurgião</th><th>CNS</th><th>CBO</th>
+    <tr><th>Competência</th><th>Cód. SIGTAP</th><th>Descrição</th><th>Cirurgião</th><th>CNS</th><th>CBO</th>
         <th>Anestesista</th><th>CNS</th><th>CBO</th></tr>
   </thead>
   <tbody>
     {% for p in cirurgicos %}
     <tr>
-      <td>{{ p.data_br or "-" }}</td>
+      <td>{{ p.data_iso | competencia_br }}</td>
       <td>{{ p.codigo }}</td>
       <td>{{ p.descricao }}</td>
       <td>{{ p.profissional_nome or "-" }}</td>
@@ -162,23 +162,18 @@
 <h2>OPMS</h2>
 <table>
   <thead>
-    <tr><th>Data</th><th>Código</th><th>Produto</th><th>Lote</th><th>Validade</th><th>CNPJ</th><th>Fornecedor</th>
-        <th>Nota Fiscal</th><th>Série</th><th>Emissão</th><th>Tipo Mov.</th></tr>
+    <tr><th>Código</th><th>Produto</th><th>CNPJ</th><th>Fornecedor</th><th>Nota Fiscal</th><th>Lote</th><th>Série</th></tr>
   </thead>
   <tbody>
     {% for o in opms_bloco %}
     <tr>
-      <td>{{ o.data_utilizacao_br or "-" }}</td>
       <td>{{ o.codigo or "-" }}</td>
       <td>{{ o.produto or "-" }}</td>
-      <td>{{ o.lote or "-" }}</td>
-      <td>{{ o.validade_br or "-" }}</td>
       <td>{{ o.cnpj or "-" }}</td>
       <td>{{ o.fornecedor or "-" }}</td>
       <td>{{ o.nota_fiscal or "-" }}</td>
+      <td>{{ o.lote or "-" }}</td>
       <td>{{ o.serie or "-" }}</td>
-      <td>{{ o.emissao_br or "-" }}</td>
-      <td>{{ o.tipo_movimentacao or "-" }}</td>
     </tr>
     {% endfor %}
   </tbody>
@@ -207,11 +202,11 @@
 <h2>{{ g.titulo }}</h2>
 <table>
   <thead>
-    <tr><th>{{ g.rotulo_data }}</th><th>Código</th><th>Descrição</th><th>Quantidade</th></tr>
+    <tr><th>Competência</th><th>Código</th><th>Descrição</th><th>Quantidade</th></tr>
   </thead>
   <tbody>
     {% for it in g.itens %}
-    <tr><td>{{ it.data_br }}</td><td>{{ g.codigo_formatado }}</td><td>{{ g.nome }}</td><td>{{ it.quantidade }}</td></tr>
+    <tr><td>{{ it.data | competencia_br }}</td><td>{{ g.codigo_formatado }}</td><td>{{ g.nome }}</td><td>{{ it.quantidade }}</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -224,12 +219,12 @@
 <h2>{{ rotulo_proc }}</h2>
 <table>
   <thead>
-    <tr><th>Data</th><th>Cód. SIGTAP</th><th>Descrição</th><th>Profissional</th><th>CNS</th><th>CBO</th><th>Quantidade</th></tr>
+    <tr><th>Competência</th><th>Cód. SIGTAP</th><th>Descrição</th><th>Profissional</th><th>CNS</th><th>CBO</th><th>Quantidade</th></tr>
   </thead>
   <tbody>
     {% for p in procs_tipo %}
     <tr>
-      <td>{{ p.data_br or "-" }}</td>
+      <td>{{ p.data_iso | competencia_br }}</td>
       <td>{{ p.codigo }}</td>
       <td>{{ p.descricao }}</td>
       <td>{{ p.profissional_nome or "-" }}</td>
@@ -245,23 +240,29 @@
 
 {# Diarias de internacao: so as confirmadas que tem codigo (e dias), com a
    de acompanhante como mais uma linha. #}
+{# Quebra por competencia: uma linha por mes, com a coluna Competência. #}
 {% set diarias = [] %}
 {% for linha in comp.dias_por_tipo if (linha.confirmado is not defined or linha.confirmado) and linha.codigo and linha.dias %}
-{% set _ = diarias.append({"codigo": linha.codigo, "nome": linha.nome, "dias": linha.dias}) %}
+{% set _ = diarias.append({"codigo": linha.codigo, "nome": linha.nome, "dias": linha.dias, "competencia_mes": linha.competencia_mes}) %}
 {% endfor %}
-{% if (comp.diaria_acompanhante_confirmado is not defined or comp.diaria_acompanhante_confirmado)
+{% if comp.diaria_acompanhante_meses %}
+{% for m in comp.diaria_acompanhante_meses if m.confirmado and m.dias and comp.diaria_acompanhante_codigo %}
+{% set _ = diarias.append({"codigo": comp.diaria_acompanhante_codigo, "nome": "Diária de Acompanhante", "dias": m.dias, "competencia_mes": m.competencia_mes}) %}
+{% endfor %}
+{% elif (comp.diaria_acompanhante_confirmado is not defined or comp.diaria_acompanhante_confirmado)
       and comp.diaria_acompanhante_codigo and comp.diaria_acompanhante %}
 {% set _ = diarias.append({"codigo": comp.diaria_acompanhante_codigo, "nome": "Diária de Acompanhante", "dias": comp.diaria_acompanhante}) %}
 {% endif %}
 {% if diarias %}
+{% set mes_diarias = diarias | selectattr("competencia_mes") | list %}
 <h2>Diárias de Internação</h2>
 <table>
   <thead>
-    <tr><th>Código</th><th>Tipo</th><th>Diárias</th></tr>
+    <tr>{% if mes_diarias %}<th>Competência</th>{% endif %}<th>Código</th><th>Tipo</th><th>Diárias</th></tr>
   </thead>
   <tbody>
     {% for d in diarias %}
-    <tr><td>{{ d.codigo }}</td><td>{{ d.nome }}</td><td>{{ d.dias }}</td></tr>
+    <tr>{% if mes_diarias %}<td>{{ d.competencia_mes or "-" }}</td>{% endif %}<td>{{ d.codigo }}</td><td>{{ d.nome }}</td><td>{{ d.dias }}</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -269,14 +270,15 @@
 
 {% set exames_resumo = comp.resumo_exames_sem_laboratorio | map(attribute="exames") | sum(start=[]) | sort(attribute="nome") %}
 {% if exames_resumo %}
+{% set mes_exames = exames_resumo | selectattr("competencia_mes") | list %}
 <h2>Resumo de Exames</h2>
 <table>
   <thead>
-    <tr><th>Exame</th><th>Quantidade</th></tr>
+    <tr>{% if mes_exames %}<th>Competência</th>{% endif %}<th>Exame</th><th>Quantidade</th></tr>
   </thead>
   <tbody>
     {% for ex in exames_resumo %}
-    <tr><td>{{ ex.nome }}</td><td>{{ ex.quantidade }}</td></tr>
+    <tr>{% if mes_exames %}<td>{{ ex.competencia_mes or "-" }}</td>{% endif %}<td>{{ ex.nome }}</td><td>{{ ex.quantidade }}</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -284,14 +286,15 @@
 
 {% set evolucoes_resumo = (comp.resumo_evolucao or []) | selectattr("quantidade") | list %}
 {% if evolucoes_resumo %}
+{% set mes_evolucoes = evolucoes_resumo | selectattr("competencia_mes") | list %}
 <h2>Resumo de Evoluções</h2>
 <table>
   <thead>
-    <tr><th>Conselho</th><th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr>
+    <tr>{% if mes_evolucoes %}<th>Competência</th>{% endif %}<th>Conselho</th><th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr>
   </thead>
   <tbody>
     {% for r in evolucoes_resumo %}
-    <tr><td>{{ r.conselho or "-" }}</td><td>{{ r.palavra }}</td><td>{{ r.codigo or "-" }}</td><td>{{ r.quantidade }}</td></tr>
+    <tr>{% if mes_evolucoes %}<td>{{ r.competencia_mes or "-" }}</td>{% endif %}<td>{{ r.conselho or "-" }}</td><td>{{ r.palavra }}</td><td>{{ r.codigo or "-" }}</td><td>{{ r.quantidade }}</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -299,14 +302,15 @@
 
 {% set prescricoes_resumo = (comp.resumo_prescricao or []) | selectattr("quantidade") | list %}
 {% if prescricoes_resumo %}
+{% set mes_prescricoes = prescricoes_resumo | selectattr("competencia_mes") | list %}
 <h2>Resumo de Prescrições</h2>
 <table>
   <thead>
-    <tr><th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr>
+    <tr>{% if mes_prescricoes %}<th>Competência</th>{% endif %}<th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr>
   </thead>
   <tbody>
     {% for r in prescricoes_resumo %}
-    <tr><td>{{ r.palavra }}</td><td>{{ r.codigo or "-" }}</td><td>{{ r.quantidade }}</td></tr>
+    <tr>{% if mes_prescricoes %}<td>{{ r.competencia_mes or "-" }}</td>{% endif %}<td>{{ r.palavra }}</td><td>{{ r.codigo or "-" }}</td><td>{{ r.quantidade }}</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -405,22 +409,37 @@
 </table>
 
 <h2>Dias de Internação (Faturamento)</h2>
+{# Quebra por competencia: Competência e periodo do mes nas linhas quebradas. #}
+{% set mes_dias = (comp.dias_por_tipo | selectattr("competencia_mes") | list) or comp.diaria_acompanhante_meses %}
 <table>
   <thead>
-    <tr><th>Código</th><th>Tipo</th><th>Dias</th></tr>
+    <tr>{% if mes_dias %}<th>Competência</th><th>Período</th>{% endif %}<th>Código</th><th>Tipo</th><th>Dias</th></tr>
   </thead>
   <tbody>
     {% for linha in comp.dias_por_tipo if linha.confirmado is not defined or linha.confirmado %}
     <tr>
+      {% if mes_dias %}<td>{{ linha.competencia_mes or "-" }}</td>
+      <td>{{ (linha.mes_inicio | data_br) ~ " a " ~ (linha.mes_fim | data_br) if linha.competencia_mes else "-" }}</td>{% endif %}
       <td>{{ linha.codigo or "-" }}</td>
       <td>{{ linha.nome }}</td>
       <td>{{ linha.dias }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="3" class="vazio">Sem dias de internação neste período.</td></tr>
+    <tr><td colspan="{{ 5 if mes_dias else 3 }}" class="vazio">Sem dias de internação neste período.</td></tr>
     {% endfor %}
-    {% if comp.diaria_acompanhante_confirmado is not defined or comp.diaria_acompanhante_confirmado %}
+    {% if comp.diaria_acompanhante_meses %}
+    {% for m in comp.diaria_acompanhante_meses if m.confirmado %}
     <tr>
+      <td>{{ m.competencia_mes }}</td>
+      <td>{{ m.mes_inicio | data_br }} a {{ m.mes_fim | data_br }}</td>
+      <td>{{ comp.diaria_acompanhante_codigo or "-" }}</td>
+      <td>Diária de Acompanhante</td>
+      <td>{{ m.dias }}</td>
+    </tr>
+    {% endfor %}
+    {% elif comp.diaria_acompanhante_confirmado is not defined or comp.diaria_acompanhante_confirmado %}
+    <tr>
+      {% if mes_dias %}<td>-</td><td>-</td>{% endif %}
       <td>{{ comp.diaria_acompanhante_codigo or "-" }}</td>
       <td>Diária de Acompanhante</td>
       <td>{{ comp.diaria_acompanhante }}</td>

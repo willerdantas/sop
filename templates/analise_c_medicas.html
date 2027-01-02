@@ -406,10 +406,14 @@
 
       <details class="secao-recolhivel" style="margin-bottom:10px;">
         <summary><strong>Dias de Internação (Faturamento)</strong></summary>
+        {# Quebra por competencia: linhas com mes mostram a competencia e o
+           periodo dela dentro da AIH (inicio e fim); o ajuste salvo e do mes. #}
+        {% set dias_com_mes = (comp.dias_por_tipo | selectattr("competencia_mes") | list) or comp.diaria_acompanhante_meses %}
         <div class="tabela-wrap" style="margin-top:12px;" id="tabela-dias-tipo-{{ comp.chave }}">
           <table class="tabela-padrao">
             <thead>
               <tr>
+                {% if dias_com_mes %}<th>Competência</th>{% endif %}
                 <th>Código</th>
                 <th>Tipo</th>
                 <th style="width:140px;">Dias</th>
@@ -419,13 +423,15 @@
             <tbody>
               {# Permanencia Maior tem linha propria (abaixo), recalculada na tela. #}
               {% for linha in comp.dias_por_tipo if not linha.permanencia_maior %}
+              {% set chave_linha = linha.tipo_diaria_id ~ ('@' ~ linha.mes if linha.mes else '') %}
               <tr>
+                {% if dias_com_mes %}{{ partes.celula_competencia(linha) }}{% endif %}
                 <td>{{ linha.codigo or "-" }}{% if linha.codigo_e_60 %} <span class="badge badge-unidade" title="Paciente com 60 anos completos até a alta">60+</span>{% endif %}</td>
                 <td>{{ linha.nome }}</td>
                 <td>
                   {% if linha.tipo_diaria_id is not none %}
                   <input type="number" min="0" class="input-dias-tipo-diaria"{% if somente_leitura %} disabled{% endif %}
-                         data-tipo-diaria-id="{{ linha.tipo_diaria_id }}"
+                         data-tipo-diaria-id="{{ chave_linha }}"{% if linha.mes %} data-mes="{{ linha.mes }}"{% endif %}
                          data-acompanhante="{{ '1' if linha.acompanhante else '0' }}"
                          value="{{ linha.dias }}">
                   {% else %}
@@ -435,16 +441,17 @@
                 <td>
                   {% if linha.tipo_diaria_id is not none %}
                   <input type="checkbox" class="check-dias-confirmado"{% if somente_leitura %} disabled{% endif %}
-                         data-tipo-diaria-id="{{ linha.tipo_diaria_id }}"{% if linha.confirmado %} checked{% endif %}
-                         aria-label="Confirmar {{ linha.nome }}">
+                         data-tipo-diaria-id="{{ chave_linha }}"{% if linha.confirmado %} checked{% endif %}
+                         aria-label="Confirmar {{ linha.nome }}{{ ' ' ~ linha.competencia_mes if linha.competencia_mes }}">
                   {% endif %}
                 </td>
               </tr>
               {% else %}
-              <tr><td colspan="4" class="vazio-estado">Sem dias de internação neste período.</td></tr>
+              <tr><td colspan="{{ 5 if dias_com_mes else 4 }}" class="vazio-estado">Sem dias de internação neste período.</td></tr>
               {% endfor %}
               {% if comp.permanencia_maior %}{% set pm = comp.permanencia_maior %}
               <tr class="linha-permanencia-maior" id="linha-permanencia-maior-{{ comp.chave }}" data-media="{{ pm.media }}"{% if not pm.dias and not pm.ajustada %} hidden{% endif %}>
+                {% if dias_com_mes %}<td>-</td>{% endif %}
                 <td>{{ pm.codigo or "-" }}{% if pm.codigo_e_60 %} <span class="badge badge-unidade" title="Paciente com 60 anos completos até a alta">60+</span>{% endif %}</td>
                 <td>Permanência Maior</td>
                 <td>
@@ -460,7 +467,30 @@
                 </td>
               </tr>
               {% endif %}
+              {% if comp.diaria_acompanhante_meses is not none %}
+              {# Diaria de acompanhante com quebra por competencia: uma linha por
+                 mes; data-base = dias com acompanhante dos tipos sem quebra
+                 naquele mes (os quebrados somam na tela). #}
+              {% for m in comp.diaria_acompanhante_meses %}
+              <tr class="linha-diaria-acompanhante linha-diaria-acompanhante-mes">
+                {{ partes.celula_competencia(m) }}
+                <td>{{ comp.diaria_acompanhante_codigo or "-" }}{% if comp.diaria_acompanhante_codigo_e_60 %} <span class="badge badge-unidade" title="Paciente com 60 anos completos até a alta">60+</span>{% endif %}</td>
+                <td>Diária de Acompanhante</td>
+                <td>
+                  <input type="number" min="0" class="input-diaria-acompanhante-mes"{% if somente_leitura %} disabled{% endif %}
+                         data-mes="{{ m.mes }}" data-base="{{ m.base }}"
+                         data-ajustada="{{ '1' if m.ajustada else '0' }}" value="{{ m.dias }}">
+                </td>
+                <td>
+                  <input type="checkbox" class="check-diaria-acompanhante-mes"{% if somente_leitura %} disabled{% endif %}
+                         data-mes="{{ m.mes }}"{% if m.confirmado %} checked{% endif %}
+                         aria-label="Confirmar Diária de Acompanhante {{ m.competencia_mes }}">
+                </td>
+              </tr>
+              {% endfor %}
+              {% else %}
               <tr class="linha-diaria-acompanhante">
+                {% if dias_com_mes %}<td>-</td>{% endif %}
                 <td>{{ comp.diaria_acompanhante_codigo or "-" }}{% if comp.diaria_acompanhante_codigo_e_60 %} <span class="badge badge-unidade" title="Paciente com 60 anos completos até a alta">60+</span>{% endif %}</td>
                 <td>Diária de Acompanhante</td>
                 <td>
@@ -475,6 +505,7 @@
                          aria-label="Confirmar Diária de Acompanhante">
                 </td>
               </tr>
+              {% endif %}
             </tbody>
           </table>
         </div>
@@ -527,10 +558,12 @@
           {% for r in comp.resumo_exames %}
           <details class="secao-recolhivel" style="margin-bottom:10px;">
             <summary><strong>{{ r.nome }}</strong> &middot; {{ r.quantidade }} exame(s)</summary>
+            {% set exames_com_mes = r.exames | selectattr("competencia_mes") | list %}
             <div class="tabela-wrap" style="margin-top:12px;">
               <table class="tabela-padrao">
                 <thead>
                   <tr>
+                    {% if exames_com_mes %}<th>Competência</th>{% endif %}
                     <th>Exame</th>
                     <th style="width:140px;">Quantidade</th>
                   </tr>
@@ -538,6 +571,7 @@
                 <tbody>
                   {% for ex in r.exames %}
                   <tr>
+                    {% if exames_com_mes %}{{ partes.celula_competencia(ex) }}{% endif %}
                     <td>
                       {{ ex.nome }}
                       {% if ex.inserido %}
@@ -550,7 +584,7 @@
                     </td>
                     <td>
                       {% if ex.isn_exame is not none %}
-                      <input type="number" min="0" class="input-quantidade-exame"{% if somente_leitura %} disabled{% endif %}
+                      <input type="number" min="0" class="input-quantidade-exame" data-chave="{{ ex.isn_exame ~ ('@' ~ ex.mes if ex.mes else '') }}"{% if somente_leitura %} disabled{% endif %}
                              data-isn-exame="{{ ex.isn_exame }}" value="{{ ex.quantidade }}"
                              data-maximo="{{ ex.quantidade_maxima if ex.quantidade_maxima is not none else '' }}">
                       {% else %}
@@ -631,10 +665,20 @@
 
       <details class="secao-recolhivel" style="margin-bottom:10px;">
         <summary><strong>Resumo de Prescrição</strong> &middot; {{ comp.resumo_prescricao | length }} palavra(s)-chave</summary>
+        {# Incluir: so palavras-chave cadastradas e ativas (Cadastros > Prescrições). #}
+        {% if prontuario.status_atual not in ('finalizado', 'nac') %}
+        <button class="acao-edicao btn btn-laranja btn-sm btn-incluir-prescricao-resumo" style="margin-top:12px;"
+                data-competencia="{{ comp.chave }}" data-competencia-rotulo="{{ comp.competencia }}"
+                data-meses='{{ comp.meses_bloco | map(attribute="mes") | list | tojson }}' type="button">
+          {{ icons.icone('plus') }} Incluir
+        </button>
+        {% endif %}
+        {% set prescricao_com_mes = comp.resumo_prescricao | selectattr("competencia_mes") | list %}
         <div class="tabela-wrap" style="margin-top:12px;" id="resumo-prescricao-{{ comp.chave }}">
           <table class="tabela-padrao">
             <thead>
               <tr>
+                {% if prescricao_com_mes %}<th>Competência</th>{% endif %}
                 <th>Palavra-chave</th>
                 <th>Código</th>
                 <th style="width:140px;">Quantidade</th>
@@ -643,10 +687,21 @@
             <tbody>
               {% for r in comp.resumo_prescricao %}
               <tr>
-                <td>{{ r.palavra }}</td>
+                {% if prescricao_com_mes %}{{ partes.celula_competencia(r) }}{% endif %}
+                <td>
+                  {{ r.palavra }}
+                  {% if r.inserido %}
+                  <span class="badge badge-exame-inserido" title="Incluída manualmente no resumo">Incluída</span>
+                  {% if prontuario.status_atual not in ('finalizado', 'nac') %}
+                  <button type="button" class="acao-edicao btn btn-ghost btn-sm btn-remover-prescricao-inserida"
+                          data-competencia="{{ comp.chave }}" data-palavra-chave-id="{{ r.palavra_chave_id }}"
+                          data-mes="{{ r.mes or '' }}">Remover</button>
+                  {% endif %}
+                  {% endif %}
+                </td>
                 <td>{{ r.codigo or "-" }}</td>
                 <td>
-                  <input type="number" min="0" class="input-quantidade-prescricao"{% if somente_leitura %} disabled{% endif %}
+                  <input type="number" min="0" class="input-quantidade-prescricao" data-chave="{{ r.palavra_chave_id ~ ('@' ~ r.mes if r.mes else '') }}"{% if somente_leitura %} disabled{% endif %}
                          data-palavra-chave-id="{{ r.palavra_chave_id }}" value="{{ r.quantidade }}">
                 </td>
               </tr>
@@ -716,8 +771,10 @@
         <summary><strong>Resumo de Evolução</strong> &middot; {{ (comp.resumo_evolucao or []) | length }} palavra(s)-chave</summary>
         <div class="tabela-wrap" style="margin-top:12px;" id="resumo-evolucao-{{ comp.chave }}">
           <table class="tabela-padrao">
+            {% set evolucao_com_mes = (comp.resumo_evolucao or []) | selectattr("competencia_mes") | list %}
             <thead>
               <tr>
+                {% if evolucao_com_mes %}<th>Competência</th>{% endif %}
                 <th>Conselho</th>
                 <th>Palavra-chave</th>
                 <th>Código</th>
@@ -727,11 +784,12 @@
             <tbody>
               {% for r in comp.resumo_evolucao or [] %}
               <tr>
+                {% if evolucao_com_mes %}{{ partes.celula_competencia(r) }}{% endif %}
                 <td>{{ r.conselho }}</td>
                 <td>{{ r.palavra }}</td>
                 <td>{{ r.codigo or "-" }}</td>
                 <td>
-                  <input type="number" min="0" class="input-quantidade-evolucao"{% if somente_leitura %} disabled{% endif %}
+                  <input type="number" min="0" class="input-quantidade-evolucao" data-chave="{{ r.palavra_chave_id ~ ('@' ~ r.mes if r.mes else '') }}"{% if somente_leitura %} disabled{% endif %}
                          data-palavra-chave-id="{{ r.palavra_chave_id }}" value="{{ r.quantidade }}">
                 </td>
               </tr>
@@ -1111,6 +1169,38 @@
       <div class="form-acoes">
         <button type="button" class="btn btn-ghost" data-fechar-modal="modal-inserir-exame-resumo">Cancelar</button>
         <button type="submit" class="btn btn-primario">Inserir</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal incluir palavra-chave no Resumo de Prescricao -->
+<div class="modal-fundo" id="modal-incluir-prescricao-resumo">
+  <div class="modal-caixa">
+    <button class="modal-fechar" data-fechar-modal="modal-incluir-prescricao-resumo">{{ icons.icone('x') }}</button>
+    <h3>Incluir no Resumo de Prescrição</h3>
+    <p class="texto-suave">AIH: <strong id="texto-competencia-prescricao-resumo">-</strong></p>
+    <form id="form-incluir-prescricao-resumo">
+      <div class="form-grid">
+        <div class="campo" style="grid-column: 1 / -1;">
+          <label for="select-palavra-prescricao-resumo">Palavra-chave * <span class="texto-suave">(só as cadastradas em Cadastros &gt; Prescrições)</span></label>
+          <select id="select-palavra-prescricao-resumo" required>
+            <option value="">Carregando...</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label for="input-quantidade-prescricao-resumo">Quantidade</label>
+          <input type="number" id="input-quantidade-prescricao-resumo" min="1" max="3650" value="1">
+        </div>
+        {# So para palavra-chave com quebra por competencia: o mes dentro da AIH. #}
+        <div class="campo" id="campo-mes-prescricao-resumo" hidden>
+          <label for="select-mes-prescricao-resumo">Competência *</label>
+          <select id="select-mes-prescricao-resumo"></select>
+        </div>
+      </div>
+      <div class="form-acoes">
+        <button type="button" class="btn btn-ghost" data-fechar-modal="modal-incluir-prescricao-resumo">Cancelar</button>
+        <button type="submit" class="btn btn-primario">Incluir</button>
       </div>
     </form>
   </div>

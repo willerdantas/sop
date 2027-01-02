@@ -3,7 +3,9 @@
  * Carrega uma vez todos os exames de t_exame (/api/exames) e filtra no
  * navegador a cada tecla (nome, codigo ou classificacao, sem diferenciar
  * acento/maiuscula), alem dos filtros de classificacao e situacao. Cada caixa marca/desmarca o exame para o relatorio de
- * Contas Medicas (/api/exames/relatorio).
+ * Contas Medicas (/api/exames/relatorio). A caixa "Quebra por Competência"
+ * (so nos marcados) faz o exame sair em uma linha por mes dentro da AIH
+ * (/api/exames/quebra-competencia).
  */
 
 const EXAMES = { todos: [], filtrados: [], pagina: 1 };
@@ -21,6 +23,11 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btn-desmarcar-exibidos").addEventListener("click", () => marcarExibidos(false));
 
   document.getElementById("tbody-exames").addEventListener("change", (ev) => {
+    const quebra = ev.target.closest("input[data-quebra-isn]");
+    if (quebra) {
+      marcarQuebraExame(Number(quebra.dataset.quebraIsn), quebra.checked, quebra);
+      return;
+    }
     const caixa = ev.target.closest("input[data-isn-exame]");
     if (caixa) marcarExames([Number(caixa.dataset.isnExame)], caixa.checked, caixa);
   });
@@ -43,7 +50,7 @@ async function carregarExames() {
     preencherFiltroClassificacao();
     aplicarFiltroExames();
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="6" class="vazio-estado">Erro ao carregar os exames: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">Erro ao carregar os exames: ${esc(e.message)}</td></tr>`;
     document.getElementById("contador-exames").textContent = "Erro";
   }
 }
@@ -109,7 +116,7 @@ function renderizarExames(pagina) {
     const msg = EXAMES.todos.length
       ? "Nenhum exame encontrado para a busca."
       : "Nenhum exame cadastrado no sistema hospitalar.";
-    tbody.innerHTML = `<tr><td colspan="6" class="vazio-estado">${esc(msg)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="vazio-estado">${esc(msg)}</td></tr>`;
     return;
   }
   tbody.innerHTML = itens.map(linhaExame).join("");
@@ -128,6 +135,9 @@ function linhaExame(ex) {
       <td><label for="${id}" style="cursor:pointer;"><strong>${esc(ex.dsc_exame || "Sem nome")}</strong></label></td>
       <td>${esc(ex.codigo_sigtap_formatado || "-")}</td>
       <td>${esc(ex.classificacao || "Sem classificação")}</td>
+      <td><input type="checkbox" data-quebra-isn="${esc(ex.isn_exame)}"${ex.quebra_competencia ? " checked" : ""}${!ex.no_relatorio || somenteLeitura() ? " disabled" : ""}
+           title="${ex.no_relatorio ? "Uma linha por mês (competência) dentro da AIH" : "Marque o exame para o relatório antes"}"
+           aria-label="Quebra por competência de ${esc(ex.dsc_exame || "exame")}"></td>
       <td>${marcadoPor}</td>
     </tr>
   `;
@@ -151,6 +161,8 @@ async function marcarExames(isns, noRelatorio, caixa) {
   EXAMES.todos.forEach((ex) => {
     if (!alvo.has(ex.isn_exame) || ex.no_relatorio === noRelatorio) return;
     ex.no_relatorio = noRelatorio;
+    // Desmarcar apaga a marcacao (e a quebra por competencia junto).
+    if (!noRelatorio) ex.quebra_competencia = false;
     ex.marcado_em = noRelatorio ? agora : null;
     ex.marcado_por_nome = noRelatorio ? (USUARIO_NOME_EXAMES || "Você") : null;
   });
@@ -171,4 +183,23 @@ async function marcarExibidos(noRelatorio) {
   const acao = noRelatorio ? "Marcar" : "Desmarcar";
   if (!confirm(`${acao} ${alvo.length} exame(s) exibido(s) para o relatório?`)) return;
   await marcarExames(alvo, noRelatorio, null);
+}
+
+/** Liga/desliga a quebra por competencia de um exame marcado; em caso de
+ * erro desfaz a caixa e avisa. */
+async function marcarQuebraExame(isn, quebra, caixa) {
+  caixa.disabled = true;
+  try {
+    await apiFetch("/api/exames/quebra-competencia", {
+      method: "POST",
+      body: JSON.stringify({ isn_exames: [isn], quebra_competencia: quebra }),
+    });
+    const ex = EXAMES.todos.find((e) => e.isn_exame === isn);
+    if (ex) ex.quebra_competencia = quebra;
+  } catch (e) {
+    caixa.checked = !quebra;
+    alert(`Não foi possível salvar: ${e.message}`);
+  } finally {
+    caixa.disabled = false;
+  }
 }

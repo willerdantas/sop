@@ -25,19 +25,22 @@
 <div class="lado-a-lado">
 <div>
 <h2>Diárias de Internação</h2>
+{# Quebra por competencia: coluna Competência so quando alguma linha tem mes. #}
+{% set mes_diarias = dias_por_tipo | selectattr("competencia_mes") | list %}
 <table>
   <thead>
-    <tr><th>Código</th><th>Tipo</th><th>Diárias</th></tr>
+    <tr>{% if mes_diarias %}<th>Competência</th>{% endif %}<th>Código</th><th>Tipo</th><th>Diárias</th></tr>
   </thead>
   <tbody>
     {% for linha in dias_por_tipo %}
     <tr>
+      {% if mes_diarias %}<td>{{ linha.competencia_mes or "-" }}</td>{% endif %}
       <td>{{ linha.codigo or "-" }}</td>
       <td>{{ linha.nome }}</td>
       <td>{{ linha.dias }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="3" class="vazio">Sem diárias de internação.</td></tr>
+    <tr><td colspan="{{ 4 if mes_diarias else 3 }}" class="vazio">Sem diárias de internação.</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -46,10 +49,19 @@
 <h2>Diárias de Acompanhante</h2>
 <table>
   <thead>
-    <tr><th>Código</th><th>Tipo</th><th>Diárias</th></tr>
+    <tr>{% if diaria_acompanhante_meses %}<th>Competência</th>{% endif %}<th>Código</th><th>Tipo</th><th>Diárias</th></tr>
   </thead>
   <tbody>
-    {% if diaria_acompanhante %}
+    {% for linha in diaria_acompanhante_meses or [] %}
+    <tr>
+      <td>{{ linha.competencia_mes }}</td>
+      <td>{{ diaria_acompanhante_codigo or "-" }}</td>
+      <td>Diária de Acompanhante</td>
+      <td>{{ linha.dias }}</td>
+    </tr>
+    {% endfor %}
+    {% if diaria_acompanhante_meses %}
+    {% elif diaria_acompanhante %}
     <tr>
       <td>{{ diaria_acompanhante_codigo or "-" }}</td>
       <td>Diária de Acompanhante</td>
@@ -64,18 +76,20 @@
 </div>
 
 <h2>Resumo de Exames</h2>
+{% set mes_exames = resumo_exames | selectattr("competencia_mes") | list %}
 <table>
   <thead>
-    <tr><th>Exame</th><th>Quantidade</th></tr>
+    <tr>{% if mes_exames %}<th>Competência</th>{% endif %}<th>Exame</th><th>Quantidade</th></tr>
   </thead>
   <tbody>
     {% for r in resumo_exames %}
     <tr>
+      {% if mes_exames %}<td>{{ r.competencia_mes or "-" }}</td>{% endif %}
       <td>{{ r.nome }}</td>
       <td>{{ r.quantidade }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="2" class="vazio">Nenhum exame para o resumo.</td></tr>
+    <tr><td colspan="{{ 3 if mes_exames else 2 }}" class="vazio">Nenhum exame para o resumo.</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -102,19 +116,21 @@
 </table>
 
 <h2>Resumo de Prescrições</h2>
+{% set mes_prescricao = resumo_prescricao | selectattr("competencia_mes") | list %}
 <table>
   <thead>
-    <tr><th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr>
+    <tr>{% if mes_prescricao %}<th>Competência</th>{% endif %}<th>Palavra-chave</th><th>Código</th><th>Quantidade</th></tr>
   </thead>
   <tbody>
     {% for r in resumo_prescricao %}
     <tr>
+      {% if mes_prescricao %}<td>{{ r.competencia_mes or "-" }}</td>{% endif %}
       <td>{{ r.palavra }}</td>
       <td>{{ r.codigo or "-" }}</td>
       <td>{{ r.quantidade }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="3" class="vazio">Nenhum item com palavra-chave.</td></tr>
+    <tr><td colspan="{{ 4 if mes_prescricao else 3 }}" class="vazio">Nenhum item com palavra-chave.</td></tr>
     {% endfor %}
   </tbody>
 </table>

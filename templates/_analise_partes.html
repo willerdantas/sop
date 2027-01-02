@@ -47,3 +47,10 @@
   </div>
 </div>
 {%- endmacro %}
+
+{# Quebra por competencia (Analisar, Contas Medicas): celula com a
+   competencia (MM/AAAA) e o periodo dela dentro da AIH (inicio a fim);
+   linha sem quebra: "-". #}
+{% macro celula_competencia(linha) -%}
+<td class="celula-competencia">{% if linha.competencia_mes %}<strong>{{ linha.competencia_mes }}</strong><br><span class="texto-suave">{{ linha.mes_inicio | data_br }} a {{ linha.mes_fim | data_br }}</span>{% else %}-{% endif %}</td>
+{%- endmacro %}

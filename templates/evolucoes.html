@@ -31,12 +31,13 @@
           <th>Conselho</th>
           <th>Palavra-chave</th>
           <th>Código</th>
+          <th title="Marcado: sai uma linha por mês (competência) dentro da AIH">Quebra por Competência</th>
           <th>Status</th>
           <th>Ações</th>
         </tr>
       </thead>
       <tbody id="tbody-palavras-chave-evolucao">
-        <tr><td colspan="5" class="vazio-estado">Carregando...</td></tr>
+        <tr><td colspan="6" class="vazio-estado">Carregando...</td></tr>
       </tbody>
     </table>
   </div>
@@ -101,6 +102,10 @@
         <div class="campo" style="grid-column: 1 / -1;">
           <label>Código</label>
           <input type="text" name="codigo" maxlength="30" placeholder="Opcional">
+        </div>
+        <div class="campo" style="grid-column: 1 / -1;">
+          <label><input type="checkbox" name="quebra_competencia"> Quebra por competência</label>
+          <small class="texto-suave">Marcado: na análise e nos relatórios sai uma linha por mês (competência) dentro da AIH.</small>
         </div>
       </div>
       <div class="form-acoes">

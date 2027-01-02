@@ -30,6 +30,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const dados = Object.fromEntries(new FormData(form).entries());
     const id = dados.id;
     delete dados.id;
+    dados.quebra_competencia = ev.target.querySelector('[name="quebra_competencia"]').checked;
 
     try {
       if (id) {
@@ -50,13 +51,14 @@ async function carregar() {
   try {
     const lista = await apiFetch("/api/palavras-chave-prescricao");
     if (!lista.length) {
-      tbody.innerHTML = `<tr><td colspan="4" class="vazio-estado">Nenhuma palavra-chave cadastrada.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="5" class="vazio-estado">Nenhuma palavra-chave cadastrada.</td></tr>`;
       return;
     }
     tbody.innerHTML = lista.map((p) => `
       <tr>
         <td><strong>${esc(p.palavra)}</strong></td>
         <td>${esc(p.codigo || "-")}</td>
+        <td>${p.quebra_competencia ? "Sim" : "Não"}</td>
         <td>${p.ativo ? '<span class="badge badge-ok">Ativa</span>' : '<span class="badge badge-pendencia">Inativa</span>'}</td>
         <td class="acoes-linha">
           <button class="acao-edicao btn btn-outline btn-sm" onclick='editarPalavraChave(${argJs(p)})'>Editar</button>
@@ -67,7 +69,7 @@ async function carregar() {
       </tr>
     `).join("");
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="4" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="vazio-estado">Erro ao carregar: ${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -77,6 +79,7 @@ function editarPalavraChave(palavra) {
   form.querySelector('[name="id"]').value = palavra.id;
   form.querySelector('[name="palavra"]').value = palavra.palavra || "";
   form.querySelector('[name="codigo"]').value = palavra.codigo || "";
+  form.querySelector('[name="quebra_competencia"]').checked = !!palavra.quebra_competencia;
   document.getElementById("titulo-modal-palavra-chave-prescricao").textContent = "Editar Palavra-chave";
   abrirModal("modal-palavra-chave-prescricao");
 }

@@ -678,3 +678,17 @@ UPDATE profissionais_complemento SET cbo = NULL WHERE cbo IS NOT NULL;
 -- antigos ficam sem: mostram o CBO do cadastro quando ele tem um so).
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS profissional_cbo VARCHAR(6);
 ALTER TABLE prontuario_procedimentos ADD COLUMN IF NOT EXISTS anestesista_cbo VARCHAR(6);
+
+-- Quebra por competencia (caixa nos cadastros, desmarcada por padrao): o
+-- item marcado sai em uma linha por mes dentro da AIH, na analise e nos
+-- relatorios. Os ajustes de cada mes ficam nas mesmas tabelas
+-- prontuario_competencia_*, com a chave "<bloco>@AAAA-MM" (ex.: AIH12@2026-10).
+ALTER TABLE tipos_diaria_clinica ADD COLUMN IF NOT EXISTS quebra_competencia BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE diaria_acompanhante_config ADD COLUMN IF NOT EXISTS quebra_competencia BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE palavras_chave_prescricao ADD COLUMN IF NOT EXISTS quebra_competencia BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE palavras_chave_evolucao ADD COLUMN IF NOT EXISTS quebra_competencia BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE exame_relatorio ADD COLUMN IF NOT EXISTS quebra_competencia BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Resumo de Prescricao: palavra-chave incluida manualmente (botao "Incluir").
+ALTER TABLE prontuario_competencia_prescricao_quantidade ADD COLUMN IF NOT EXISTS inserido BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE prontuario_competencia_prescricao_quantidade ADD COLUMN IF NOT EXISTS inserido_por INTEGER;

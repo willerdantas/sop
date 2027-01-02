@@ -21,6 +21,7 @@ document.addEventListener("DOMContentLoaded", () => {
   configurarResponsaveis();
   configurarEdicaoLocalizacaoFisica();
   configurarInserirExameResumo();
+  configurarIncluirPrescricaoResumo();
   configurarOpms();
   configurarEnderecoPaciente();
 
@@ -242,9 +243,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const tabela = ev.target.closest('[id^="tabela-dias-tipo-"]');
     if (!tabela) return;
     const competencia = tabela.id.replace("tabela-dias-tipo-", "");
-    const acompanhante = ev.target.closest(".input-diaria-acompanhante");
+    const acompanhante = ev.target.closest(".input-diaria-acompanhante, .input-diaria-acompanhante-mes");
     if (acompanhante) {
       acompanhante.dataset.ajustada = acompanhante.value.trim() === "" ? "0" : "1";
+      if (acompanhante.dataset.ajustada === "0" && acompanhante.dataset.mes) {
+        recalcularAcompanhanteMes(tabela, acompanhante.dataset.mes);
+      }
       return;
     }
     // Permanencia Maior editavel: digitar grava um valor ajustado; apagar o
@@ -255,11 +259,26 @@ document.addEventListener("DOMContentLoaded", () => {
       if (permanencia.dataset.ajustada === "0") recalcularPermanenciaMaior(competencia);
       return;
     }
-    if (ev.target.closest(".input-dias-tipo-diaria")) {
+    const diasTipo = ev.target.closest(".input-dias-tipo-diaria");
+    if (diasTipo) {
       recalcularDiariaAcompanhante(competencia);
       recalcularPermanenciaMaior(competencia);
+      if (diasTipo.dataset.mes) recalcularAcompanhanteMes(tabela, diasTipo.dataset.mes);
     }
   });
+
+  // Diaria de acompanhante com quebra por competencia: em cada mes, enquanto
+  // nao for ajustada, e a base (tipos sem quebra, data-base) mais os dias dos
+  // tipos com acompanhante quebrados naquele mes.
+  function recalcularAcompanhanteMes(tabela, mes) {
+    const input = [...tabela.querySelectorAll(".input-diaria-acompanhante-mes")].find((i) => i.dataset.mes === mes);
+    if (!input || input.dataset.ajustada === "1") return;
+    let total = Number(input.dataset.base) || 0;
+    tabela.querySelectorAll(".input-dias-tipo-diaria").forEach((i) => {
+      if (i.dataset.mes === mes && i.dataset.acompanhante === "1") total += Number(i.value) || 0;
+    });
+    input.value = total;
+  }
 
   // Permanencia Maior: diarias com acompanhante acima de 2x a media de
   // permanencia do procedimento da AIH (so aparece quando passa).
@@ -311,13 +330,25 @@ document.addEventListener("DOMContentLoaded", () => {
       const checkAcompanhante = document.getElementById(`check-diaria-acompanhante-${competencia}`);
       const inputPermanencia = document.getElementById(`input-permanencia-maior-${competencia}`);
       const checkPermanencia = document.getElementById(`check-permanencia-maior-${competencia}`);
-      const corpo = { dias_por_tipo, confirmados, diaria_acompanhante: ajustada ? inputAcompanhante.value : null };
+      const corpo = { dias_por_tipo, confirmados };
+      // Sem quebra: uma linha de acompanhante no bloco (null = soma dos tipos).
+      if (inputAcompanhante) corpo.diaria_acompanhante = ajustada ? inputAcompanhante.value : null;
       if (checkAcompanhante) corpo.diaria_acompanhante_confirmado = checkAcompanhante.checked;
+      // Com quebra por competencia: um valor e uma caixa por mes.
+      const meses = tabela.querySelectorAll(".input-diaria-acompanhante-mes");
+      if (meses.length) {
+        corpo.diaria_acompanhante_meses = {};
+        corpo.diaria_acompanhante_confirmado_meses = {};
+        meses.forEach((i) => { corpo.diaria_acompanhante_meses[i.dataset.mes] = i.dataset.ajustada === "1" ? i.value : null; });
+        tabela.querySelectorAll(".check-diaria-acompanhante-mes").forEach((c) => {
+          corpo.diaria_acompanhante_confirmado_meses[c.dataset.mes] = c.checked;
+        });
+      }
       if (inputPermanencia) {
         corpo.permanencia_maior = inputPermanencia.dataset.ajustada === "1" ? inputPermanencia.value : null;
       }
       if (checkPermanencia) corpo.permanencia_maior_confirmado = checkPermanencia.checked;
-      if (!Object.keys(dias_por_tipo).length && !ajustada && !inputPermanencia
+      if (!Object.keys(dias_por_tipo).length && !ajustada && !inputPermanencia && !meses.length
           && (!checkAcompanhante || checkAcompanhante.checked)) {
         alert("Nenhuma clínica deste mês tem tipo de diária cadastrado. Classifique as clínicas na tela Clínicas "
           + "ou informe a quantidade da Diária de Acompanhante.");
@@ -355,7 +386,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const container = document.getElementById(`resumo-exames-${competencia}`);
       const quantidade_exames = {};
       container.querySelectorAll(".input-quantidade-exame").forEach((input) => {
-        quantidade_exames[input.dataset.isnExame] = input.value;
+        // data-chave: "isn" ou "isn@AAAA-MM" (mes, quebra por competencia).
+        quantidade_exames[input.dataset.chave || input.dataset.isnExame] = input.value;
       });
       if (!Object.keys(quantidade_exames).length) {
         alert("Nenhum exame editável neste período.");
@@ -381,7 +413,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const container = document.getElementById(`resumo-prescricao-${competencia}`);
       const quantidade_prescricao = {};
       container.querySelectorAll(".input-quantidade-prescricao").forEach((input) => {
-        quantidade_prescricao[input.dataset.palavraChaveId] = input.value;
+        quantidade_prescricao[input.dataset.chave || input.dataset.palavraChaveId] = input.value;
       });
       if (!Object.keys(quantidade_prescricao).length) {
         alert("Nenhuma palavra-chave encontrada neste período.");
@@ -407,7 +439,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const container = document.getElementById(`resumo-evolucao-${competencia}`);
       const quantidade_evolucao = {};
       container.querySelectorAll(".input-quantidade-evolucao").forEach((input) => {
-        quantidade_evolucao[input.dataset.palavraChaveId] = input.value;
+        quantidade_evolucao[input.dataset.chave || input.dataset.palavraChaveId] = input.value;
       });
       if (!Object.keys(quantidade_evolucao).length) {
         alert("Nenhuma palavra-chave encontrada neste período.");
@@ -734,6 +766,108 @@ function configurarInserirExameResumo() {
         }),
       });
       // O resumo e renderizado no servidor: recarrega para o exame aparecer.
+      window.location.reload();
+    } catch (e) {
+      alert(e.message);
+    }
+  });
+}
+
+/**
+ * Botao "Incluir" do Resumo de Prescricao (um por AIH): so palavras-chave
+ * cadastradas e ativas (Cadastros > Prescricoes). Palavra-chave com quebra
+ * por competencia pede o mes (competencias do periodo da AIH, data-meses).
+ */
+const INCLUIR_PRESCRICAO = { lista: null, competencia: null, meses: [] };
+
+const rotuloMesBr = (mes) => (mes ? mes.split("-").reverse().join("/") : "-");
+
+function atualizarCampoMesPrescricao() {
+  const select = document.getElementById("select-palavra-prescricao-resumo");
+  const pc = (INCLUIR_PRESCRICAO.lista || []).find((p) => String(p.id) === select.value);
+  const campo = document.getElementById("campo-mes-prescricao-resumo");
+  const comQuebra = !!(pc && pc.quebra_competencia);
+  campo.hidden = !comQuebra;
+  document.getElementById("select-mes-prescricao-resumo").required = comQuebra;
+}
+
+function preencherPalavrasPrescricao() {
+  const select = document.getElementById("select-palavra-prescricao-resumo");
+  const lista = INCLUIR_PRESCRICAO.lista || [];
+  select.innerHTML = `<option value="">${lista.length ? "Selecione" : "Nenhuma palavra-chave cadastrada"}</option>`
+    + lista.map((p) => `<option value="${esc(p.id)}">${esc(p.palavra)}${p.codigo ? ` (${esc(p.codigo)})` : ""}`
+      + `${p.quebra_competencia ? " · quebra por competência" : ""}</option>`).join("");
+  atualizarCampoMesPrescricao();
+}
+
+function configurarIncluirPrescricaoResumo() {
+  const form = document.getElementById("form-incluir-prescricao-resumo");
+  if (!form) return;
+
+  document.addEventListener("click", async (ev) => {
+    const btn = ev.target.closest(".btn-incluir-prescricao-resumo");
+    if (btn) {
+      form.reset();
+      INCLUIR_PRESCRICAO.competencia = btn.dataset.competencia;
+      try {
+        INCLUIR_PRESCRICAO.meses = JSON.parse(btn.dataset.meses || "[]");
+      } catch (e) {
+        INCLUIR_PRESCRICAO.meses = [];
+      }
+      document.getElementById("texto-competencia-prescricao-resumo").textContent = btn.dataset.competenciaRotulo;
+      document.getElementById("select-mes-prescricao-resumo").innerHTML = INCLUIR_PRESCRICAO.meses
+        .map((m) => `<option value="${esc(m)}">${esc(rotuloMesBr(m))}</option>`).join("");
+      abrirModal("modal-incluir-prescricao-resumo");
+      if (!INCLUIR_PRESCRICAO.lista) {
+        try {
+          INCLUIR_PRESCRICAO.lista = await apiFetch("/api/palavras-chave-prescricao/ativas");
+        } catch (e) {
+          INCLUIR_PRESCRICAO.lista = null;
+          document.getElementById("select-palavra-prescricao-resumo").innerHTML =
+            `<option value="">Erro ao carregar: ${esc(e.message)}</option>`;
+          return;
+        }
+      }
+      preencherPalavrasPrescricao();
+      return;
+    }
+
+    const remover = ev.target.closest(".btn-remover-prescricao-inserida");
+    if (remover) {
+      if (!confirm("Remover esta palavra-chave incluída do Resumo de Prescrição?")) return;
+      const mes = remover.dataset.mes ? `?mes=${encodeURIComponent(remover.dataset.mes)}` : "";
+      try {
+        await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/prescricao-inseridas/${remover.dataset.competencia}`
+          + `/${remover.dataset.palavraChaveId}${mes}`, { method: "DELETE" });
+        window.location.reload();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+  });
+
+  document.getElementById("select-palavra-prescricao-resumo").addEventListener("change", atualizarCampoMesPrescricao);
+
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const palavra = document.getElementById("select-palavra-prescricao-resumo").value;
+    if (!palavra) {
+      alert("Selecione uma palavra-chave cadastrada.");
+      return;
+    }
+    const corpo = {
+      palavra_chave_id: palavra,
+      quantidade: document.getElementById("input-quantidade-prescricao-resumo").value || 1,
+    };
+    if (!document.getElementById("campo-mes-prescricao-resumo").hidden) {
+      corpo.mes = document.getElementById("select-mes-prescricao-resumo").value;
+    }
+    try {
+      await apiFetch(`/api/prontuarios/${PRONTUARIO_ID}/prescricao-inseridas/${INCLUIR_PRESCRICAO.competencia}`, {
+        method: "POST",
+        body: JSON.stringify(corpo),
+      });
+      // O resumo e renderizado no servidor: recarrega para a linha aparecer.
       window.location.reload();
     } catch (e) {
       alert(e.message);
